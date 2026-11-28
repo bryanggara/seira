@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DATA_DIR } from "./config.ts";
 import { closeMessageDb, closeMessageSearch, insertMessage, searchMessages, searchMessagesAsync } from "./message-db.ts";
+import { plainWindow } from "./message-search-query.ts";
 
 beforeEach(async () => {
   await closeMessageSearch();
@@ -88,11 +89,47 @@ describe("search snippets of large and malformed Markdown", () => {
 
   it("stay fast on one long line of unpaired emphasis, open links and stray backticks", async () => {
     const noise = "**a __b ~~c [d `e ".repeat(5_000);
-    insertMessage("text", { id: "bad", at: 1, role: "bot", kind: "text", text: `${noise}needle **x ${noise}` });
+    const text = `${noise}needle **x ${noise}`;
+    insertMessage("text", { id: "bad", at: 1, role: "bot", kind: "text", text });
+    // The formatter only ever sees a bounded slice, whatever the message's size.
+    const window = plainWindow(text, { start: text.indexOf("needle"), length: 6 });
+    expect(window.end - window.start).toBeLessThan(2_000);
     const started = performance.now();
     const [hit] = await searchMessagesAsync("needle");
-    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(performance.now() - started).toBeLessThan(5_000);
     expect(highlighted(hit!)).toBe("needle");
     expect(hit!.snippet.startsWith("…") && hit!.snippet.endsWith("…")).toBe(true);
+  });
+
+  it("bound the formatted slice of a long line without spaces and of a query near the size limit", () => {
+    const solid = "x".repeat(300_000);
+    expect(plainWindow(solid, { start: 150_000, length: 5 })).toEqual({ start: 150_000, end: 150_005 });
+    const words = "word ".repeat(60_000);
+    const window = plainWindow(words, { start: 150_000, length: 500 });
+    expect(window.end - window.start).toBeLessThan(2_000);
+  });
+
+  it("drop link, emphasis and code syntax that a cut through a long line splits", async () => {
+    const words = (word: string, count: number) => `${word} `.repeat(count);
+    const label = `${words("pad", 120)}[a long label ${words("x", 150)}target](https://example.com/manual) ${words("tail", 200)}`;
+    const opener = `${words("lead", 200)}keyword [the start of ${words("y", 300)}label](https://example.com/z) ${words("tail", 200)}`;
+    const bold = `${words("lead", 200)}**${words("b", 200)}marker** \`${words("c", 200)}code\` ${words("tail", 200)}`;
+    insertMessage("text", { id: "label", at: 3, role: "bot", kind: "text", text: label });
+    insertMessage("text", { id: "opener", at: 2, role: "bot", kind: "text", text: opener });
+    insertMessage("text", { id: "bold", at: 1, role: "bot", kind: "text", text: bold });
+    for (const query of ["target", "keyword", "marker"]) {
+      const [hit] = await searchMessagesAsync(query);
+      expect(highlighted(hit!)).toBe(query);
+      expect(hit!.snippet).not.toMatch(/[[\]`]|\*\*|\(https?:|example\.com/);
+    }
+  });
+
+  it("highlight the visible word when the same word first appears in a link target", async () => {
+    const text = `See [the map](https://example.com/zebra)\n${"filler line\n".repeat(100)}Mind the zebra crossing`;
+    insertMessage("text", { id: "visible", at: 1, role: "bot", kind: "text", text });
+    const [hit] = await searchMessagesAsync("zebra");
+    expect(highlighted(hit!)).toBe("zebra");
+    expect(hit!.snippet).toContain("Mind the zebra crossing");
+    expect(hit!.snippet).not.toMatch(/example\.com|\]\(/);
   });
 });

@@ -12,21 +12,33 @@ export interface SearchHit {
   from?: string;
 }
 
-function matchSpan(text: string, needle: string): { start: number; length: number } | null {
+// Up to max places where needle occurs, in the text's own coordinates even when lowercasing changes a character's length.
+function matchSpans(text: string, needle: string, max: number): Array<{ start: number; length: number }> {
   const folded = text.toLowerCase();
-  const hit = folded.indexOf(needle);
-  if (hit < 0) return null;
-  if (folded.length === text.length) return { start: hit, length: needle.length };
+  const hits: number[] = [];
+  for (let hit = folded.indexOf(needle); hit >= 0 && hits.length < max; hit = folded.indexOf(needle, hit + needle.length)) hits.push(hit);
+  if (folded.length === text.length) return hits.map((hit) => ({ start: hit, length: needle.length }));
+  const spans: Array<{ start: number; length: number }> = [];
   let at = 0, foldedAt = 0, start: number | undefined;
   for (const character of text) {
+    if (spans.length === hits.length) break;
     const next = at + character.length;
     const foldedNext = foldedAt + character.toLowerCase().length;
-    if (start === undefined && hit < foldedNext) start = at;
-    if (hit + needle.length <= foldedNext) return { start: start!, length: next - start! };
+    while (spans.length < hits.length) {
+      const hit = hits[spans.length]!;
+      if (start === undefined && hit < foldedNext) start = at;
+      if (start === undefined || hit + needle.length > foldedNext) break;
+      spans.push({ start, length: next - start });
+      start = undefined;
+    }
     at = next;
     foldedAt = foldedNext;
   }
-  return null;
+  return spans;
+}
+
+function matchSpan(text: string, needle: string): { start: number; length: number } | null {
+  return matchSpans(text, needle, 1)[0] ?? null;
 }
 
 // Snippets show text, not Markdown: keep link labels and drop emphasis, code ticks and line markers.
@@ -41,10 +53,12 @@ export function markdownToPlain(text: string): string {
 // Markdown is converted only near the hit, so a huge or malformed message costs the same as a short one.
 const PLAIN_MARGIN = 250;
 const PLAIN_MAX_MATCH = 500;
+// A first hit inside a link target has no visible words around it: a few later hits are tried before the raw text.
+const PLAIN_TRIES = 8;
 
 // The raw text around a hit, widened to whole lines when they are short: no Markdown construct crosses a line.
 // A long line is cut at whitespace instead, which never falls inside a link target.
-function plainWindow(raw: string, hit: { start: number; length: number }): { start: number; end: number } {
+export function plainWindow(raw: string, hit: { start: number; length: number }): { start: number; end: number } {
   const hitEnd = hit.start + hit.length;
   const from = Math.max(0, hit.start - PLAIN_MARGIN);
   const to = Math.min(raw.length, hitEnd + PLAIN_MARGIN);
@@ -56,6 +70,17 @@ function plainWindow(raw: string, hit: { start: number; length: number }): { sta
     start: from - lineStart <= PLAIN_MARGIN ? lineStart : space < 0 ? hit.start : from + space,
     end: lineEnd - to <= PLAIN_MARGIN ? lineEnd : lastSpace < 0 ? hitEnd : hitEnd + lastSpace,
   };
+}
+
+// Cutting a long line can split a link, emphasis or a code span: drop the half that would show as syntax.
+function plainSlice(raw: string, window: { start: number; end: number }): string {
+  let text = raw.slice(window.start, window.end);
+  const cutStart = window.start > 0 && raw[window.start - 1] !== "\n";
+  const cutEnd = window.end < raw.length && raw[window.end] !== "\n";
+  if (cutStart) text = text.replace(/^([^[\]\n]*)\]\([^)\s]*(?:\s+"[^"]*")?\)/, "$1");
+  if (cutEnd) text = text.replace(/!?\[([^[\]\n]*)(?:\]\([^)\s]*(?:\s+"[^"]*)?)?$/, "$1");
+  text = markdownToPlain(text);
+  return cutStart || cutEnd ? text.replace(/\*\*|__|~~|`+/g, "") : text;
 }
 
 export function searchMessagesInDatabase(database: DatabaseSync, query: string, limit = 40, threadId?: string): SearchHit[] {
@@ -85,19 +110,20 @@ export function searchMessagesInDatabase(database: DatabaseSync, query: string, 
   }>;
   return rows.map((row) => {
     const raw = row.kind === "activity" ? (row.tool_name ?? "") : (row.text ?? "");
-    const rawHit = matchSpan(raw, needle) ?? { start: 0, length: 0 };
-    let haystack = raw, hit = rawHit, cutBefore = false, cutAfter = false;
-    if (row.kind !== "activity" && rawHit.length <= PLAIN_MAX_MATCH) {
+    const rawHits = matchSpans(raw, needle, row.kind === "activity" ? 1 : PLAIN_TRIES);
+    let haystack = raw, hit = rawHits[0] ?? { start: 0, length: 0 }, cutBefore = false, cutAfter = false;
+    for (const rawHit of row.kind === "activity" ? [] : rawHits) {
+      if (rawHit.length > PLAIN_MAX_MATCH) break;
       const window = plainWindow(raw, rawHit);
-      const plain = markdownToPlain(raw.slice(window.start, window.end));
+      const plain = plainSlice(raw, window);
       // A query that names Markdown itself ("**bold") still finds its place in the raw text.
       const plainHit = matchSpan(plain, needle);
-      if (plainHit) {
-        haystack = plain;
-        hit = plainHit;
-        cutBefore = window.start > 0;
-        cutAfter = window.end < raw.length;
-      }
+      if (!plainHit) continue;
+      haystack = plain;
+      hit = plainHit;
+      cutBefore = window.start > 0;
+      cutAfter = window.end < raw.length;
+      break;
     }
     const start = Math.max(0, hit.start - 60);
     const end = Math.min(haystack.length, hit.start + hit.length + 90);
