@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DATA_DIR } from "./config.ts";
 import { closeMessageDb, closeMessageSearch, insertMessage, searchMessages, searchMessagesAsync } from "./message-db.ts";
+import { markdownToPlain, plainHaystack } from "./message-search-query.ts";
 
 beforeEach(async () => {
   await closeMessageSearch();
@@ -55,5 +56,102 @@ describe("search snippets", () => {
     insertMessage("text", { id: "raw", at: 1, role: "user", kind: "text", text: "why does **bold** stay" });
     const [hit] = await searchMessagesAsync("**bold");
     expect(hit!.snippet.slice(hit!.matchStart, hit!.matchStart + hit!.matchLength)).toBe("**bold");
+  });
+});
+
+describe("search snippets of large and malformed Markdown", () => {
+  const highlighted = (hit: { snippet: string; matchStart: number; matchLength: number }) =>
+    hit.snippet.slice(hit.matchStart, hit.matchStart + hit.matchLength);
+  const words = (word: string, count: number) => `${word} `.repeat(count);
+
+  it("stay fast on one long line of unpaired emphasis, open links and stray backticks", async () => {
+    const noise = "**a __b ~~c [d `e ".repeat(5_000);
+    const text = `${noise}needle **x ${noise}`;
+    insertMessage("text", { id: "bad", at: 1, role: "bot", kind: "text", text });
+    // A line over the limit never reaches the formatter.
+    let calls = 0;
+    expect(plainHaystack(text, "needle", (line) => { calls++; return markdownToPlain(line); })?.text).toBe(text);
+    expect(calls).toBe(0);
+    const started = performance.now();
+    const [hit] = await searchMessagesAsync("needle");
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(highlighted(hit!)).toBe("needle");
+    expect(hit!.snippet.startsWith("…") && hit!.snippet.endsWith("…")).toBe(true);
+  });
+
+  it("cut a plain snippet around a hit deep inside a message of hundreds of KB", async () => {
+    const paragraph = "## Notes\n- See **item** in `file.ts` and [the docs](https://example.com/docs)\n";
+    const filler = paragraph.repeat(4_000);
+    insertMessage("text", { id: "big", at: 1, role: "bot", kind: "text", text: `${filler}Found **zebra crossing** near [the map](https://example.com/m)\n${filler}` });
+    insertMessage("text", { id: "tail", at: 2, role: "bot", kind: "text", text: `${filler}last **zebra** here` });
+    const hits = await searchMessagesAsync("zebra");
+    expect(hits.map((one) => one.messageId)).toEqual(["tail", "big"]);
+    const [tail, big] = hits;
+    expect(highlighted(tail!)).toBe("zebra");
+    expect(tail!.snippet.startsWith("…")).toBe(true);
+    expect(tail!.snippet.endsWith("last zebra here")).toBe(true);
+    expect(highlighted(big!)).toBe("zebra");
+    expect(big!.snippet).toContain("Found zebra crossing near the map");
+    expect(big!.snippet).not.toMatch(/\*\*|\]\(|`/);
+    expect(big!.snippet.startsWith("…") && big!.snippet.endsWith("…")).toBe(true);
+  });
+
+  it("convert a whole line under the limit, so a long link target never shows", async () => {
+    insertMessage("text", { id: "url", at: 1, role: "bot", kind: "text", text: `See [the file](https://example.com/${"a".repeat(1_000)}) then the target word` });
+    const [hit] = await searchMessagesAsync("target");
+    expect(hit!.snippet).toBe("See the file then the target word");
+    expect(highlighted(hit!)).toBe("target");
+  });
+
+  it("never show half a link, with a long label or a quoted title", async () => {
+    const label = `${words("pad", 120)}[a long label ${words("x", 150)}target](https://example.com/manual) ${words("tail", 120)}`;
+    const title = `${words("pad", 60)}[a long label ${words("x", 150)}target](https://example.com/manual "long title ${words("t", 200)}end") ${words("tail", 60)}`;
+    insertMessage("text", { id: "label", at: 2, role: "bot", kind: "text", text: label });
+    insertMessage("text", { id: "title", at: 1, role: "bot", kind: "text", text: title });
+    const hits = await searchMessagesAsync("target");
+    expect(hits.map((one) => one.messageId)).toEqual(["label", "title"]);
+    for (const hit of hits) {
+      expect(highlighted(hit)).toBe("target");
+      expect(hit.snippet).not.toMatch(/[[\]"]|\(https?:|example\.com/);
+    }
+  });
+
+  it("highlight the visible word when the same word first appears in link targets", async () => {
+    const lines = `See [the map](https://example.com/zebra)\n${"filler line\n".repeat(100)}Mind the zebra crossing`;
+    const longTarget = `See [the map](https://example.com/${"a".repeat(600)}zebra${"b".repeat(600)}) Mind the zebra crossing`;
+    const manyTargets = `${`[map](https://example.com/zebra/${"p".repeat(40)}) `.repeat(20)}Mind the zebra crossing`;
+    insertMessage("text", { id: "lines", at: 3, role: "bot", kind: "text", text: lines });
+    insertMessage("text", { id: "longTarget", at: 2, role: "bot", kind: "text", text: longTarget });
+    insertMessage("text", { id: "manyTargets", at: 1, role: "bot", kind: "text", text: manyTargets });
+    const hits = await searchMessagesAsync("zebra");
+    expect(hits.map((one) => one.messageId)).toEqual(["lines", "longTarget", "manyTargets"]);
+    for (const hit of hits) {
+      expect(highlighted(hit)).toBe("zebra");
+      expect(hit.snippet).toContain("Mind the zebra crossing");
+      expect(hit.snippet).not.toMatch(/example\.com|\]\(/);
+    }
+  });
+
+  it("keep inline code and stray brackets as written", async () => {
+    insertMessage("text", { id: "code", at: 1, role: "bot", kind: "text", text: `${words("lead", 120)}call \`foo__bar\` and read arr[ ${words("tail", 120)}` });
+    const [hit] = await searchMessagesAsync("call");
+    expect(highlighted(hit!)).toBe("call");
+    expect(hit!.snippet).toContain("call foo__bar and read arr[ tail");
+  });
+
+  it("bound what the formatter reads, whatever the message", () => {
+    const cases: Array<[string, string]> = [
+      ["[l](https://e.com/zz)\n".repeat(50) + "zz", "zz"],
+      [`${"**a ".repeat(499)}zz\n`.repeat(50), "zz"],
+      [`${"y".repeat(1_999)}\n`.repeat(20) + "zz\n" + `${"y".repeat(1_999)}\n`.repeat(20), "zz"],
+      ["[](https://e.com/q)\n".repeat(5_000) + "zz\n" + "[](https://e.com/q)\n".repeat(5_000), "zz"],
+      ["\n".repeat(100_000) + "zz" + "\n".repeat(100_000), "zz"],
+    ];
+    for (const [text, needle] of cases) {
+      const lengths: number[] = [];
+      plainHaystack(text, needle, (line) => { lengths.push(line.length); return markdownToPlain(line); });
+      expect(lengths.length).toBeLessThanOrEqual(10);
+      expect(Math.max(0, ...lengths)).toBeLessThanOrEqual(2_000);
+    }
   });
 });
