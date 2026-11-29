@@ -63,6 +63,7 @@ function plainWindow(raw: string, hit: { start: number; length: number }): { sta
 export interface SearchOptions {
   /** UTF-16 units the formatter may read in this whole search: FORMAT_BUDGET unless a test sets it. */
   formatBudget?: number;
+  /** Override the snippet formatter in tests to measure how much text it reads. */
   format?: (text: string) => string;
 }
 
