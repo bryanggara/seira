@@ -41,6 +41,8 @@ export function markdownToPlain(text: string): string {
 // Markdown is converted only near the hit, so a huge or malformed message costs the same as a short one.
 const PLAIN_MARGIN = 250;
 const PLAIN_MAX_MATCH = 500;
+// One search may return many hits, so the formatter also reads at most this many UTF-16 units across all of them.
+export const FORMAT_BUDGET = 200_000;
 
 // The raw text around a hit, widened to whole lines when they are short: no Markdown construct crosses a line.
 // A long line is cut at whitespace instead, which never falls inside a link target.
@@ -58,9 +60,19 @@ function plainWindow(raw: string, hit: { start: number; length: number }): { sta
   };
 }
 
-export function searchMessagesInDatabase(database: DatabaseSync, query: string, limit = 40, threadId?: string): SearchHit[] {
+export interface SearchOptions {
+  /** UTF-16 units the formatter may read in this whole search: FORMAT_BUDGET unless a test sets it. */
+  formatBudget?: number;
+  format?: (text: string) => string;
+}
+
+export function searchMessagesInDatabase(
+  database: DatabaseSync, query: string, limit = 40, threadId?: string, options: SearchOptions = {},
+): SearchHit[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return [];
+  const format = options.format ?? markdownToPlain;
+  let budget = options.formatBudget ?? FORMAT_BUDGET;
   // SQLite's built-in lower() folds ASCII only; match the query and snippet's Unicode lowercase rules.
   database.function("seira_search_lower", { deterministic: true }, (value) => typeof value === "string" ? value.toLowerCase() : null);
   const pattern = `%${needle.replace(/([\\%_])/g, "\\$1")}%`;
@@ -87,16 +99,20 @@ export function searchMessagesInDatabase(database: DatabaseSync, query: string, 
     const raw = row.kind === "activity" ? (row.tool_name ?? "") : (row.text ?? "");
     const rawHit = matchSpan(raw, needle) ?? { start: 0, length: 0 };
     let haystack = raw, hit = rawHit, cutBefore = false, cutAfter = false;
-    if (row.kind !== "activity" && rawHit.length <= PLAIN_MAX_MATCH) {
+    if (row.kind !== "activity" && rawHit.length <= PLAIN_MAX_MATCH && budget >= 0) {
       const window = plainWindow(raw, rawHit);
-      const plain = markdownToPlain(raw.slice(window.start, window.end));
-      // A query that names Markdown itself ("**bold") still finds its place in the raw text.
-      const plainHit = matchSpan(plain, needle);
-      if (plainHit) {
-        haystack = plain;
-        hit = plainHit;
-        cutBefore = window.start > 0;
-        cutAfter = window.end < raw.length;
+      // The first window that does not fit what is left of the budget ends formatting: it and every later hit stay raw.
+      budget -= window.end - window.start;
+      if (budget >= 0) {
+        const plain = format(raw.slice(window.start, window.end));
+        // A query that names Markdown itself ("**bold") still finds its place in the raw text.
+        const plainHit = matchSpan(plain, needle);
+        if (plainHit) {
+          haystack = plain;
+          hit = plainHit;
+          cutBefore = window.start > 0;
+          cutAfter = window.end < raw.length;
+        }
       }
     }
     const start = Math.max(0, hit.start - 60);

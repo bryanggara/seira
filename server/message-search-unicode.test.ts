@@ -1,8 +1,11 @@
 import { mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DATA_DIR } from "./config.ts";
-import { closeMessageDb, closeMessageSearch, insertMessage, searchMessages, searchMessagesAsync } from "./message-db.ts";
+import { closeMessageDb, closeMessageSearch, insertMessage, searchMessages, searchMessagesAsync, transaction } from "./message-db.ts";
+import { FORMAT_BUDGET, markdownToPlain, searchMessagesInDatabase } from "./message-search-query.ts";
 
 beforeEach(async () => {
   await closeMessageSearch();
@@ -94,5 +97,51 @@ describe("search snippets of large and malformed Markdown", () => {
     expect(performance.now() - started).toBeLessThan(2_000);
     expect(highlighted(hit!)).toBe("needle");
     expect(hit!.snippet.startsWith("…") && hit!.snippet.endsWith("…")).toBe(true);
+  });
+
+  it("drop both links when a line closes one link title and opens the next", async () => {
+    const chain = 'notes") see [ref](/ref "more\n';
+    const text = `Intro line.\nRead [guide](/guide "Setup instructions for your project") before continuing [next](/next "Setup\n${chain.repeat(80)}end") done`;
+    insertMessage("text", { id: "titles", at: 1, role: "bot", kind: "text", text });
+    const [hit] = await searchMessagesAsync("guide");
+    expect(highlighted(hit!)).toBe("guide");
+    expect(hit!.snippet).toMatch(/^Intro line\. Read guide before continuing next see ref see ref/);
+  });
+
+  it("share one formatter budget across a whole search, then show raw snippets", async () => {
+    // The search the worker runs, with every slice the formatter reads counted.
+    const formatted = (formatBudget?: number) => {
+      const slices: number[] = [];
+      const database = new DatabaseSync(join(DATA_DIR, "messages.db"), { readOnly: true });
+      try {
+        const format = (text: string) => { slices.push(text.length); return markdownToPlain(text); };
+        return { hits: searchMessagesInDatabase(database, "zebra", 1_000, undefined, { formatBudget, format }), slices };
+      } finally {
+        database.close();
+      }
+    };
+    const total = (slices: number[]) => slices.reduce((sum, one) => sum + one, 0);
+    const links = "[map](https://example.com/p) ".repeat(20);
+    transaction(() => {
+      for (let at = 0; at < 1_000; at++) {
+        insertMessage("many", { id: `m${at}`, at, role: "bot", kind: "text", text: `Mind the **zebra** crossing ${links}` });
+      }
+    });
+    const unbounded = formatted(Number.POSITIVE_INFINITY);
+    expect(total(unbounded.slices)).toBeGreaterThan(FORMAT_BUDGET);
+    const small = formatted(10_000);
+    const full = formatted();
+    expect(total(small.slices)).toBeLessThanOrEqual(10_000);
+    expect(total(full.slices)).toBeLessThanOrEqual(FORMAT_BUDGET);
+    expect(full.slices.length).toBeGreaterThan(small.slices.length);
+    for (const { hits, slices } of [small, full]) {
+      expect(hits).toHaveLength(1_000);
+      expect(hits.every((hit) => highlighted(hit) === "zebra")).toBe(true);
+      // Until the budget runs out, snippets are those of a search with no budget; after it, they show the raw text.
+      expect(hits.slice(0, slices.length)).toEqual(unbounded.hits.slice(0, slices.length));
+      expect(hits[0]!.snippet).toContain("Mind the zebra crossing map map");
+      expect(hits[999]!.snippet).toContain("Mind the **zebra** crossing [map](");
+    }
+    expect(await searchMessagesAsync("zebra", 1_000)).toEqual(full.hits);
   });
 });
