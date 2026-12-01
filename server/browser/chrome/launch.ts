@@ -70,6 +70,38 @@ function killTree(child: ChildProcess, signal: NodeJS.Signals): void {
   try { child.kill(signal); } catch {}
 }
 
+/** Longest wait for Chrome to quit after Browser.close. */
+export const CLOSE_GRACE_MAX_MS = 4_000;
+const PIPE_CLOSED_WAIT_MS = 1_000;
+const TERMINATE_WAIT_MS = 1_000;
+const KILLED_WAIT_MS = 1_000;
+/** Longest total of every wait in `stopChrome`. */
+export const CLOSE_ESCALATION_MAX_MS = CLOSE_GRACE_MAX_MS + PIPE_CLOSED_WAIT_MS + TERMINATE_WAIT_MS + KILLED_WAIT_MS;
+
+export interface StopSteps {
+  wait(ms: number): Promise<ChromeExit | null>;
+  closePipe(): void;
+  signal(signal: NodeJS.Signals): void;
+  platform: NodeJS.Platform;
+}
+
+/** Chrome quits on its own after Browser.close, then when its pipe closes, then by signal. On Windows taskkill without /F
+ * does nothing to Chrome, which has no window, so SIGTERM is skipped there. */
+export async function stopChrome(steps: StopSteps, graceMs: number): Promise<ChromeExit> {
+  const polite = await steps.wait(Math.min(graceMs, CLOSE_GRACE_MAX_MS));
+  if (polite) return polite;
+  steps.closePipe();
+  const unpiped = await steps.wait(PIPE_CLOSED_WAIT_MS);
+  if (unpiped) return unpiped;
+  if (steps.platform !== "win32") {
+    steps.signal("SIGTERM");
+    const terminated = await steps.wait(TERMINATE_WAIT_MS);
+    if (terminated) return terminated;
+  }
+  steps.signal("SIGKILL");
+  return (await steps.wait(KILLED_WAIT_MS)) ?? { code: null, signal: "SIGKILL" };
+}
+
 /** Browser.getVersion over the fresh pipe: the first answer proves the pipe works. */
 function handshake(transport: CdpTransport, exited: Promise<ChromeExit>, timeoutMs: number): Promise<BrowserVersion> {
   return new Promise((resolve, reject) => {
@@ -134,19 +166,7 @@ export async function launchChrome(options: LaunchOptions): Promise<ChromeProces
     throw new ChromeLaunchError(diagnosis?.message ?? (error instanceof Error ? error.message : String(error)), output, diagnosis);
   }
   const wait = (ms: number) => Promise.race([exited, new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))]);
-  const stop = async (graceMs: number): Promise<ChromeExit> => {
-    const polite = await wait(graceMs);
-    if (polite) return polite;
-    // Chrome quits when its pipe closes.
-    transport.close();
-    const unpiped = await wait(2_000);
-    if (unpiped) return unpiped;
-    killTree(child, "SIGTERM");
-    const terminated = await wait(2_000);
-    if (terminated) return terminated;
-    killTree(child, "SIGKILL");
-    return exited;
-  };
+  const stop = (graceMs: number): Promise<ChromeExit> => stopChrome({ wait, closePipe: () => transport.close(), signal: (signal) => killTree(child, signal), platform: process.platform }, graceMs);
   const kill = async (): Promise<ChromeExit> => {
     killTree(child, "SIGKILL");
     return exited;

@@ -77,13 +77,13 @@ describe("PeoplePlan", () => {
     expect(host.textContent).toContain("Free plan · 3 of 5 people");
   });
 
-  it("AC-20: at 5 of 5 the Invite button is disabled, says why, and links to the upgrade page", async () => {
+  it("AC-16: at 5 of 5 the Invite button stays on, and a line links to the upgrade page", async () => {
     fixture.plan = { ...base, people: 5, full: true };
     await render(createElement(PeopleSection, { startOpen: true }));
     const invite = button("Invite") as HTMLButtonElement;
-    expect(invite.disabled).toBe(true);
-    expect(invite.getAttribute("aria-describedby")).toBe("people-plan-full");
-    const reason = host.querySelector("#people-plan-full")!;
+    expect(invite.disabled).toBe(false);
+    expect(invite.hasAttribute("aria-describedby")).toBe(false);
+    const reason = host.querySelector("[data-people-plan-full]")!;
     expect(reason.textContent).toContain("Your plan includes 5 people. Upgrade to add more.");
     expect(reason.textContent).toContain("Or remove someone to make room.");
     const link = reason.querySelector("a")!;
@@ -91,6 +91,8 @@ describe("PeoplePlan", () => {
     expect(link.textContent).toContain("Get Premium");
     expect(host.querySelector("[data-people-actions]")!.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(keyInput()).not.toBeNull();
+    await click(invite);
+    expect(document.body.querySelector("[data-invite-dialog]")).not.toBeNull();
   });
 
   it("AC-21: Premium shows unlimited people and the end date, and the key field opens on request", async () => {

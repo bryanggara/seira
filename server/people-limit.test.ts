@@ -103,6 +103,16 @@ describe("the free people limit", () => {
     expect(existsSync(join(dataDir, TEAM_KEY_FILE))).toBe(true);
   });
 
+  it("keeps the limit on a desktop app its owner shares, and lifts it with a valid key", () => {
+    const env = { SEIRA_DESKTOP_PARENT: "1" };
+    const { people } = setup(domain(), { applies: peopleLimitApplies(env), env });
+    for (const email of named(5)) expect(people.admit(email)).toBeNull();
+    expect(people.admit("p6@corp.test")).toBe("full");
+    expect(people.saveKey(pair.mint({ issuedAt: NOW, expiresAt: NOW + 90 * DAY }))).toEqual({ ok: true });
+    expect(people.admit("p6@corp.test")).toBeNull();
+    expect(people.status()).toMatchObject({ plan: "premium", people: 6, full: false });
+  });
+
   it("AC-12 keeps people unlimited in the 7 days of grace and refuses only new people after it", () => {
     const { people, state } = setup(domain());
     people.saveKey(pair.mint({ issuedAt: NOW - 30 * DAY, expiresAt: NOW + DAY }));

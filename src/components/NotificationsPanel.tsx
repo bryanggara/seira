@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, AtSign, Bell, CheckCircle2, CircleHelp, HandHelping, Info, KeyRound, LogIn, Newspaper, Pin, RotateCcw, Wallet, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, AtSign, Bell, CheckCheck, CheckCircle2, CircleHelp, HandHelping, Info, KeyRound, LogIn, Newspaper, Pin, RotateCcw, Wallet, X, type LucideIcon } from "lucide-react";
 import { api, useStore, openThread, type Action } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -146,6 +146,10 @@ export function NotificationsPanel() {
     setNotificationTrayPinned(pinned);
   };
 
+  const heading = unreadCount > 0
+    ? `${t("notifications.title")} · ${t("notifications.unread", { count: unreadCount })}`
+    : t("notifications.title");
+
   const markAllRead = () => {
     dispatch({ type: "notificationsMarkAllRead" });
     void postNotificationRead("/api/notifications/read-all", dispatch);
@@ -157,12 +161,19 @@ export function NotificationsPanel() {
       className="animate-panel-in flex h-full w-[300px] max-w-full shrink-0 flex-col border-l border-hairline/40 bg-panel max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30"
     >
       <div className="flex items-center gap-1.5 border-b border-hairline/40 px-3.5 py-2.5">
-        <span className="flex-1 text-[13px] font-medium text-ink">
+        <span data-notifications-heading className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink" title={heading}>
           {t("notifications.title")}
           {unreadCount > 0 && <span className="ml-1.5 text-[12px] font-normal text-accent">· {t("notifications.unread", { count: unreadCount })}</span>}
         </span>
-        <button type="button" onClick={markAllRead} className="shrink-0 whitespace-nowrap text-[12px] text-accent hover:underline">
-          {t("notifications.markAllRead")}
+        <button
+          type="button"
+          data-notifications-mark-all
+          onClick={markAllRead}
+          aria-label={t("notifications.markAllRead")}
+          title={t("notifications.markAllRead")}
+          className="flex size-[26px] shrink-0 items-center justify-center rounded-md text-accent hover:bg-raised"
+        >
+          <CheckCheck size={14} aria-hidden="true" />
         </button>
         <button
           type="button"

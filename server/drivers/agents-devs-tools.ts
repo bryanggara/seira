@@ -19,7 +19,7 @@ export const DEVS_TOOL_DEFINITIONS = [
   {
     name: "report_bug",
     description:
-      "Write a draft of the person's bug report for the Seira team (Seira's developers), with the app's diagnostics. Nothing is sent: the person reads the draft and sends it. Use it when the person tags @devs or asks you to report a problem to the Seira team, once per message. No passwords, keys, tokens or file contents.",
+      "Write a draft of the person's bug report for the Seira team (Seira's developers), with the app's diagnostics. Nothing is sent: the person reads the draft and sends it. Use it once per message when the person tags @devs (this tool, not a bot or a room), or asks you to report a problem or open an issue for Seira itself or seira.bot: use it instead of GitHub or another app. No passwords, keys, tokens or file contents.",
     inputSchema: {
       type: "object",
       additionalProperties: false,

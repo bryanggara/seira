@@ -769,6 +769,24 @@ describe("a config.json saved with a byte order mark", () => {
     }
   });
 
+  it("keeps the Share this computer choice across saves and loads, and never takes it from a settings change", () => {
+    const path = join(DATA_DIR, "config.json");
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(path, JSON.stringify({ language: "en" }));
+    try {
+      saveConfig({ shareComputer: { enabled: true } });
+      expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ language: "en", shareComputer: { enabled: true } });
+      expect(loadConfig().shareComputer).toEqual({ enabled: true });
+      saveConfig({ budgets: { monthlyUsd: 25, warnAtPercent: 70 } });
+      expect(loadConfig().shareComputer).toEqual({ enabled: true });
+      saveConfig({ shareComputer: { enabled: false } });
+      expect(loadConfig().shareComputer).toEqual({ enabled: false });
+      expect(parseConfigPatch({ shareComputer: { enabled: true } })).not.toHaveProperty("shareComputer");
+    } finally {
+      rmSync(path, { force: true });
+    }
+  });
+
   it("loads a config that still has a Postiz key, and drops the key at the next save", () => {
     const path = join(DATA_DIR, "config.json");
     mkdirSync(DATA_DIR, { recursive: true });
@@ -920,6 +938,24 @@ describe("saving the newer sections", () => {
       expect(parseStoredConfig(disk).threads).toEqual({ maxConcurrentPerBot: 3 });
       expect(threadEventLogRetentionDays(parseStoredConfig(disk))).toBeNull();
       expect(threadEventLogMaxBytes(parseStoredConfig(disk))).toBeNull();
+    } finally {
+      rmSync(path, { force: true });
+    }
+  });
+
+  it("clears a saved memory or approval-history value with null while other keys survive", () => {
+    const path = join(DATA_DIR, "config.json");
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(path, JSON.stringify({}));
+    try {
+      expect(parseConfigPatch({ memory: { tidyHour: null } })).toEqual({ memory: { tidyHour: null } });
+      expect(parseConfigPatch({ decisions: { retentionDays: null } })).toEqual({ decisions: { retentionDays: null } });
+      expect(() => parseConfigPatch({ memory: { tidyHour: 24 } })).toThrow();
+      saveConfig({ memory: { captureQuietMs: 5000, tidyHour: 4 }, decisions: { retentionDays: 30 } });
+      saveConfig({ memory: { captureQuietMs: null }, decisions: { retentionDays: null } });
+      const disk = JSON.parse(readFileSync(path, "utf8"));
+      expect(disk.memory).toEqual({ tidyHour: 4 });
+      expect(disk.decisions).toEqual({});
     } finally {
       rmSync(path, { force: true });
     }

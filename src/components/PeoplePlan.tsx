@@ -27,7 +27,7 @@ function Warning({ children }: { children: ReactNode }) {
   return <p className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-relaxed text-ink-secondary ${AMBER_BOX}`}>{children}</p>;
 }
 
-function KeyField({ onSaved }: { onSaved: (plan: PeoplePlanStatus) => void }) {
+export function KeyField({ onSaved, id = "people-plan-key" }: { onSaved: (plan: PeoplePlanStatus) => void; id?: string }) {
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,10 +51,10 @@ function KeyField({ onSaved }: { onSaved: (plan: PeoplePlanStatus) => void }) {
 
   return (
     <form className="flex flex-col gap-1.5" onSubmit={(event) => void submit(event)}>
-      <label htmlFor="people-plan-key" className="text-[12px] font-medium text-ink-secondary">{t("people.plan.keyLabel")}</label>
+      <label htmlFor={id} className="text-[12px] font-medium text-ink-secondary">{t("people.plan.keyLabel")}</label>
       <div className="flex flex-wrap items-center gap-2">
         <input
-          id="people-plan-key"
+          id={id}
           value={value}
           onChange={(event) => { setValue(event.target.value); setError(null); }}
           placeholder={t("people.plan.keyPlaceholder")}
@@ -62,12 +62,12 @@ function KeyField({ onSaved }: { onSaved: (plan: PeoplePlanStatus) => void }) {
           spellCheck={false}
           disabled={saving}
           aria-invalid={error ? true : undefined}
-          aria-describedby={error ? "people-plan-key-error" : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
           className={`min-w-0 flex-1 basis-48 rounded-lg border ${error ? "border-danger/60" : "border-hairline/40"} bg-inset px-3 py-2 text-[13px] text-ink placeholder:text-ink-secondary focus:outline-none disabled:opacity-50`}
         />
         <button type="submit" disabled={saving || !value.trim()} className="ui-button">{t(saving ? "people.plan.keySaving" : "people.plan.keySave")}</button>
       </div>
-      {error && <p id="people-plan-key-error" role="alert" className="text-[12px] text-danger">{error}</p>}
+      {error && <p id={`${id}-error`} role="alert" className="text-[12px] text-danger">{error}</p>}
     </form>
   );
 }
@@ -90,11 +90,11 @@ export function PeoplePlanSummary({ plan }: { plan: PeoplePlanStatus | null }) {
   );
 }
 
-/** The reason the Invite button is off. Shown right after the invite row. */
+/** Tells an admin the Free plan is full and where Premium is. Shown right after the invite row. */
 export function PeoplePlanFull({ plan }: { plan: PeoplePlanStatus | null }) {
   if (!plan || !plan.applies || plan.plan !== "free" || !plan.full) return null;
   return (
-    <p id="people-plan-full" className={`mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-relaxed text-ink-secondary ${AMBER_BOX}`}>
+    <p data-people-plan-full className={`mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-relaxed text-ink-secondary ${AMBER_BOX}`}>
       {t("people.plan.full", { limit: String(plan.limit) })} <PlanLink url={plan.upgradeUrl} label="people.plan.upgrade" /> {t("people.plan.fullHint")}
     </p>
   );

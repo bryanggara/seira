@@ -16,6 +16,14 @@ import { addressClass, namesThisMachine, ownAddresses } from "./policy.ts";
 export interface ResolvedAddress { address: string; family: number }
 export interface GateTarget { host: string; port: number }
 
+/** How long one connection attempt to one address may take. */
+export const CONNECT_ATTEMPT_MS = 10_000;
+/** How long the gate waits for a name to resolve. */
+export const LOOKUP_TIMEOUT_MS = 5_000;
+
+/** Why a name gave no addresses. */
+export type Unresolved = "not-found" | "timed-out";
+
 /** Another way out for one connection: the person's own computer, which looks the name up and checks it itself. */
 export interface GateUpstream { open(target: GateTarget): Promise<LinkOpened> }
 
@@ -26,6 +34,12 @@ export interface GateOptions {
   decide(target: GateTarget, addresses: readonly ResolvedAddress[]): Promise<string | null>;
   onRefusal?(target: GateTarget, reason: string): void;
   resolve?(host: string): Promise<ResolvedAddress[]>;
+  /** A name that gave no addresses, and why; the connection is answered host-unreachable, and `onRefusal` is not called. */
+  onUnresolved?(target: GateTarget, why: Unresolved): void;
+  lookupTimeoutMs?: number;
+  connectAttemptMs?: number;
+  /** Opens one connection attempt; the system's connect unless a test passes one. */
+  dial?(address: ResolvedAddress, port: number): Socket;
   /** Decided per connection, after the name check, for a public destination only; one that ends before it answers
    * goes the gate's own way. */
   upstream?(target: GateTarget): GateUpstream | null;
@@ -77,6 +91,31 @@ export async function resolveTarget(host: string): Promise<ResolvedAddress[]> {
   if (literal) return [{ address: host, family: literal }];
   if (namesThisMachine(host)) return LOOPBACK_NAMES;
   return lookup(host, { all: true, verbatim: true }).catch(() => []);
+}
+
+interface NameAnswer { addresses: ResolvedAddress[]; unresolved: Unresolved | null }
+
+/** Resolves `resolve` with a time limit, and lets concurrent requests for one name share one lookup. `dns.lookup`
+ * cannot be cancelled, so a lookup that never answers is left behind, and the next request starts a new one. */
+export function sharedLookup(
+  resolve: (host: string) => Promise<ResolvedAddress[]>,
+  timeoutMs: number = LOOKUP_TIMEOUT_MS,
+): (host: string) => Promise<NameAnswer> {
+  const pending = new Map<string, Promise<NameAnswer>>();
+  return (host) => {
+    const key = host.toLowerCase();
+    const existing = pending.get(key);
+    if (existing) return existing;
+    const answer = new Promise<NameAnswer>((done) => {
+      const timer = setTimeout(() => done({ addresses: [], unresolved: "timed-out" }), timeoutMs);
+      resolve(host).then(
+        (addresses) => done({ addresses, unresolved: addresses.length ? null : "not-found" }),
+        () => done({ addresses: [], unresolved: "not-found" }),
+      ).finally(() => clearTimeout(timer));
+    }).finally(() => pending.delete(key));
+    pending.set(key, answer);
+    return answer;
+  };
 }
 
 // SOCKS5 (RFC 1928) replies: success, refused by rule, host unreachable, connection refused, command unsupported.
@@ -174,6 +213,9 @@ export function staysHere(host: string, own: BlockList = ownAddresses()): boolea
   return isIP(host) !== 0 && addressClass(host, own) !== "public";
 }
 
+/** Only a refused connection is "refused"; a timeout or an unroutable address is "unreachable". */
+const failureReply = (error: unknown) => (error as NodeJS.ErrnoException | undefined)?.code === "ECONNREFUSED" ? CONNECTION_REFUSED : HOST_UNREACHABLE;
+
 /** Answers and closes; whatever the client sent after its request is dropped, not left buffered. */
 function refuse(client: Socket, code: number): void {
   client.end(reply(code), () => client.destroy());
@@ -198,12 +240,23 @@ function readRequest(data: Buffer) {
 /** Connects to the first of `addresses` that answers, trying them the way Node's autoSelectFamily documents: each
  * address gets its own attempt, attempts start staggered so a family that cannot route does not hold up one that
  * can, and the first socket to connect wins while the rest are dropped. Rejects with the last attempt's error when
- * every one of them fails, as one connect would report it.
+ * every one of them fails, as one connect would report it. An attempt that has not connected after `attemptMs` is
+ * dropped as failed, so the next address starts at once.
  *
  * By hand, because autoSelectFamily with a custom lookup never falls back: on Node 24, a list that mixes families
  * where the first cannot route (a host with no IPv6 route is the usual case) leaves the socket stalled until it
  * times out, with the IPv4 answer never tried. */
-function connectChecked(port: number, addresses: readonly ResolvedAddress[], track: (socket: Socket) => Socket, client: Socket, staggerMs = 250): Promise<Socket> {
+function connectChecked(
+  port: number,
+  addresses: readonly ResolvedAddress[],
+  track: (socket: Socket) => Socket,
+  client: Socket,
+  { staggerMs = 250, attemptMs = CONNECT_ATTEMPT_MS, dial = ({ address, family }, to) => connect({ host: address, port: to, family }) }: {
+    staggerMs?: number;
+    attemptMs?: number;
+    dial?: (address: ResolvedAddress, port: number) => Socket;
+  } = {},
+): Promise<Socket> {
   return new Promise((resolve, reject) => {
     const inFlight = new Set<Socket>();
     let next = 0;
@@ -219,10 +272,12 @@ function connectChecked(port: number, addresses: readonly ResolvedAddress[], tra
     const settle = () => { settled = true; client.off("close", giveUp); };
     const startNext = (): void => {
       if (settled || next >= addresses.length) return;
-      const { address, family } = addresses[next++]!;
-      const attempt = track(connect({ host: address, port, family }));
+      const attempt = track(dial(addresses[next++]!, port));
       inFlight.add(attempt);
+      const timer = setTimeout(() => attempt.destroy(Object.assign(new Error("The connection attempt timed out."), { code: "ETIMEDOUT" })), attemptMs);
+      attempt.once("close", () => clearTimeout(timer));
       attempt.once("connect", () => {
+        clearTimeout(timer);
         if (settled) return void attempt.destroy();
         settle();
         for (const other of inFlight) if (other !== attempt) other.destroy();
@@ -246,7 +301,8 @@ function connectChecked(port: number, addresses: readonly ResolvedAddress[], tra
 
 /** Listens on an ephemeral loopback port until closed; a gate that is not running fails every connection. */
 export function openGate(options: GateOptions): Promise<EgressGate> {
-  const resolve = options.resolve ?? resolveTarget;
+  const lookupName = sharedLookup(options.resolve ?? resolveTarget, options.lookupTimeoutMs);
+  const dialing = { attemptMs: options.connectAttemptMs, dial: options.dial };
   const sockets = new Set<Socket>();
   const track = (socket: Socket) => {
     sockets.add(socket);
@@ -301,7 +357,8 @@ export function openGate(options: GateOptions): Promise<EgressGate> {
           }
           if (client.destroyed) return;
         }
-        const addresses = named === null ? await resolve(target.host) : [];
+        const answer: NameAnswer = named === null ? await lookupName(target.host) : { addresses: [], unresolved: null };
+        const addresses: readonly ResolvedAddress[] = answer.addresses;
         const refusal = named ?? (addresses.length ? await options.decide(target, addresses).catch(() => "error") : null);
         if (client.destroyed) return;
         if (refusal !== null) {
@@ -311,6 +368,7 @@ export function openGate(options: GateOptions): Promise<EgressGate> {
         }
         if (!addresses.length) {
           client.off("data", holdEarly);
+          if (answer.unresolved) options.onUnresolved?.(target, answer.unresolved);
           return refuse(client, HOST_UNREACHABLE);
         }
         const own = options.own?.();
@@ -337,7 +395,7 @@ export function openGate(options: GateOptions): Promise<EgressGate> {
             if (directAddresses.length) {
               try {
                 client.pause();
-                tunnel = await connectChecked(target.port, directAddresses, track, client);
+                tunnel = await connectChecked(target.port, directAddresses, track, client, dialing);
               } catch (error) {
                 if (client.destroyed) return;
                 lastError = error;
@@ -366,10 +424,10 @@ export function openGate(options: GateOptions): Promise<EgressGate> {
         // attempts go to exactly the checked addresses, so a name that now resolves elsewhere changes nothing.
         let upstream: Socket;
         try {
-          upstream = await connectChecked(target.port, addresses, track, client);
-        } catch {
+          upstream = await connectChecked(target.port, addresses, track, client, dialing);
+        } catch (error) {
           if (client.destroyed) return;
-          return refuse(client, CONNECTION_REFUSED);
+          return refuse(client, failureReply(error));
         }
         if (client.destroyed) return void upstream.destroy();
         client.write(reply(SUCCEEDED));

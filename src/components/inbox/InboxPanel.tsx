@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { Inbox, Maximize2, Minimize2, Search, X } from "lucide-react";
+import { CheckCheck, Inbox, ListChecks, Maximize2, Minimize2, Search, X } from "lucide-react";
 import type { InboxRow } from "../../../shared/inbox";
 import { cn } from "@/lib/cn";
 import { useAdvancedMode } from "@/lib/interface-mode";
@@ -71,21 +71,21 @@ export function InboxPanel() {
   const body = (
     <>
       <div className="flex h-[52px] shrink-0 items-center gap-1.5 px-3">
-        <div data-inbox-tab-chip className="flex h-[34px] min-w-0 flex-1 items-center gap-2 ps-1 text-[14px]">
+        <div data-inbox-tab-chip className="flex h-[34px] min-w-0 flex-1 items-center gap-2 overflow-hidden ps-1 text-[14px]">
           <Inbox size={16} aria-hidden="true" className="shrink-0 text-ink-secondary" />
           <span className="min-w-0 truncate font-medium text-ink">{t("inbox.panel.title")}</span>
           {count > 0 && <span data-inbox-tab-count className="shrink-0 tabular-nums text-ink-tertiary">{count}</span>}
         </div>
         {view?.rows.some((row) => row.unread) && (
           <button type="button" data-inbox-mark-all onClick={markAllInboxRead} disabled={markingAll}
-            className="shrink-0 whitespace-nowrap rounded-md px-1.5 py-1 text-[12px] text-accent hover:underline disabled:opacity-50 disabled:hover:no-underline">
-            {t("inbox.markAllRead")}
+            aria-label={t("inbox.markAllRead")} title={t("inbox.markAllRead")} className={cn(roundButtonCls, "disabled:opacity-50")}>
+            <CheckCheck size={16} aria-hidden="true" />
           </button>
         )}
         {listedRows(view).some(isNews) && (
           <button type="button" data-inbox-done-all onClick={doneAllInboxNews}
-            className="shrink-0 whitespace-nowrap rounded-md px-1.5 py-1 text-[12px] text-accent hover:underline">
-            {t("inbox.doneAllNews")}
+            aria-label={t("inbox.doneAllNews")} title={t("inbox.doneAllNews")} className={roundButtonCls}>
+            <ListChecks size={16} aria-hidden="true" />
           </button>
         )}
         {view && <InboxMenu view={view} />}

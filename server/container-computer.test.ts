@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LEGACY_COMPUTER_CONTAINER, legacyDockerLabel } from "../electron/legacy-names.mjs";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1501,6 +1501,35 @@ describe("Local VM names after the Seira rename", () => {
     const build = calls.find((call) => call[1] === "build");
     expect(build?.slice(0, 4)).toEqual(["docker", "build", "--force-rm", "-t"]);
     expect(build?.[4]).toBe(`localhost/seira/cua-local-vm:driver-${CUA_DRIVER_VERSION}-v${IMAGE_LAYER_VERSION}`);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("builds with cgroupfs under rootless Podman on a Linux account with no user bus", async () => {
+    const runtimeDir = mkdtempSync(join(tmpdir(), "seira-no-user-bus-"));
+    vi.stubEnv("DBUS_SESSION_BUS_ADDRESS", "");
+    vi.stubEnv("XDG_RUNTIME_DIR", runtimeDir);
+    const calls: string[][] = [];
+    const run: CommandRunner = async (command, args) => {
+      calls.push([command, ...args]);
+      if (command === "/usr/bin/which") {
+        if (args[0] === "podman") return { stdout: "podman" };
+        throw new Error("missing executable");
+      }
+      if (args[0] === "info") return { stdout: "running" };
+      if (args[0] === "image" && args[1] === "inspect") {
+        if (calls.some((call) => call[1] === "build")) return { stdout: preparedImageInspect() };
+        throw new Error("missing image");
+      }
+      if (args[0] === "inspect") throw new Error("missing container");
+      if (args[0] === "pull" || args[0] === "build") return { stdout: "" };
+      throw new Error(`unsupported command: ${args.join(" ")}`);
+    };
+    try {
+      await containerComputerAction("pull", run, "linux");
+      expect(calls.find((call) => call[1] === "build")?.slice(0, 5)).toEqual(["podman", "build", "--force-rm", "--cgroup-manager=cgroupfs", "-t"]);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(runtimeDir, { recursive: true, force: true });
+    }
   });
 
   it("tags an older image with the Seira name instead of pulling and building", async () => {

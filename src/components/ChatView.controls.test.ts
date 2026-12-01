@@ -846,6 +846,14 @@ describe("the way back to the bot's own conversation", () => {
     expect(fixture.dispatch.mock.calls.map(([action]) => action)).toContainEqual(expect.objectContaining({ threadId: "main" }));
   });
 
+  it("gives way to the bot's name in a narrow header: it truncates and keeps its words in a tooltip", () => {
+    const back = /<button[^>]*data-chathead-back="true"[^>]*>/.exec(header(false, visiting))![0];
+    expect(back).toContain('title="Back to your chat"');
+    const classes = /class="([^"]*)"/.exec(back)![1]!.split(" ");
+    expect(classes).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+    expect(classes).not.toContain("shrink-0");
+  });
+
   it("never with threads shown, nor in the main thread itself", () => {
     expect(header(true, visiting)).not.toContain("data-chathead-back");
     expect(header(false, { ...visiting, threadId: "main" })).not.toContain("data-chathead-back");

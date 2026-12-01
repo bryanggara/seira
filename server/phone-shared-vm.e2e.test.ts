@@ -189,10 +189,10 @@ describe("a person's hold on the shared Local VM", () => {
     base = `http://127.0.0.1:${port}`;
     startServer = async () => {
       child = spawn(process.execPath, ["--import", pathToFileURL(join(ROOT, "server/testing/group-local-vm-hooks.mjs")).href,
-        join(ROOT, "server/index.ts")], {
+        "--import", pathToFileURL(join(ROOT, "server/testing/desktop-parent.mjs")).href, join(ROOT, "server/index.ts")], {
         cwd: ROOT, env: {
           PATH: dirname(process.execPath), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
-          HOME: home, USERPROFILE: home, SEIRA_DATA_DIR: data,
+          HOME: home, USERPROFILE: home, SEIRA_DATA_DIR: data, SEIRA_TEST_DESKTOP_CUA_CONNECTION: join(home, "cua-connection.json"),
           APPDATA: join(home, "appdata"), LOCALAPPDATA: join(home, "localappdata"),
           TEMP: home, TMP: home, TMPDIR: home,
           SEIRA_PORT: String(port), SEIRA_WEBHOOK_PORT: String(port + 1), SEIRA_STATIC_DIR: ui, SEIRA_TEST_VM_STATE: stateFile,

@@ -16,7 +16,7 @@ export interface TeamSession { id: string; name: string; role: string }
 
 export type SessionState =
   | { kind: "loopback"; trust?: "service" }
-  | { kind: "session"; id: string; label: string; email?: string; scopes: string[]; expiresAt: number; cloudGuest?: true; openedThreads?: string[]; reactor?: string; team?: TeamSession; teamSignIn?: string }
+  | { kind: "session"; id: string; label: string; email?: string; scopes: string[]; expiresAt: number; cloudGuest?: true; openedThreads?: string[]; reactor?: string; team?: TeamSession; teamSignIn?: string; sharedDesktopMember?: true }
   | { kind: "unauthenticated"; error: string }
   | { kind: "unreachable"; error: string };
 
@@ -66,6 +66,7 @@ export async function readSessionState(fetchImpl: typeof fetch = fetch): Promise
       expiresAt: typeof record.expiresAt === "number" ? record.expiresAt : 0,
       ...(typeof record.reactor === "string" ? { reactor: record.reactor } : {}),
       ...(typeof record.teamSignIn === "string" ? { teamSignIn: record.teamSignIn } : {}),
+      ...(record.sharedDesktopMember === true ? { sharedDesktopMember: true as const } : {}),
       ...(teamSessionOf(record.team) ? { team: teamSessionOf(record.team)!, openedThreads: Array.isArray(record.openedThreads) ? record.openedThreads.filter((id): id is string => typeof id === "string") : [] } : {}),
       ...(record.cloudGuest === true ? {
         cloudGuest: true as const,
@@ -90,6 +91,11 @@ export function isConnected(state: SessionState | null): boolean {
 export function isOwnerOrAdmin(state: SessionState | null): boolean {
   if (!state) return false;
   return state.kind === "loopback" ? state.trust !== "service" : state.kind === "session" && state.scopes.includes("admin");
+}
+
+/** A person without the admin scope on a desktop app its owner shares: the Board and todos are the owner's alone. */
+export function isSharedDesktopMember(state: SessionState | null): boolean {
+  return state?.kind === "session" && state.sharedDesktopMember === true;
 }
 
 export function takePairingCodeFromLocation(): string | null {

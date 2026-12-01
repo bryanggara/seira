@@ -15,6 +15,10 @@ const JUMPS: Record<NonNullable<SettingsIndexEntry["jump"]>, string> = {
 };
 /** Pages shown under the place's own name, the account's or the app's, rather than a label of their own. */
 const IDENTITY_PAGE: Partial<Record<SettingsPage["id"], string>> = { overview: "(the place's own name, at the top)" };
+/** Pages whose places differ by more than one kind, written out for them and their rows. */
+const PAGE_ONLY: Partial<Record<SettingsPage["id"], string>> = {
+  people: "a Team Cloud's or a self-hosted server's Settings, for admins, in a browser or in the desktop app through Connect to a server; on the desktop app's own computer only in Advanced mode, for Share this computer, with its members while sharing is on",
+};
 
 /** Where a page or row shows when it is not on every place: on this computer's own page in the desktop app, on another
  * place's page there, or in a browser; else the one kind of place that has it. */
@@ -23,7 +27,7 @@ const SEEN_ON: Record<string, string> = {
   here: "the desktop app, on this computer's own page", "here,elsewhere": "the desktop app", "elsewhere,browser": "a Cloud's or server's own page", browser: "Seira in a browser",
 };
 const KINDS: ReadonlyArray<{ only: string; ctx: Partial<SettingsContext> }> = [
-  { only: "a team's or a self-hosted server's Settings, for admins", ctx: { team: true } },
+  { only: "a Team Cloud's or a self-hosted server's Settings, for admins, in a browser or in the desktop app through Connect to a server; never the desktop app's own computer", ctx: { team: true } },
   { only: "a company's managed Seira", ctx: { organization: true } },
   { only: "a place with the skills library on", ctx: { skills: true } },
   { only: "a server that manages installations", ctx: { installations: true } },
@@ -32,7 +36,8 @@ const KINDS: ReadonlyArray<{ only: string; ctx: Partial<SettingsContext> }> = [
 function onlyOn(shows: (ctx: SettingsContext) => boolean): string | undefined {
   const seen = (Object.keys(SEEN) as Array<keyof typeof SEEN>).filter((name) => shows(fullContext(SEEN[name])));
   if (seen.length === 3) return undefined;
-  if (seen.length) return SEEN_ON[seen.join(",")] ?? undefined;
+  const named = seen.length ? SEEN_ON[seen.join(",")] : undefined;
+  if (named) return named;
   return KINDS.find(({ ctx }) => shows(fullContext(ctx)))?.only;
 }
 
@@ -50,7 +55,7 @@ export function buildSettingsPlaces(labels: Readonly<Record<string, string>>): S
   const pagePath = (page: SettingsPage) => `Settings${ARROW}${IDENTITY_PAGE[page.id] ?? label(page.labelKey)}`;
   const places: SettingsPlace[] = [];
   for (const page of SETTINGS_PAGES) {
-    const only = onlyOn(page.when);
+    const only = PAGE_ONLY[page.id] ?? onlyOn(page.when);
     places.push({
       id: `page:${page.id}`, path: pagePath(page), words: page.synonyms,
       ...(ADVANCED_PAGES.includes(page.id) ? { advanced: true as const } : {}), ...(only ? { only } : {}),
@@ -67,7 +72,7 @@ export function buildSettingsPlaces(labels: Readonly<Record<string, string>>): S
     const path = [pagePath(page), ...(section ? [section] : []), ...(own !== label(page.labelKey) ? [own] : [])].join(ARROW);
     const advanced = Boolean(entry.advanced) || ADVANCED_PAGES.includes(entry.page);
     const simple = entry.simple ? [pagePath(pageById(entry.simple.page)), own].join(ARROW) : undefined;
-    const only = onlyOn((ctx) => page.when(ctx) && (entry.when?.(ctx) ?? true));
+    const only = PAGE_ONLY[entry.page] ?? onlyOn((ctx) => page.when(ctx) && (entry.when?.(ctx) ?? true));
     places.push({
       id: entry.id, path, words: [...new Set([...(entry.topFor ?? []), ...(entry.synonyms ?? [])])],
       ...(advanced ? { advanced: true as const } : {}), ...(simple ? { simplePath: simple } : {}), ...(only ? { only } : {}),

@@ -6,9 +6,10 @@ import type { AdminActor } from "../admin-activity.ts";
 import { serverVersion } from "../environment.ts";
 import { SERVER_ROOT } from "../proxy-paths.ts";
 import type { RequestAuth } from "../request-auth.ts";
-import { createServerUpdater, SERVER_UPDATE_DIR, SERVER_UPDATE_DIR_ENV, type ServerUpdater } from "../server-update.ts";
+import { createServerUpdater, SERVER_UPDATE_DIR, SERVER_UPDATE_DIR_ENV, SERVICE_UPDATE_DIR, type ServerUpdater } from "../server-update.ts";
 import { createUpdateChecker, installKind, updateChannel, type UpdateCheck } from "../update-check.ts";
 import { PASS, type RouteHandler } from "./table.ts";
+import { publicErrorText } from "../public-error.ts";
 
 export interface UpdateCheckRouteDeps {
   check(): Promise<UpdateCheck>;
@@ -36,7 +37,7 @@ export function createUpdateCheckRoutes(deps: UpdateCheckRouteDeps): RouteHandle
     try {
       return json(res, 200, await deps.check());
     } catch (error) {
-      return json(res, 502, { error: `Could not check for updates: ${error instanceof Error ? error.message : String(error)}` });
+      return json(res, 502, { error: `Could not check for updates: ${publicErrorText(error, "GET update check", "the update service could not be reached.")}` });
     }
   };
 }
@@ -52,11 +53,11 @@ export function updateRouteDeps(where: {
   dataDir: string;
   activeTurns(): number;
   actor(auth: RequestAuth, req: IncomingMessage): AdminActor;
-}): UpdateCheckRouteDeps {
+}): UpdateCheckRouteDeps & { server: ServerUpdater } {
   const install = installKind({ ...where, serverRoot: SERVER_ROOT });
   const channel = updateChannel();
   const check = createUpdateChecker({ current: serverVersion(), install, channel });
-  const dir = process.env[SERVER_UPDATE_DIR_ENV]?.trim() || (install === "docker" ? SERVER_UPDATE_DIR : undefined);
+  const dir = process.env[SERVER_UPDATE_DIR_ENV]?.trim() || (install === "docker" ? SERVER_UPDATE_DIR : install === "npm" ? SERVICE_UPDATE_DIR : undefined);
   const server = createServerUpdater({ dir, dataDir: where.dataDir, install, version: serverVersion(), check, activeTurns: where.activeTurns, followsStable: channel === "stable" });
   return { check, server, actor: where.actor };
 }

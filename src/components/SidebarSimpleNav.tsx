@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { useSharedDesktopMember } from "@/lib/shared-desktop-member";
 import { ui } from "@/lib/ui-anchor";
 import { useStore } from "@/state/store";
 
@@ -45,7 +46,9 @@ export function SimpleSearchPill() {
 
 export function SimpleBoardRow() {
   const { state, dispatch } = useStore();
+  const member = useSharedDesktopMember();
   const active = state.activeView === "board";
+  if (member) return null;
   return (
     <div className="px-3 pb-1">
       <button type="button" data-sidebar-board="" data-ui={ui("sidebar.board")} aria-current={active || undefined} onClick={() => dispatch({ type: "showBoard" })} className={SIMPLE_NAV_ROW}>

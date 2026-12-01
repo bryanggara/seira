@@ -35,7 +35,7 @@ const REPORT = {
 const cleanup: Array<() => Promise<void> | void> = [];
 afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });
 
-function setup(options: { keys?: Parameters<typeof createChatAppsMcp>[0]["keys"]; servers?: Record<string, Record<string, unknown>>; scope?: BotRecord["toolScope"]; approval?: "ask" | "full"; needsSignIn?: string[]; probe?: typeof probeMcpServer; oauth?: ChatAppsMcpOAuth; startupProbes?: boolean; probeAs?: (server: { bot?: string }) => { id?: string; cwd?: string } } = {}) {
+function setup(options: { keys?: Parameters<typeof createChatAppsMcp>[0]["keys"]; servers?: Record<string, Record<string, unknown>>; scope?: BotRecord["toolScope"]; approval?: "ask" | "full"; needsSignIn?: string[]; probe?: typeof probeMcpServer; oauth?: ChatAppsMcpOAuth; startupProbes?: boolean; probeAs?: (server: { bot?: string }) => { id?: string; cwd?: string }; memberThread?: (threadId: string) => boolean } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "seira-chat-apps-mcp-"));
   cleanup.push(() => removeTempDir(dataDir));
   const threads = new Map<string, Message[]>();
@@ -76,6 +76,7 @@ function setup(options: { keys?: Parameters<typeof createChatAppsMcp>[0]["keys"]
     ...(options.probe ? { probe: options.probe } : {}),
     ...(options.probeAs ? { probeAs: options.probeAs } : {}),
     ...(options.keys ? { keys: options.keys } : {}),
+    ...(options.memberThread ? { memberThread: options.memberThread } : {}),
     log: (line) => lines.push(line),
   });
   cleanup.push(() => { mcp.close(); apps.close(); });
@@ -86,6 +87,20 @@ function setup(options: { keys?: Parameters<typeof createChatAppsMcp>[0]["keys"]
     mcp.rpc({ auth: { kind: "loopback" } as never, bot, threadId: THREAD, row: row(messageId), method, params });
   return { store, apps, mcp, bot, servers, rows, row, record, rpc, lines };
 }
+
+describe("a member's conversation on a shared desktop", () => {
+  it("refuses a new app, every call from an app already shown and every resource read", async () => {
+    let member = false;
+    const { record, rpc, row, mcp } = setup({ memberThread: (threadId) => member && threadId === THREAD });
+    expect(await record(REPORT, THREAD)).toEqual({ ok: true, messageId: "m1" });
+    member = true;
+    expect(await record(REPORT, THREAD)).toEqual({ ok: false, status: 403, error: "Ask the owner of this computer to use this app." });
+    expect(mcp.access(row("m1"), THREAD)).toEqual({ can: expect.objectContaining({ serverTools: false, serverResources: false }) });
+    for (const [method, params] of [["tools/call", { name: "show_board", arguments: {} }], ["resources/read", { uri: BOARD_URI }]] as const) {
+      expect(await rpc("m1", method, params)).toMatchObject({ status: 403 });
+    }
+  }, 30_000);
+});
 
 describe("recordMcpAppCall", () => {
   it("turns a report into an app row: the page read from the server, its CSP filtered, the call stored for the frame", async () => {

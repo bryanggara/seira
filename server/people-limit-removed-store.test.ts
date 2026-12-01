@@ -87,3 +87,55 @@ describe("the record of who an admin removed", () => {
     expect(people.wasRemoved("p9@corp.test")).toBe(false);
   });
 });
+
+describe("a crash while an admin removes a person", () => {
+  /** A second start on the same data folder, as after SIGKILL: only the files and the sessions file carry over. */
+  const restart = (dataDir: string, state: { sessions: PeopleSession[]; revoked: string[] }) => createPeopleLimit({
+    dataDir, env: {}, lists: () => domain(), sessions: () => state.sessions,
+    revoke: (id) => { state.revoked.push(id); state.sessions = state.sessions.filter((session) => session.id !== id); },
+    applies: true, enterpriseUnlimited: () => false,
+  });
+
+  it("frees the place and ends the session at the next start, when the crash came after the record was saved", () => {
+    const { people, state, dataDir } = setup();
+    for (const email of ["p2@corp.test", "p3@corp.test", "p4@corp.test", "p5@corp.test"]) people.admit(email);
+    // The process dies when it ends the sessions: the record is saved, the place and the session are still there.
+    const live = state.sessions;
+    const crashing = createPeopleLimit({
+      dataDir, env: {}, lists: () => domain(), sessions: () => live,
+      revoke: () => { throw new Error("killed"); },
+      applies: true, enterpriseUnlimited: () => false,
+    });
+    expect(() => crashing.removeJoined("p1@corp.test")).toThrow("killed");
+    expect(readFileSync(join(dataDir, REMOVED_FILE), "utf8")).toContain("p1@corp.test");
+    expect(readFileSync(join(dataDir, "sign-in-people.json"), "utf8")).toContain("p1@corp.test");
+
+    const after = restart(dataDir, state);
+    expect(state.revoked).toEqual(["s1"]);
+    expect(after.status().people).toBe(4);
+    expect(after.status().joined.map((person) => person.email)).not.toContain("p1@corp.test");
+    expect(after.refuses("p6@corp.test")).toBe(false);
+    expect(after.admit("p6@corp.test")).toBeNull();
+    expect(after.wasRemoved("p1@corp.test")).toBe(true);
+  });
+
+  it("keeps the place of an address that a list names itself, whatever the record holds", () => {
+    const { dataDir, state } = setup(domain("p1@corp.test"));
+    writeFileSync(join(dataDir, REMOVED_FILE), JSON.stringify({ version: 1, people: ["p1@corp.test"] }));
+    const after = createPeopleLimit({
+      dataDir, env: {}, lists: () => domain("p1@corp.test"), sessions: () => state.sessions,
+      revoke: (id) => { state.revoked.push(id); },
+      applies: true, enterpriseUnlimited: () => false,
+    });
+    expect(state.revoked).toEqual([]);
+    expect(after.status().people).toBe(1);
+  });
+
+  it("keeps every place while the record cannot be read", () => {
+    const { dataDir, state } = setup();
+    writeFileSync(join(dataDir, REMOVED_FILE), "{ not json");
+    const after = restart(dataDir, state);
+    expect(state.revoked).toEqual([]);
+    expect(after.status().people).toBe(1);
+  });
+});

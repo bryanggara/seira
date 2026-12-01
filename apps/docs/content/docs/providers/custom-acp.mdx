@@ -24,7 +24,7 @@ Add an entry under `"instances"` in `~/.seira/config.json`, then restart the app
 }
 ```
 
-`config.cli` is the whole command, arguments included, so `"npx -y some-agent acp"` is valid. Use the executable's full path when it lives somewhere the app does not have on its `PATH` — `/home/you/.local/bin/vibe-acp`, or a Windows `.cmd` shim — because a desktop app started from the dock or the Start menu usually has a shorter `PATH` than your terminal.
+`config.cli` is the whole command, arguments included, so `"npx -y some-agent acp"` is valid. Use the executable's full path when it lives somewhere the app does not have on its `PATH` — `~/.local/bin/vibe-acp`, or a Windows `.cmd` shim — because a desktop app started from the dock or the Start menu usually has a shorter `PATH` than your terminal.
 
 Every instance needs its own `driver`, `displayName` and `config.cli`. Give `displayName` the name you want to see in the model picker; the per-bot picker lists the instance, not a generic driver name.
 

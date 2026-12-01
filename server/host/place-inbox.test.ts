@@ -133,6 +133,13 @@ describe("who is asking for the inbox", () => {
     expect(placeInboxViewer(session, cloud(false, false))).toEqual({ kind: "owner" });
     expect(placeInboxViewer(service, cloud(false, false))).toEqual({ kind: "nobody" });
   });
+
+  it("on a shared desktop: a member is a guest, so the owner's news, summary and summarizer stay the owner's", () => {
+    const desk = (member: boolean) => ({ ...cloud(false, false), member: () => member });
+    expect(placeInboxViewer(session, desk(true))).toEqual({ kind: "guest", key: "p_someone" });
+    expect(placeInboxViewer(session, desk(false))).toEqual({ kind: "owner" });
+    expect(placeInboxViewer(ownerShell, desk(true))).toEqual({ kind: "owner" });
+  });
 });
 
 describe("the inbox of a place that is no team's", () => {

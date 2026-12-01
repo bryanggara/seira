@@ -125,6 +125,34 @@ describe("Claude usage limits", () => {
     expect(claudeLimitFacts(null)).toEqual({ limit: "engine" });
   });
 
+  // 2.1.332 for an account past its weekly window whose extra usage has no credits left: every model is refused.
+  const WEEKLY_NO_CREDITS = { ...WEEKLY, overageDisabledReason: "out_of_credits", unifiedWindows: { seven_day: { utilization: 1, resetsAt: 1791795600, status: "rejected" } } };
+
+  it("holds the whole account until the window's reset when a window every model shares refuses it and extra usage has no credits left", () => {
+    expect(claudeLimitRefusal(WEEKLY_NO_CREDITS)).toEqual({ window: "seven_day", resetsAt: 1791795600 });
+    expect(claudeLimitFacts(claudeLimitRefusal(WEEKLY_NO_CREDITS))).toEqual({ limit: "engine", limitResetsAt: 1791795600_000 });
+    expect(claudeLimitFacts(claudeLimitRefusal({ ...WEEKLY_NO_CREDITS, errorCode: "credits_required", unifiedWindows: undefined }))).toEqual({ limit: "engine", limitResetsAt: 1791795600_000 });
+    expect(claudeLimitFacts(claudeLimitRefusal({ ...WEEKLY_NO_CREDITS, rateLimitType: "five_hour" }))).toEqual({ limit: "engine", limitResetsAt: 1791795600_000 });
+    expect(claudeLimitMessage(claudeLimitRefusal(WEEKLY_NO_CREDITS), undefined, BEFORE_RESET, "UTC"))
+      .toBe("This Claude account has reached its weekly limit, which resets Oct 12, 9:00 AM (UTC). Until then, switch this bot to another AI or Claude account.");
+  });
+
+  it("reads a shared window's refusal from the per-window state when the refusal names no window", () => {
+    const fiveHour = { status: "rejected", resetsAt: 1793491200, errorCode: "credits_required", isUsingOverage: false,
+      unifiedWindows: { five_hour: { utilization: 1.02, resetsAt: 1791781200, status: "rejected" }, seven_day: { utilization: 0.4, resetsAt: 1791795600, status: "allowed" } } };
+    expect(claudeLimitRefusal(fiveHour)).toEqual({ window: "five_hour", resetsAt: 1791781200 });
+    expect(claudeLimitFacts(claudeLimitRefusal(fiveHour))).toEqual({ limit: "engine", limitResetsAt: 1791781200_000 });
+    expect(claudeLimitRefusal({ status: "rejected", unifiedWindows: { seven_day: { utilization: 1, resetsAt: 1791795600, status: "rejected" } } }))
+      .toEqual({ window: "seven_day", resetsAt: 1791795600 });
+  });
+
+  it("keeps one model's used-up credits on that model while the shared windows have room", () => {
+    const roomy = { ...OUT_OF_CREDITS, unifiedWindows: { five_hour: { utilization: 0.18, resetsAt: 1791781200, status: "allowed" }, seven_day: { utilization: 0.6, resetsAt: 1791795600, status: "allowed_warning" } } };
+    expect(claudeLimitRefusal(roomy)).toEqual({ window: null, resetsAt: 1793491200, credits: true });
+    expect(claudeLimitFacts(claudeLimitRefusal(roomy))).toEqual({ limit: "credits" });
+    expect(claudeLimitRefusal({ ...OUT_OF_CREDITS, unifiedWindows: { seven_day: "rejected" } })?.credits).toBe(true);
+  });
+
   it("says a model's credits ran out, with no countdown to the billing reset", () => {
     const message = claudeLimitMessage(claudeLimitRefusal(OUT_OF_CREDITS), undefined, BEFORE_RESET, "America/Los_Angeles");
     expect(message).toContain("runs on extra usage for your account, and those credits are used up");

@@ -249,11 +249,20 @@ describe("authenticated browser viewer relay", () => {
     execute.mockResolvedValueOnce(output({ enabled: true, connected: true, port: null }));
     await expect(open()).rejects.toThrow("valid local stream");
     expect(SocketFixture.instances).toHaveLength(0);
-    execute.mockRejectedValueOnce(new Error("PASSWORD=secret CLI args"));
+    execute.mockRejectedValueOnce(Object.assign(new Error("spawn /engine ENOENT PASSWORD=secret"), { code: "ENOENT" }));
     const res = new ResponseFixture();
     await expect(live.open({ botId: "a", session: "s", owner: "a", isCurrent: () => true, res: res as unknown as ServerResponse, spec: { command: "/engine" } })).rejects.toThrow("browser could not complete");
     expect(res.writableEnded).toBe(false);
     expect(res.chunks).toHaveLength(0);
+  });
+  it("says an action did not finish, without an install hint, when the engine is present", async () => {
+    execute.mockRejectedValueOnce(new Error("PASSWORD=secret CLI args"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const res = new ResponseFixture();
+    const failure = live.open({ botId: "a", session: "s", owner: "a", isCurrent: () => true, res: res as unknown as ServerResponse, spec: { command: "/engine" } });
+    await expect(failure).rejects.toMatchObject({ status: 503, message: "This action did not finish. Try again." });
+    expect(warn).toHaveBeenCalledWith("browser-live:", expect.objectContaining({ message: "PASSWORD=secret CLI args" }));
+    warn.mockRestore();
   });
   it("reports a page that would not open as settled, without the engine's own error, and keeps the view usable", async () => {
     const { action } = await open();
@@ -297,7 +306,7 @@ describe("authenticated browser viewer relay", () => {
     await expect(openS()).rejects.toThrow("Reconnect to retry");
     expect(nativeClose).toHaveBeenCalledTimes(2);
     // A non-launch failure keeps the install guidance and leaves the session alone.
-    execute.mockRejectedValueOnce(Object.assign(new Error("spawn /engine ENOENT"), { stderr: "" }));
+    execute.mockRejectedValueOnce(Object.assign(new Error("spawn /engine ENOENT"), { stderr: "", code: "ENOENT" }));
     await expect(openS()).rejects.toThrow("browser engine is installed");
     expect(nativeClose).toHaveBeenCalledTimes(2);
   });
@@ -948,6 +957,60 @@ describe("authenticated browser viewer relay", () => {
     await expect(runtime.withAgentAction("profile-a", async () => true)).rejects.toThrow();
     await a.action({ type: "restart" });
     await expect(runtime.withAgentAction("profile-a", async () => true)).resolves.toBe(true);
+  });
+});
+
+describe("a hold whose take or restart failed", () => {
+  const limits = { graceMs: 400, idleMs: 100 };
+  it("ends by itself after the idle limit when the bot's action never finishes", async () => {
+    vi.useFakeTimers();
+    runtime = new BrowserRuntime({ takeoverTimeoutMs: 20 }); live = new BrowserLive({ runtime, holdLimits: limits });
+    const a = await open();
+    void runtime.withAgentAction("profile-a", () => new Promise<never>(() => {})).catch(() => undefined);
+    const taking = a.action({ type: "take" }).catch((error: Error) => error);
+    await vi.advanceTimersByTimeAsync(25);
+    expect(await taking).toBeInstanceOf(Error);
+    expect(runtime.heldBy("profile-a")).toBe("admin-a");
+    await vi.advanceTimersByTimeAsync(70);
+    expect(runtime.heldBy("profile-a")).toBe("admin-a");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(runtime.heldBy("profile-a")).toBeNull();
+  });
+  it("ends by itself after the close grace when the person's last view went", async () => {
+    vi.useFakeTimers();
+    runtime = new BrowserRuntime({ takeoverTimeoutMs: 20 }); live = new BrowserLive({ runtime, holdLimits: { graceMs: 50, idleMs: 10_000 } });
+    const a = await open();
+    void runtime.withAgentAction("profile-a", () => new Promise<never>(() => {})).catch(() => undefined);
+    const taking = a.action({ type: "take" }).catch((error: Error) => error);
+    await vi.advanceTimersByTimeAsync(25);
+    await taking;
+    a.res.destroy();
+    await vi.advanceTimersByTimeAsync(60);
+    expect(runtime.heldBy("profile-a")).toBeNull();
+  });
+  it("ends by itself after a restart that failed", async () => {
+    vi.useFakeTimers();
+    runtime = new BrowserRuntime(); live = new BrowserLive({ runtime, holdLimits: limits });
+    const a = await open();
+    nativeClose.mockResolvedValueOnce(false);
+    await expect(a.action({ type: "restart" })).rejects.toThrow("could not restart");
+    expect(runtime.heldBy("profile-a")).toBe("admin-a");
+    await vi.advanceTimersByTimeAsync(99);
+    expect(runtime.heldBy("profile-a")).toBe("admin-a");
+    await vi.advanceTimersByTimeAsync(2);
+    expect(runtime.heldBy("profile-a")).toBeNull();
+  });
+  it("leaves no timer behind from a restart that worked", async () => {
+    vi.useFakeTimers();
+    runtime = new BrowserRuntime(); live = new BrowserLive({ runtime, holdLimits: limits });
+    const a = await open();
+    await a.action({ type: "restart" });
+    expect(runtime.heldBy("profile-a")).toBeNull();
+    await vi.advanceTimersByTimeAsync(80);
+    const b = await open({ botId: "bot-b", owner: "admin-b" });
+    await b.action({ type: "take" });
+    await vi.advanceTimersByTimeAsync(80);
+    expect(runtime.heldBy("profile-a")).toBe("admin-b");
   });
 });
 

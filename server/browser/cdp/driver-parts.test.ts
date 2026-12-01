@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CdpSession } from "./connection.ts";
 import { safeFileName } from "./downloads.ts";
-import { parseNetError, staleRefError } from "./errors.ts";
+import { isGone, parseNetError, staleRefError } from "./errors.ts";
 import { humanChecksIn, reportableUrl } from "./health.ts";
 import { headedUserAgent, identityDifferences, identityFromProbe } from "./identity.ts";
 import { editingCommands, Keyboard, keyDescription, parseChord } from "./keyboard.ts";
@@ -10,6 +10,7 @@ import { parseRef, RefCounter, RefTable } from "./refs.ts";
 import { pictureScale } from "./screencast.ts";
 import { parseSelector } from "./selectors.ts";
 import { isSensitiveInput } from "./sensitive.ts";
+import { waitFor, type WaitContext } from "./wait.ts";
 
 function recordingSession() {
   const sent: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -117,6 +118,12 @@ describe("refs", () => {
   it("marks a stale ref so a caller can ask for a fresh snapshot", () => {
     expect(staleRefError("e3").detail).toMatchObject({ staleRef: true, ref: "e3" });
   });
+
+  it("counts Chrome's answers about a missing backend node as a gone element", () => {
+    expect(isGone(new Error("DOM.getContentQuads: No node found for given backend id"))).toBe(true);
+    expect(isGone(new Error("DOM.resolveNode: No node with given backend id"))).toBe(true);
+    expect(isGone(new Error("DOM.getContentQuads: Something else"))).toBe(false);
+  });
 });
 
 describe("selectors", () => {
@@ -131,6 +138,26 @@ describe("selectors", () => {
     expect(parseSelector("text=sign")).toEqual({ engine: "text", text: "sign", exact: false });
     expect(() => parseSelector("role=button[label=x]")).toThrow(/role selector/);
     expect(() => parseSelector(" ")).toThrow(/empty/);
+  });
+
+  it("reads a trailing >> nth= on any engine", () => {
+    expect(parseSelector("button >> nth=0")).toEqual({ engine: "css", css: "button", nth: 0 });
+    expect(parseSelector("[aria-label=\"x\"] button>>nth=-1")).toEqual({ engine: "css", css: '[aria-label="x"] button', nth: -1 });
+    expect(parseSelector("text=Save >> nth=2")).toEqual({ engine: "text", text: "Save", exact: false, nth: 2 });
+    expect(parseSelector('role=button[name="Save"] >> nth=1')).toEqual({ engine: "role", role: "button", name: "Save", partial: false, nth: 1 });
+    expect(parseSelector("button >> nth=x")).toEqual({ engine: "css", css: "button >> nth=x" });
+    expect(() => parseSelector(">> nth=0")).toThrow(/empty/);
+  });
+
+  it("reads :has-text at the end of a CSS selector", () => {
+    expect(parseSelector('button[type=submit]:has-text("Save")')).toEqual({ engine: "css", css: "button[type=submit]", hasText: "Save" });
+    expect(parseSelector("css=a.nav:has-text('Sign \\'in')")).toEqual({ engine: "css", css: "a.nav", hasText: "Sign 'in" });
+    expect(parseSelector('button:has-text("Save") >> nth=1')).toEqual({ engine: "css", css: "button", hasText: "Save", nth: 1 });
+    expect(parseSelector(':has-text("Save")')).toEqual({ engine: "text", text: "Save", exact: false });
+    expect(() => parseSelector('div:has-text("a") button')).toThrow(/at the end/);
+    expect(() => parseSelector('div:has-text("a"):has-text("b")')).toThrow(/at the end/);
+    expect(() => parseSelector('button:has-text("  ")')).toThrow(/needs some text/);
+    expect(() => parseSelector("button:has-text(Save)")).toThrow(/at the end/);
   });
 });
 
@@ -213,5 +240,21 @@ describe("small rules", () => {
     expect(isSensitiveInput("text", [null, "cardNumber"])).toBe(true);
     expect(isSensitiveInput("text", ["", "", "", "Enter your PIN"])).toBe(true);
     expect(isSensitiveInput("email", ["email", "username"])).toBe(false);
+  });
+});
+
+describe("wait", () => {
+  it("names the page address without its secrets when it gives up", async () => {
+    const context = { url: () => "https://example.test/callback?token=secret&page=2#access_token=x" } as unknown as WaitContext;
+    const error = await waitFor(context, { urlIncludes: "/never", timeoutMs: 0 }).then(() => null, (caught: unknown) => caught as Error);
+    expect(error?.message).toContain("The page is at https://example.test/callback?token=…&page=2.");
+    expect(error?.message).not.toMatch(/secret|access_token/u);
+  });
+
+  it("leaves out an address it cannot read", async () => {
+    const context = { url: () => "not an address" } as unknown as WaitContext;
+    await expect(waitFor(context, { urlIncludes: "/never", timeoutMs: 0 })).rejects.toThrow(
+      `Waited 0 ms. Still not true: the address does not contain "/never". Take a snapshot to see what the page shows.`,
+    );
   });
 });

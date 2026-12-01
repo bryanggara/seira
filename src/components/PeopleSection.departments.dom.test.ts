@@ -15,6 +15,15 @@ vi.mock("@/state/store", () => ({
       fixture.members = (JSON.parse(init.body!) as { signIn: { members: string[] } }).signIn.members;
       return {};
     }
+    if (path === "/api/people/invite" && init?.method === "POST") {
+      if (fixture.fail) throw new Error("config refused");
+      const { entries, access } = JSON.parse(init.body!) as { entries: string[]; access: unknown };
+      for (const entry of entries) {
+        if (access) fixture.people[entry] = access; else delete fixture.people[entry];
+      }
+      fixture.members = [...fixture.members, ...entries];
+      return { ok: true, entries };
+    }
     if (path === "/api/config") return { signIn: { admins: ["boss@acme.test"], members: fixture.members } };
     if (path === "/api/department-access" && init?.method === "PUT") {
       const { entry, access } = JSON.parse(init.body!) as { entry: string; access: unknown };
@@ -45,7 +54,7 @@ const type = async (input: HTMLInputElement, value: string) => {
 const button = (label: string, within: ParentNode = host) => [...within.querySelectorAll("button")].find((node) => node.textContent?.trim() === label || node.getAttribute("aria-label") === label)!;
 const dialog = () => document.body.querySelector<HTMLElement>("[data-invite-dialog]")!;
 const radio = (label: string) => [...dialog().querySelectorAll("label")].find((node) => node.querySelector("[data-invite-kind]")?.textContent?.trim() === label)!.querySelector("input")!;
-const writes = () => fixture.calls.filter((call) => call.init?.method === "PUT").map((call) => call.path);
+const writes = () => fixture.calls.filter((call) => call.init?.method === "PUT" || call.init?.method === "POST").map((call) => call.path);
 const access = () => [...host.querySelectorAll("[data-person-access]")].map((node) => node.textContent)[1];
 
 beforeEach(async () => {
@@ -73,14 +82,15 @@ describe("the people list", () => {
     expect(host.querySelector("form, input")).toBeNull();
   });
 
-  it("AC-01 opens the dialog, saves the access before the sign-in list, and lists the new access", async () => {
+  it("AC-01 opens the dialog, saves the access and the sign-in list in one request, and lists the new access", async () => {
     await click(button("Invite"));
     await type(dialog().querySelector<HTMLInputElement>("input[dir=auto]")!, "ada@acme.test");
+    await click(button("Change", dialog()));
     await click(radio("Chosen departments"));
     await click(dialog().querySelector('[data-invite-item="Sales"] input')!);
-    await click(button("Invite", dialog()));
-    expect(writes()).toEqual(["/api/department-access", "/api/config"]);
-    expect(JSON.parse(fixture.calls.find((call) => call.path === "/api/department-access" && call.init)!.init!.body!)).toEqual({ entry: "ada@acme.test", access: { departments: [{ name: "Sales", level: "chat" }], bots: [] } });
+    await click(button("Send 1 invite", dialog()));
+    expect(writes()).toEqual(["/api/people/invite"]);
+    expect(JSON.parse(fixture.calls.find((call) => call.path === "/api/people/invite")!.init!.body!)).toEqual({ entries: ["ada@acme.test"], role: "member", access: { departments: [{ name: "Sales", level: "chat" }], bots: [] } });
     await click(button("Done", dialog()));
     expect(document.body.querySelector("[data-invite-dialog]")).toBeNull();
     expect(access()).toBe("Sales · Can chat");

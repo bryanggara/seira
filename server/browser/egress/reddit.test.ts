@@ -124,7 +124,9 @@ describe("the egress gate on Seira Cloud", () => {
     try {
       for (const name of LOOKALIKES.filter(Boolean)) expect(await ask(port, name), name).toBe(4);
       expect(looked).toEqual(LOOKALIKES.filter(Boolean));
-      expect(egress.takeNotice("bot-1")).toBeNull();
+      const notice = egress.takeNotice("bot-1");
+      expect(notice).toMatch(/^The page could not look up "/);
+      expect(notice).not.toContain("blocked");
     } finally {
       await egress.close();
     }
@@ -139,7 +141,9 @@ describe("the egress gate on Seira Cloud", () => {
         expect(looked, host).toEqual(["www.reddit.com", "i.redd.it"]);
         expect(egress.nameRefusal("www.reddit.com"), host).toBeNull();
         expect(egress.callRefusal({ name: "agent_browser_open", arguments: { url: "https://www.reddit.com/" } }), host).toBeNull();
-        expect(egress.takeNotice("bot-1"), host).toBeNull();
+        const notice = egress.takeNotice("bot-1");
+        expect(notice, host).toMatch(/^The page could not look up "www\.reddit\.com"/);
+        expect(notice, host).not.toContain("blocked");
       } finally {
         await egress.close();
       }

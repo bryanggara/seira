@@ -112,12 +112,40 @@ describe("request source for the lockout", () => {
 });
 
 describe("scopes", () => {
+  it("lets signed-in clients answer a task card with POST only", () => {
+    const path = "/api/bots/bot-1/task-suggestions";
+    expect(requiredScope("POST", path)).toBe("client");
+    for (const method of ["GET", "PUT", "PATCH", "DELETE"]) expect(requiredScope(method, path), method).toBe("admin");
+    expect(requiredScope("POST", `${path}/extra`)).toBe("admin");
+  });
+
   it("lets signed-in clients fork bot and room conversations without opening other task actions", () => {
     for (const path of ["/api/bots/bot-1/tasks/thread-1/forks", "/api/groups/room-1/tasks/thread-1/forks"]) {
       expect(requiredScope("POST", path), path).toBe("client");
       for (const method of ["GET", "PATCH", "DELETE"]) expect(requiredScope(method, path), `${method} ${path}`).toBe("admin");
       expect(requiredScope("POST", `${path}/extra`)).toBe("admin");
     }
+  });
+
+  it("lets a client read, send, dismiss and start its own @devs draft and nothing else under bug reports", () => {
+    const id = "Ab3_dE-9xYz1";
+    for (const [method, path] of [
+      ["POST", "/api/bug-reports/drafts"],
+      ["GET", `/api/bug-reports/drafts/${id}`],
+      ["POST", `/api/bug-reports/drafts/${id}/send`],
+      ["POST", `/api/bug-reports/drafts/${id}/dismiss`],
+    ] as const) expect(requiredScope(method, path), `${method} ${path}`).toBe("client");
+    for (const [method, path] of [
+      ["GET", "/api/bug-reports/drafts"],
+      ["POST", `/api/bug-reports/drafts/${id}`],
+      ["DELETE", `/api/bug-reports/drafts/${id}`],
+      ["GET", `/api/bug-reports/drafts/${id}/send`],
+      ["POST", `/api/bug-reports/drafts/${id}/send/extra`],
+      ["POST", `/api/bug-reports/drafts/${id}/delete`],
+      ["POST", "/api/bug-reports/drafts/short/send"],
+      ["GET", "/api/bug-reports/status"],
+      ["POST", "/api/bug-reports"],
+    ] as const) expect(requiredScope(method, path), `${method} ${path}`).toBe("admin");
   });
 
   it("lets a member reach a connection card's authorize, whose handler decides who may sign in, and nothing past it", () => {
@@ -194,10 +222,10 @@ describe("scopes", () => {
       ["POST", "/api/threads/t/undo"], ["POST", "/api/bots/x/compact"], ["POST", "/api/bots/x/tasks/t/title"],
       ["PATCH", "/api/bots/x/cards/m"], ["POST", "/api/groups/g/messages"], ["PATCH", "/api/groups/g"],
       ["PATCH", "/api/bots/x"], ["PATCH", "/api/bots/x/profile"], ["POST", "/api/attachments"], ["PUT", "/api/bots/order"],
-      ["GET", "/api/attachments/a.png"], ["POST", "/api/routines"], ["POST", "/api/routines/r/run"],
-      ["POST", "/api/routine-runs/seen-all"], ["POST", "/api/inbox/read-all"],
+      ["GET", "/api/attachments/a.png"], ["POST", "/api/routines"], ["POST", "/api/routines/r/run"], ["POST", "/api/routines/r/skip"],
+      ["POST", "/api/routine-runs/seen-all"], ["POST", "/api/inbox/read-all"], ["POST", "/api/announcements/events"],
       ["GET", "/api/workflows"], ["POST", "/api/workflows"], ["GET", "/api/workflows/w1"], ["PATCH", "/api/workflows/w1"], ["DELETE", "/api/workflows/w1"],
-      ["GET", "/api/workflows/w1/runs"], ["GET", "/api/workflow-runs/r1"], ["POST", "/api/workflow-runs/r1/steps/s1/run-again"],
+      ["GET", "/api/workflows/w1/runs"], ["POST", "/api/workflows/from-start"], ["POST", "/api/workflows/w1/switch"], ["GET", "/api/workflow-runs/r1"], ["POST", "/api/workflow-runs/r1/steps/s1/run-again"],
       ["GET", "/api/threads/t/messages/m/workflow-draft"],
       ["GET", "/api/bots"], ["GET", "/api/threads/t/messages"], ["GET", "/api/search"], ["GET", "/api/events"],
       ["GET", "/api/config"], ["GET", "/api/webhooks"], ["POST", "/api/tts/speak"],
@@ -779,6 +807,37 @@ describe("an IPC listener (seira serve --tunnel) is remote by construction", () 
       if (!paired.ok) throw new Error(paired.error);
       const admitted = resolveRequestAuth(overSocket({ host: "c-1.seira.bot", authorization: `Bearer ${paired.token}` }), gate);
       expect(admitted.auth?.kind).toBe("session");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("never gives a desktop app's owner trust over the socket, whatever owner or companion proof it carries", () => {
+    const dir = mkdtempSync(join(tmpdir(), "seira-auth-ipc-desktop-"));
+    try {
+      const sessions = new SessionRegistry({ file: join(dir, "sessions.json") });
+      const ownUi = { host: "127.0.0.1:8799", origin: "http://127.0.0.1:8799", "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" };
+      const gate = (path: string) => ({
+        sessions, cookieName: "seira_session_test", streamPath: "/api/events", url: new URL(path, "http://x"),
+        loopbackMutationToken: "owner-token-123", companionMutationToken: "relay-secret", loopbackTrust: "owner" as const,
+      });
+      const forged: Record<string, string>[] = [
+        { host: "127.0.0.1:8799" },
+        { ...ownUi, "x-seira-desktop-owner": "owner-token-123" },
+        { host: "127.0.0.1:8799", "x-seira-companion": "1", "x-seira-companion-device": "phone-1", "x-seira-companion-auth": "relay-secret" },
+      ];
+      for (const headers of forged) {
+        for (const [method, path] of [["GET", "/api/bots"], ["PATCH", "/api/bots/bot-1"], ["GET", "/api/bots/bot-1/browser/live"], ["PUT", "/api/config"]] as const) {
+          const denied = resolveRequestAuth({ headers, method, socket: {} } as unknown as IncomingMessage, gate(path));
+          expect(denied.auth, `${method} ${path} ${JSON.stringify(headers)}`).toBeNull();
+          expect(denied.status).toBe(403);
+        }
+      }
+      const { code } = sessions.openPairing({ scopes: ["client"] });
+      const paired = sessions.exchange({ code, label: "phone", source: "203.0.113.9" });
+      if (!paired.ok) throw new Error(paired.error);
+      const member = resolveRequestAuth(overSocket({ host: "share.example.test", authorization: `Bearer ${paired.token}` }), gate("/api/bots"));
+      expect(member.auth).toMatchObject({ kind: "session", scopes: ["client"] });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

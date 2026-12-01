@@ -96,7 +96,7 @@ describe("the inbox panel", () => {
     const rowIds = () => [...document.querySelectorAll<HTMLElement>("[data-inbox-row]")].map((row) => row.dataset.inboxRow);
     const unreadIds = () => [...document.querySelectorAll<HTMLElement>("[data-inbox-row][data-unread]")].map((row) => row.dataset.inboxRow);
     expect(unreadIds()).toEqual([approvalRow.id, messageRow.id]);
-    expect(document.querySelector("[data-inbox-mark-all]")!.textContent).toBe("Mark all as read");
+    expect(document.querySelector("[data-inbox-mark-all]")!.getAttribute("aria-label")).toBe("Mark all as read");
     await click("[data-inbox-mark-all]");
     expect(server.calls).toContainEqual({ path: "/api/inbox/read-all", method: "POST" });
     expect(unreadIds()).toEqual([]);
@@ -132,6 +132,20 @@ describe("grouped news in the panel", () => {
   });
   const grouped = () => shown(inboxView([approvalRow, update("up-3", 1), update("up-2", 5), update("up-1", 9), reportRow]));
   const exit = () => new Promise((resolve) => setTimeout(resolve, 260));
+
+  it("gives the time of each line the room its words need, even a full date", async () => {
+    grouped();
+    openInbox();
+    await mount(createElement(InboxPanel));
+    await click("[data-inbox-group-toggle]");
+    const times = [...document.querySelectorAll<HTMLElement>("[data-inbox-group-time]")];
+    expect(times).toHaveLength(3);
+    for (const time of times) {
+      const classes = time.className.split(" ");
+      expect(classes).toEqual(expect.arrayContaining(["min-w-9", "shrink-0", "whitespace-nowrap"]));
+      expect(classes, "no fixed width that a word or a date runs out of").not.toContain("w-9");
+    }
+  });
 
   it("shows one card with the newest line and the count, and expands to every line newest first", async () => {
     grouped();
@@ -189,11 +203,25 @@ describe("grouped news in the panel", () => {
     expect(document.querySelector(`[data-inbox-row="${reportRow.id}"]`), "other news stays").not.toBeNull();
   });
 
+  it("fits a header with unread and news lines in the Simple panel: both bulk actions are labelled round buttons, and the title clips", async () => {
+    grouped();
+    openInbox();
+    await mount(createElement(InboxPanel));
+    for (const [selector, label] of [["[data-inbox-mark-all]", "Mark all as read"], ["[data-inbox-done-all]", "Done all news"]] as const) {
+      const button = document.querySelector<HTMLButtonElement>(selector)!;
+      expect(button.textContent, `${label} shows no text that can push the row`).toBe("");
+      expect(button.getAttribute("title")).toBe(label);
+      expect(button.className.split(" ")).toEqual(expect.arrayContaining(["size-[34px]", "shrink-0", "rounded-full"]));
+    }
+    const chip = document.querySelector<HTMLElement>("[data-inbox-tab-chip]")!;
+    expect(chip.className.split(" "), "a squeezed title never paints its icon over a button").toEqual(expect.arrayContaining(["min-w-0", "flex-1", "overflow-hidden"]));
+  });
+
   it("marks all news done and leaves the asks", async () => {
     grouped();
     openInbox();
     await mount(createElement(InboxPanel));
-    expect(document.querySelector("[data-inbox-done-all]")!.textContent).toBe("Done all news");
+    expect(document.querySelector("[data-inbox-done-all]")!.getAttribute("aria-label")).toBe("Done all news");
     await click("[data-inbox-done-all]");
     expect(server.calls).toContainEqual({ path: "/api/inbox/done-all", method: "POST", body: {} });
     expect([...document.querySelectorAll<HTMLElement>("[data-inbox-row]")].map((row) => row.dataset.inboxRow)).toEqual([approvalRow.id]);

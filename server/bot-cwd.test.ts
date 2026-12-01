@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { folderToFollow, inMyFolderCwd, sharedProjectFolder, validateBotCwd } from "./bot-cwd.ts";
+import { folderToFollow, folderToLeave, inMyFolderCwd, sharedProjectFolder, validateBotCwd } from "./bot-cwd.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "seira-cwd-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -130,5 +130,23 @@ describe("folderToFollow", () => {
   it("never moves a conversation that keeps a private folder, or one on an engine that works in no folder", () => {
     expect(folderToFollow(bot, "thread", own, { ...folders, keepsPrivateFolder: true })).toBeUndefined();
     expect(folderToFollow(bot, "thread", own, { ...folders, worksInFolders: false })).toBeUndefined();
+  });
+});
+
+describe("folderToLeave", () => {
+  const own = join(dir, "seira-data", "task-workspaces", "bot", "thread");
+  const member = { worksInFolders: true, ownFolderOnly: true };
+
+  it("lets a member's conversation give up any folder that is not its own", () => {
+    for (const held of [homedir(), join(dir, "project"), join(dir, "seira-data", "task-workspaces", "bot", "other-thread"), null]) {
+      expect(folderToLeave("bot", "thread", held, member), String(held)).toBe(true);
+    }
+  });
+
+  it("keeps the conversation's own folder, a folder not chosen yet, and every folder off a member's turn", () => {
+    expect(folderToLeave("bot", "thread", own, member)).toBe(false);
+    expect(folderToLeave("bot", "thread", undefined, member)).toBe(false);
+    expect(folderToLeave("bot", "thread", homedir(), { ...member, ownFolderOnly: false })).toBe(false);
+    expect(folderToLeave("bot", "thread", homedir(), { ...member, worksInFolders: false })).toBe(false);
   });
 });

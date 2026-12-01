@@ -126,3 +126,39 @@ describe("BotMemorySettings", () => {
     expect(fixture.api).not.toHaveBeenCalled();
   });
 });
+
+describe("the capacity row", () => {
+  const capacity = { memoryGb: 16, cpus: 8, diskFreeGb: 120, botsAtOnce: 17 };
+  const line = () => host.querySelector("[data-machine-capacity]")?.textContent;
+
+  it("shows memory, processors, free disk and the bots that work at once, next to the memory setting", () => {
+    fixture.config = { ...base, botMemory: memory(), machineCapacity: capacity };
+    render();
+    expect(line()).toBe("This computer: 16 GB memory, 8 processors, 120 GB free disk. About 17 bots can work at the same time; the others wait their turn.");
+    expect(input()).not.toBeNull();
+  });
+
+  it("shows the row where there is no memory setting", () => {
+    fixture.config = { ...base, machineCapacity: capacity };
+    render();
+    expect(line()).toContain("16 GB memory");
+    expect(input()).toBeNull();
+  });
+
+  it("leaves out a value that could not be read and never shows 0", () => {
+    fixture.config = { ...base, machineCapacity: { memoryGb: 8, botsAtOnce: 1 } };
+    render();
+    expect(line()).toBe("This computer: 8 GB memory. About 1 bot can work at the same time; the others wait their turn.");
+    expect(host.textContent).not.toMatch(/\b0\b/);
+    fixture.config = { ...base, machineCapacity: { cpus: 1 } };
+    render();
+    expect(line()).toBe("This computer: 1 processor.");
+  });
+
+  it("shows no row when nothing could be read", () => {
+    fixture.config = { ...base, machineCapacity: {} };
+    render();
+    expect(host.innerHTML).toBe("");
+  });
+});
+

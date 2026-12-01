@@ -441,7 +441,10 @@ export function createCloudAccountClient({ store, openBrowser, platform, deviceN
       destination = checkoutDestination(result?.url, { fixture, staging, own });
       if (result?.cloudContractVersion !== 1 || !destination) return { outcome: "failed", state: state() };
     } catch (error) {
-      if (!error?.opaque && error?.status === 409) return { outcome: "conflict", state: await refresh() };
+      if (!error?.opaque && error?.status === 409) {
+        const outcome = error.code === "already_subscribed" ? "already-subscribed" : error.code === "out_of_stock" ? "sold-out" : "conflict";
+        return { outcome, state: await refresh() };
+      }
       if (!error?.opaque && error?.status === 429) return { outcome: "rate-limited", state: state() };
       if (signInEnded(error)) return { outcome: "failed", state: await refresh() };
       if (![404, 405, 501].includes(error?.status)) return { outcome: "failed", state: state() };
@@ -629,6 +632,8 @@ export function createCloudAccountClient({ store, openBrowser, platform, deviceN
       if (result?.ok !== true) throw new Error("Invalid Cloud response.");
     },
     homeTarget,
+    /** For `cloud-team.mjs` only: one request with this sign-in, to this Cloud's own address. The token stays here. */
+    signedRequest: (route, { method = "GET", body } = {}) => grant && state().status === "connected" ? request(route, { method, ...(body === undefined ? {} : { body }), token: grant.token }) : Promise.reject(Object.assign(new Error("Not signed in to Seira Cloud."), { opaque: true })),
     /** The signed-in session for services that sign in with the same account, or null. The token stays in main. */
     session: () => grant && value.status === "connected"
       ? { accountToken: grant.token, user: { id: grant.account.id, email: grant.account.email.trim().toLowerCase() } }

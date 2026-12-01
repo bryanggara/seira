@@ -1,5 +1,6 @@
 import type { IncomingMessage } from "node:http";
 
+import type { PremiumPrice } from "../../shared/people-plan.ts";
 import type { AdminActionRow } from "../admin-activity.ts";
 import type { PeopleLimit } from "../people-limit.ts";
 import type { RequestAuth } from "../request-auth.ts";
@@ -10,13 +11,19 @@ const KEY_MAX_CHARS = 4096;
 
 export interface PeoplePlanRouteDeps {
   people: PeopleLimit;
+  premiumPrice?: () => Promise<PremiumPrice | null>;
   /** Records an admin action. Receives the action without its actor. */
   audit?(auth: RequestAuth, req: IncomingMessage, row: Omit<AdminActionRow, "at" | "actor">): void;
 }
 
-export function createPeoplePlanRoutes({ people, audit }: PeoplePlanRouteDeps): RouteHandler {
+export function createPeoplePlanRoutes({ people, audit, premiumPrice }: PeoplePlanRouteDeps): RouteHandler {
   return async ({ req, res, path, method, json, readBody, auth }) => {
-    if (path === "/api/people/plan" && method === "GET") return json(res, 200, people.status());
+    if (path === "/api/people/plan" && method === "GET") {
+      const status = people.status();
+      if (!premiumPrice || !status.applies || status.plan !== "free") return json(res, 200, status);
+      const price = await premiumPrice();
+      return json(res, 200, price ? { ...status, premiumPrice: price } : status);
+    }
     if (path === "/api/people/plan/key" && method === "PUT") {
       const body = await readBody(req);
       const key = body?.key;

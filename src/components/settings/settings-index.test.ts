@@ -25,7 +25,7 @@ const PEOPLE = {
 
 describe("the pages", () => {
   it("lists the place's pages, then Your account, then This app, in one fixed order", () => {
-    expect(ids(fullContext())).toEqual([...PLACE_PAGES, "account", "plan", "app", "general", "appearance"]);
+    expect(ids(fullContext())).toEqual([...PLACE_PAGES, "people", "account", "plan", "app", "general", "appearance"]);
   });
 
   it.each(Object.entries(PEOPLE))("keeps the same place pages, in the same order, for %s", (who, ctx) => {
@@ -45,6 +45,13 @@ describe("the pages", () => {
     const simple = ids(fullContext({ advanced: false }));
     for (const page of ADVANCED_PAGES) expect(simple).not.toContain(page);
     expect(ids(fullContext()).filter((id) => simple.includes(id))).toEqual(simple);
+  });
+
+  it("lands on the block a request names on a page, and turns Advanced on when that block needs it", () => {
+    expect(resolveSettingsTarget("ai", fullContext(), "ai-pool")).toEqual({ page: "ai", anchor: "ai-pool" });
+    expect(resolveSettingsTarget("ai", fullContext({ advanced: false }), "routing")).toEqual({ page: "ai", anchor: "routing", advanced: true });
+    expect(resolveSettingsTarget("ai", fullContext(), null)).toEqual({ page: "ai" });
+    expect(resolveSettingsTarget("people", fullContext({ team: false, admin: false }), "bot-access")).toMatchObject({ page: "overview", missing: "people" });
   });
 
   it("turns Advanced on for a link, a notice or a search hit that asks for an Advanced page or row from Simple", () => {
@@ -104,6 +111,14 @@ describe("the pages", () => {
     expect(ids(fullContext({ plan: false }))).not.toContain("plan");
   });
 
+  it("AC-E1 shows People on a connected server's page in the desktop window, and AC-E3 also on the desktop app's own computer, for the Share card", () => {
+    expect(ids(fullContext({ desktop: true, here: false, admin: true, cloud: false }))).toContain("people");
+    expect(ids(fullContext({ desktop: true, here: true, admin: true, cloud: false }))).toContain("people");
+    expect(ids(fullContext({ desktop: true, here: true, admin: false, cloud: false }))).not.toContain("people");
+    expect(ids(fullContext({ desktop: true, here: true, admin: true, cloud: false, advanced: false }))).not.toContain("people");
+    expect(ids(fullContext({ desktop: true, here: false, admin: false, cloud: false }))).not.toContain("people");
+  });
+
   it("offers a team's member none of the installation's admin pages, and a team's admin all of them", () => {
     for (const page of ["ai", "desktops", "usage", "transfer", "data"] as const) {
       expect(ids(PEOPLE["a team member"])).not.toContain(page);
@@ -132,6 +147,7 @@ describe("old links", () => {
     expect(where("remote")).toEqual({ page: "phone" });
     expect(resolveSettingsTarget("remote", fullContext({ client: true }))).toEqual({ page: "app", anchor: "your-computers" });
     expect(where("engines")).toEqual({ page: "ai", anchor: "providers" });
+    expect(where("aiPool")).toEqual({ page: "ai", anchor: "ai-pool" });
     expect(where("connections")).toEqual({ page: "ai", anchor: "ai-keys" });
     expect(where("imageGeneration")).toEqual({ page: "ai", anchor: "images" });
     expect(where("computer")).toEqual({ page: "desktops" });

@@ -56,9 +56,16 @@ export function resolveSurface(input: {
   pinnedSurface?: Surface | null;
   browserOn: boolean;
   botOpened?: boolean;
+  /** False on a standalone server, where This computer is the server and no place: a Works on or pin of it is Auto. */
+  thisComputer?: boolean;
 }): SurfacePlan {
-  const plan = placeOf(input);
+  const plan = placeOf(input.thisComputer === false ? withoutThisComputer(input) : input);
   return input.botOpened ? { ...plan, botOpened: true } : plan;
+}
+
+function withoutThisComputer<T extends { destination: Destination; pinnedSurface?: Surface | null }>(input: T): T {
+  return { ...input, destination: input.destination === "local" ? undefined : input.destination,
+    pinnedSurface: input.pinnedSurface === "local" ? null : input.pinnedSurface };
 }
 
 function placeOf(input: { destination: Destination; pinnedSurface?: Surface | null; browserOn: boolean }): SurfacePlan {
@@ -288,15 +295,36 @@ function ownComputerSentence(lent: ReadonlyArray<{ name: string; platform: LentP
   return ` ${theirs[0]!.toUpperCase()}${theirs.slice(1)} is reached only through shared_computer, never select_computer: when they ask for something on it, check list_shared_computers, then use shared_computer on it (computer_tools, then computer_call, for its apps and screen), whatever this conversation is pinned to. If list_shared_computers says this conversation can't use it, or that it doesn't lend what you need, say so in one sentence${place ? ` and don't do it on ${place} instead unless they ask` : ""}.`;
 }
 
+/** A server the desktop app did not launch: "this computer" is the server, whose only screen is its Private desktop. */
+const SERVER_HOME_WORDING: ReadonlyArray<readonly [string, string]> = [
+  ["this computer is the user's host, Local VM is an isolated desktop",
+    "this computer is this server, Local VM is an isolated desktop on it"],
+  [" or describe a host window as a VM", ""],
+  [" Never silently replace an explicitly requested VM with the host desktop.", ""],
+];
+
+/** What "this computer" means to the person on a standalone server, and where their own computer is instead. */
+export const SERVER_HOME_PROMPT =
+  " You run on the person's own Seira server, not on their own computer. When they say \"this computer\" or \"this machine\" in any language, they mean this server: your shell and file tools work on it, and its only screen is its Private desktop (the Local VM). Their own laptop, PC or Mac is never \"this computer\" here: reach it only through shared_computer while they lend it to this server, and call it by its name or \"your computer\".";
+
+/** select_computer's answer to "local" on a standalone server. */
+export const SERVER_HOME_LOCAL_REFUSAL =
+  "This computer is this server, and it has no screen of its own for bots. Its screen is its Private desktop: select surface \"vm\". The person's own computer is not a place here: use shared_computer while they lend it to this server.";
+
+/** vm_exec's note on a standalone server when a command names a path on the server's own disk. */
+export const SERVER_PATH_NOT_IN_VM =
+  "That path is on this server, and vm_exec runs only inside this bot's Private desktop. Use your own shell and file tools for files on this server.";
+
 /** How to choose a computer on a turn that may: the same for every such turn, so it can sit in the cached half of the
  * system prompt (computerSelectionPrompt) while a turn says only that it may (SELECTION_HERE). */
 const SELECTION_RULES = " For a screen task, use select_computer with no arguments when you need to see the actual available targets, and pick the requested place from its result; if the user left the place open, use a suitable available target or surface auto instead of asking them to operate the menu. Browser-only work can stay in Browser; when it needs desktop apps or capabilities the current Browser lacks, select an available Local VM without asking the user to switch it manually. Choose before acting, and do not repeat completed actions if the task continues elsewhere. Seira can start an existing configured computer and highlight the selected target; if the right tools are already mounted, use them directly. On a pending switch, end this turn: the original request resumes automatically with the new tools, and then you must carry out the task. Ask for input only for a genuine blocker (missing setup, a required sign-in, an approval). Never silently replace an explicitly requested VM with the host desktop. If no suitable computer is running but its provider is configured, select_computer can provision one for this computer task; reuse existing resources first, and never provision just for ordinary chat or inspection.";
 const SELECTION_HERE = " This turn you may choose where to work with select_computer, by your rules for choosing a computer.";
 
 /** The standing half of choosing a computer, for a bot whose turns may choose; SELECTION_HERE says which turns do. */
-export function computerSelectionPrompt(opts: { cloudHome?: boolean } = {}): string {
+export function computerSelectionPrompt(opts: { cloudHome?: boolean; serverHome?: boolean } = {}): string {
   let text = ` Choosing a computer, on a turn that says you may:${SELECTION_RULES}`;
   if (opts.cloudHome) for (const [desktop, cloudHome] of CLOUD_HOME_WORDING) text = text.replace(desktop, cloudHome);
+  else if (opts.serverHome) for (const [desktop, server] of SERVER_HOME_WORDING) text = text.replace(desktop, server);
   return text;
 }
 
@@ -305,6 +333,8 @@ export function computerSelectionPrompt(opts: { cloudHome?: boolean } = {}): str
 export function surfacePrompt(
   mounted: MountedSurfaces,
   opts: { pinned?: Surface | null; note?: string; canSelect?: boolean; selectionRules?: boolean; cloudHome?: boolean; botOpened?: boolean;
+    /** A server the desktop app did not launch, so This computer is this server and never a place. */
+    serverHome?: boolean;
     ownComputer?: ReadonlyArray<{ name: string; platform: LentPlatform | null }>;
     /** This computer can be picked for this bot here: its name, and the platform this server runs on. */
     thisComputer?: { bot: string; botId?: string; platform: NodeJS.Platform } } = {},
@@ -342,12 +372,13 @@ export function surfacePrompt(
   if (computer || mounted.browser) text += CONNECTED_APP_FIRST;
   if (computer || mounted.browser) text += " For online research, use the selected Seira browser when a search service is unavailable. A failed tool proves only that this attempt failed, not that every browser is unavailable. Inspect the current page after navigation; report a sign-in page, redirect or error as such. A completed model turn is not proof that the user's task succeeded.";
   if (opts.cloudHome) for (const [desktop, cloudHome] of CLOUD_HOME_WORDING) text = text.replace(desktop, cloudHome);
+  else if (opts.serverHome) for (const [desktop, server] of SERVER_HOME_WORDING) text = text.replace(desktop, server);
   if (opts.cloudHome && opts.ownComputer) {
     // What this turn's places reach, never every screen: their own computer is reachable too, through shared_computer.
     for (const [nowhere, places] of OWN_COMPUTER_WORDING) text = text.replace(nowhere, places);
     text = text.replace(UNREACHABLE_OWN, `${theirComputer(opts.ownComputer).theirs} is not one of these places`) + ownComputerSentence(opts.ownComputer, computer);
   }
-  if (opts.thisComputer && !opts.cloudHome && !reportBack && mounted.computer !== "local") {
+  if (opts.thisComputer && !opts.cloudHome && !opts.serverHome && !reportBack && mounted.computer !== "local") {
     text += ownFilesSentence(opts.thisComputer, mounted.computer, Boolean(opts.canSelect));
   }
   return text + (opts.note ?? "");

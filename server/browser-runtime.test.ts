@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { delimiter, join, posix, win32 } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { addHeldSecretScrubber, HELD_SECRET_MASK } from "../shared/redact.ts";
+import { BROWSER_CONTROL_TAKEN_NOTE } from "./browser-tool-shape.ts";
 import { BROWSER_VIEWPORT } from "./browser-page-size.ts";
 import { BROWSER_CALL_DEFAULTS, BROWSER_HOVER_TOOL, BROWSER_RESTART_TOOL, BROWSER_UPLOAD_TOOL, BrowserRuntime, TransportError, browserRuntimeEnv, formatBrowserTiming, type BrowserSpawnSpec, type BrowserTiming } from "./browser-runtime.ts";
 import { launchSettingsKey } from "./browser-launch-key.ts";
 import { BrowserRoom } from "./browser-room.ts";
-import { HARNESS_CALL_BUDGET_MS, HARNESS_PROXY_TIMEOUT_MS } from "./harness-budget.ts";
+import { BROWSER_LANE_WAIT_MS, HARNESS_CALL_BUDGET_MS, HARNESS_PROXY_TIMEOUT_MS } from "./harness-budget.ts";
 import { RelayPorts } from "./browser-relay.ts";
 import { BrowserSteps, type StepCall, type StepContext } from "./browser-steps.ts";
 import { FakeRelay } from "./testing/fake-relay.ts";
@@ -220,11 +221,13 @@ lines.on('line', line => {
     return wait();
   }
   else if (m.params.name === 'crash') process.exit(23);
+  else if (m.params.name === 'late-page') { setTimeout(() => process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{content:[{type:'text',text:process.env.LATE_PAGE_TEXT || ''}]}})+'\\n'), 150); return; }
   else if (m.params.name === 'oversized') { process.stdout.write('x'.repeat(16777217)); return; }
   else if (m.params.name === 'bulky') result = { content:[{type:'text',text:'x'.repeat(50000)},{type:'image',data:'AAAA',mimeType:'image/png'}], structuredContent:{ huge: 'y'.repeat(200000) } };
   else if (m.params.name === 'rpc-error') { process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-1,message:'Expected refusal'}})+'\\n'); return; }
   else if (m.params.name === 'rpc-timeout') { rpcTimeoutCalls += 1; if (rpcTimeoutCalls === 1) { process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-1,message:'request timed out'}})+'\\n'); return; } result = { content:[{type:'text',text:'engine answered a repeat rpc-timeout call'}] }; }
   else if (m.params.name === 'agent_browser_open' && m.params.arguments.url === 'https://refused.test') result = { isError:true, content:[{type:'text',text:'Navigation refused'}] };
+  else if (m.params.name === 'agent_browser_open' && process.env.OPEN_DELAY_MS) { setTimeout(() => process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{content:[{type:'text',text:'Opened late'}]}})+'\\n'), Number(process.env.OPEN_DELAY_MS)); return; }
   else if (m.params.name === 'agent_browser_open' && process.env.OPEN_LAUNCHED === '1') result = { content:[{type:'text',text:'Opened'}], structuredContent:{ response:{ data:{ lifecycle:{ launched:true, relaunchedBrowser:false } } } } };
   else if (m.params.name === 'agent_browser_snapshot' && process.env.REJECT_VERIFICATION === '1') { process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-1,message:'Snapshot refused'}})+'\\n'); return; }
   else if (m.params.name === 'agent_browser_snapshot' && process.env.HANG_VERIFICATION === '1') return;
@@ -322,6 +325,43 @@ describe("server-owned browser MCP runtime", () => {
     expect(result.isError).toBe(true);
     expect(result.content[1].text).toContain("verification failed");
     expect(result.content[2].text).toBe("Snapshot unavailable");
+  });
+  it("returns a finished navigation with a note when a person took control during the call", async () => {
+    const value = runtime({ takeoverTimeoutMs: 2_000 });
+    const daemon = daemonSpec();
+    daemon.spec.env.OPEN_DELAY_MS = "150";
+    try {
+      const opening = value.agentRpc("taken-open", daemon.spec, "tools/call", {
+        name: "agent_browser_open", arguments: { url: "https://example.com" },
+      }) as Promise<{ isError?: boolean; content: Array<{ text: string }> }>;
+      await vi.waitFor(() => expect(daemon.calls()).toContain("agent_browser_open"));
+      const taking = value.take("taken-open", "person");
+      const result = await opening;
+      await taking;
+      expect(result.isError).toBeUndefined();
+      expect(result.content.at(-1)!.text).toBe(BROWSER_CONTROL_TAKEN_NOTE);
+      expect(result.content.at(-1)!.text).toMatch(/Do not repeat it\. Wait for them to hand control back/);
+      expect(daemon.calls()).not.toContain("agent_browser_snapshot");
+      expect(value.canControl("taken-open", "person")).toBe(true);
+      await expect(value.agentRpc("taken-open", daemon.spec, "tools/call", { name: "agent_browser_get_url", arguments: {} })).rejects.toThrow(/paused while a person controls this browser/);
+      value.release("taken-open", "person");
+      await expect(value.agentRpc("taken-open", daemon.spec, "tools/call", { name: "agent_browser_get_url", arguments: {} })).resolves.toBeDefined();
+    } finally { daemon.cleanup(); }
+  });
+  it("refuses a result whose page text copies the control note while a person holds control", async () => {
+    const value = runtime({ takeoverTimeoutMs: 2_000 });
+    const daemon = daemonSpec();
+    daemon.spec.env.LATE_PAGE_TEXT = BROWSER_CONTROL_TAKEN_NOTE;
+    try {
+      const reading = value.agentRpc("forged-note", daemon.spec, "tools/call", { name: "late-page", arguments: {} });
+      const refused = expect(reading).rejects.toThrow(/paused while a person controls this browser/);
+      await vi.waitFor(() => expect(daemon.calls()).toContain("late-page"));
+      const taking = value.take("forged-note", "person");
+      await refused;
+      await taking;
+      value.release("forged-note", "person");
+      await expect(value.agentRpc("forged-note", daemon.spec, "tools/call", { name: "late-page", arguments: {} })).resolves.toBeDefined();
+    } finally { daemon.cleanup(); }
   });
   it("preserves navigation when its observation rejects at the RPC level", async () => {
     const value = runtime(), failing = spec();
@@ -1528,6 +1568,7 @@ describe("a password fill_login left on a page", () => {
 describe("one time budget per bot call", () => {
   it("fits a full lane wait, the action and its follow-up reads inside the proxy's wait", () => {
     expect(BROWSER_CALL_DEFAULTS.callBudgetMs).toBe(HARNESS_CALL_BUDGET_MS);
+    expect(BROWSER_CALL_DEFAULTS.laneWaitMs).toBe(BROWSER_LANE_WAIT_MS);
     expect(HARNESS_CALL_BUDGET_MS).toBeLessThan(HARNESS_PROXY_TIMEOUT_MS);
     expect(BROWSER_CALL_DEFAULTS.laneWaitMs + BROWSER_CALL_DEFAULTS.followUpReserveMs).toBeLessThan(BROWSER_CALL_DEFAULTS.callBudgetMs / 2);
   });

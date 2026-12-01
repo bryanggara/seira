@@ -13,6 +13,7 @@ import {
   applyResourcesBeforeStart,
   DEFAULT_DESKTOP_RESOURCES,
   PIDS_LIMIT,
+  podmanBuildCgroupArgs,
   raisePidsLimit,
   resourceArgs,
   type DesktopResources,
@@ -32,7 +33,7 @@ import {
   type DockerHardeningConfig,
   type HostUser,
 } from "./container-isolation.ts";
-import { SPAWNED_PROXIES } from "./proxy-paths.ts";
+import { ownNode, SPAWNED_PROXIES } from "./proxy-paths.ts";
 import {
   CUA_DRIVER_VERSION,
   BASE_IMAGE_DIGEST,
@@ -68,6 +69,7 @@ export {
   CUA_EXECUTABLE,
   managedImageDockerfile,
 } from "./local-vm-image.ts";
+import { PublicError } from "./public-error.ts";
 
 // Its own group: a timeout also ends the docker CLI plugins and credential helpers it started.
 const run = execFileInGroupAsync;
@@ -859,13 +861,13 @@ async function tagOlderImage(runtime: Runtime, runner: CommandRunner): Promise<b
   }
 }
 
-async function prepareManagedImage(runtime: Runtime, runner: CommandRunner): Promise<void> {
+async function prepareManagedImage(runtime: Runtime, runner: CommandRunner, platform: NodeJS.Platform): Promise<void> {
   if (await tagOlderImage(runtime, runner)) return;
   await runner(runtime, baseImagePullArgs(runtime), 10 * 60_000);
   const context = await mkdtemp(join(tmpdir(), "seira-cua-image-"));
   try {
     await writeFile(join(context, "Dockerfile"), managedImageDockerfile(), { mode: 0o600 });
-    await runner(runtime, ["build", ...(runtime === "container" ? [] : ["--force-rm"]), "-t", IMAGE, context], 10 * 60_000); // the legacy builder keeps a failed step's container without --force-rm
+    await runner(runtime, ["build", ...(runtime === "container" ? [] : ["--force-rm"]), ...podmanBuildCgroupArgs(runtime, platform), "-t", IMAGE, context], 10 * 60_000); // the legacy builder keeps a failed step's container without --force-rm
   } finally {
     await rm(context, { recursive: true, force: true });
   }
@@ -881,36 +883,34 @@ export async function containerComputerAction(
   if (runner === sh && platform === process.platform) screenshotStatusCache.delete(target.key);
   const before = await containerComputerStatus(runner, platform, target);
   const runtime = before.runtime;
-  if (!runtime) throw Object.assign(new Error(before.problem ?? "No container runtime is installed"), { status: 409 });
-  if (!before.daemonUp) throw Object.assign(new Error(before.problem ?? `${runtime} is not running`), { status: 409 });
+  if (!runtime) throw new PublicError(before.problem ?? "No container runtime is installed", 409);
+  if (!before.daemonUp) throw new PublicError(before.problem ?? `${runtime} is not running`, 409);
 
   if (action === "run" && before.container !== "missing") {
-    throw Object.assign(new Error("A Local VM already exists; remove it before creating a replacement"), { status: 409 });
+    throw new PublicError("A Local VM already exists; remove it before creating a replacement", 409);
   }
   if (action === "run" && !before.image) {
-    throw Object.assign(new Error("Prepare the Cua desktop image before creating the Local VM"), { status: 409 });
+    throw new PublicError("Prepare the Cua desktop image before creating the Local VM", 409);
   }
   if (action === "run" && !before.create_supported) {
-    throw Object.assign(new Error(before.problem ?? "This runtime cannot create a per-bot Local VM"), { status: 409 });
+    throw new PublicError(before.problem ?? "This runtime cannot create a per-bot Local VM", 409);
   }
   if (action === "start" && !localVmResumable(before)) {
-    throw Object.assign(new Error(before.problem ?? "The Local VM is not stopped"), { status: 409 });
+    throw new PublicError(before.problem ?? "The Local VM is not stopped", 409);
   }
   if (action === "stop" && before.container !== "running") {
-    throw Object.assign(new Error("The Local VM is not running"), { status: 409 });
+    throw new PublicError("The Local VM is not running", 409);
   }
   if (action === "remove" && before.container === "missing") return before;
   if (action === "remove" && !before.managed) {
-    throw Object.assign(
-      new Error(
-        `The existing container named ${localVmContainerName(target)} was not created by Seira; remove it manually in ${runtime}`,
-      ),
-      { status: 409 },
+    throw new PublicError(
+      `The existing container named ${localVmContainerName(target)} was not created by Seira; remove it manually in ${runtime}`,
+      409,
     );
   }
 
   if (action === "pull") {
-    await prepareManagedImage(runtime, runner);
+    await prepareManagedImage(runtime, runner, platform);
   } else {
     if (action === "run") await ensureVmWorkspace(platform, target, runtime);
     if (action === "start" && runtime !== "container") {
@@ -972,7 +972,7 @@ export async function containerComputerFrame(
       : await containerComputerStatus(runner, platform, target);
   if (!status.ready || !status.runtime) {
     if (cacheable) screenshotStatusCache.delete(target.key);
-    throw Object.assign(new Error(status.problem ?? "The Local VM is not ready"), { status: 409 });
+    throw new PublicError(status.problem ?? "The Local VM is not ready", 409);
   }
   if (cacheable) screenshotStatusCache.set(target.key, { status, expiresAt: now + SCREENSHOT_STATUS_TTL_MS });
   try {
@@ -998,7 +998,7 @@ export async function containerComputerFrame(
     const data = stdout.trim();
     const checked = wholeScreenshot(Buffer.from(data, "base64"));
     if (!checked.ok) {
-      throw Object.assign(new Error("Cua Driver returned an incomplete screenshot"), { status: 502 });
+      throw new PublicError("Cua Driver returned an incomplete screenshot", 502);
     }
     return { png: data, format: checked.mime === "image/jpeg" ? "jpeg" : "png" };
   } catch (error) {
@@ -1071,13 +1071,13 @@ export async function containerExec(
   command: string,
   options: { timeoutSeconds?: number; runtime?: Runtime; exec?: ContainerExecRunner } = {},
 ): Promise<ContainerExecResult> {
-  if (!command.trim()) throw Object.assign(new Error("command is required"), { status: 400 });
-  if (command.length > 20_000) throw Object.assign(new Error("command is too long"), { status: 400 });
+  if (!command.trim()) throw new PublicError("command is required", 400);
+  if (command.length > 20_000) throw new PublicError("command is too long", 400);
   if (options.timeoutSeconds !== undefined && !Number.isFinite(options.timeoutSeconds)) {
-    throw Object.assign(new Error("timeout_seconds must be finite"), { status: 400 });
+    throw new PublicError("timeout_seconds must be finite", 400);
   }
   const runtime = options.runtime ?? (await containerRuntimeStatus()).runtime;
-  if (!runtime) throw Object.assign(new Error("No container runtime is available for the Local VM"), { status: 409 });
+  if (!runtime) throw new PublicError("No container runtime is available for the Local VM", 409);
   const seconds = Math.min(Math.max(Math.floor(options.timeoutSeconds ?? EXEC_DEFAULT_SECONDS), 1), EXEC_MAX_SECONDS);
   const result = await (options.exec ?? defaultExecRunner)(
     runtime,
@@ -1109,7 +1109,7 @@ export function containerComputerMcp(
   target: LocalVmTarget = SHARED_LOCAL_VM_TARGET,
 ): ContainerMcpLaunch {
   return {
-    command: process.execPath,
+    command: ownNode(),
     args: [containerMcpPath, runtime, localVmContainerName(target), CUA_SOCKET],
     // The control pair rides in env, not argv, which `ps` shows for the bridge's whole life.
     env: {

@@ -23,7 +23,12 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
       { userAgent: '*', allow: '/' },
-      ...crawlers.map((userAgent) => ({ userAgent, allow: '/' })),
+      // The Markdown copies for AI readers are not pages for search results.
+      { userAgent: 'Googlebot', allow: '/', disallow: ['/llms-full.txt', '/llms.mdx/'] },
+      { userAgent: 'Bingbot', allow: '/', disallow: ['/llms-full.txt', '/llms.mdx/'] },
+      ...crawlers
+        .filter((userAgent) => userAgent !== 'Googlebot' && userAgent !== 'Bingbot')
+        .map((userAgent) => ({ userAgent, allow: '/' })),
     ],
     sitemap: `${siteUrl}/sitemap.xml`,
   };

@@ -31,6 +31,6 @@ describe("what a Bot API turn may reach", () => {
 
   it("mounts only the engine's hooks and keeps only the bot's memory, where the message came from and how to read that", () => {
     expect([...BOT_API_TOOLS]).toEqual(["hooks"]);
-    expect([...BOT_API_PARTS].sort()).toEqual(["coordination", "memory", "webhook"]);
+    expect([...BOT_API_PARTS].sort()).toEqual(["memory", "provenance", "webhook"]);
   });
 });

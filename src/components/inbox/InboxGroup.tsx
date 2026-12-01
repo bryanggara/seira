@@ -41,7 +41,7 @@ export function InboxGroup({ rows, now, onOpen, onAction }: {
               <button type="button" data-inbox-group-row={row.id} onClick={() => onOpen(row)}
                 className={cn("flex w-full min-w-0 items-baseline gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] hover:bg-raised/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60",
                   row.unread ? "font-semibold text-ink" : "font-normal text-ink-secondary")}>
-                <span className="w-9 shrink-0 text-[11px] font-normal tabular-nums text-ink-tertiary">{threadUpdatedLabel(row.at, now)}</span>
+                <span data-inbox-group-time className="min-w-9 shrink-0 whitespace-nowrap text-[11px] font-normal tabular-nums text-ink-tertiary">{threadUpdatedLabel(row.at, now)}</span>
                 <span className="min-w-0 flex-1 truncate">{textOf(row).replace(/\s+/g, " ").trim()}</span>
               </button>
             </li>

@@ -9,6 +9,8 @@ import {
   cloudPlaceRefusal,
   computerSelectionPrompt,
   computerSkippedNote,
+  SERVER_HOME_LOCAL_REFUSAL,
+  SERVER_HOME_PROMPT,
   computerToolsRefusal,
   failedOnHostPath,
   withoutCloudComputerRow,
@@ -189,6 +191,24 @@ describe("resolveSurface", () => {
       note: "",
     });
     expect(resolveSurface({ destination: undefined, browserOn: false })).toMatchObject({ computer: undefined, browser: false });
+  });
+
+  it("on a standalone server, a Works on or pin of This computer is Auto, and every other place stays as it was", () => {
+    const auto = resolveSurface({ destination: undefined, browserOn: true });
+    expect(resolveSurface({ destination: "local", browserOn: true, thisComputer: false })).toEqual(auto);
+    expect(resolveSurface({ destination: undefined, pinnedSurface: "local", browserOn: true, thisComputer: false })).toEqual(auto);
+    expect(resolveSurface({ destination: "local", pinnedSurface: "local", browserOn: true, botOpened: true, thisComputer: false }))
+      .toEqual({ ...auto, botOpened: true });
+    expect(resolveSurface({ destination: "vm", pinnedSurface: "local", browserOn: true, thisComputer: false })).toMatchObject({ computer: "vm", pinned: null });
+    expect(resolveSurface({ destination: "local", pinnedSurface: "vm", browserOn: true, thisComputer: false })).toMatchObject({ computer: "vm", pinned: "vm" });
+    for (const destination of ["cloud", "vm", "browser", "off", undefined] as const) {
+      for (const pinnedSurface of ["cloud", "vm", "browser", null] as const) {
+        for (const browserOn of [true, false]) {
+          expect(resolveSurface({ destination, pinnedSurface, browserOn, thisComputer: false })).toEqual(resolveSurface({ destination, pinnedSurface, browserOn }));
+        }
+      }
+    }
+    expect(resolveSurface({ destination: "local", browserOn: true, thisComputer: true })).toMatchObject({ computer: "local" });
   });
 });
 
@@ -389,6 +409,40 @@ describe("surfacePrompt", () => {
     }
     expect(surfacePrompt({ computer: "cloud", browser: true }, { canSelect: true }))
       .toContain("this computer is the user's host, Local VM is an isolated desktop, the cloud computer is remote");
+  });
+
+  it("on a standalone server, calls this server this computer and never points at a host desktop or This computer", () => {
+    const own = { bot: "Kiwi", platform: "linux" as const };
+    for (const computer of ["cloud", "vm", null] as const) {
+      for (const browser of [true, false]) {
+        for (const opts of [{}, { canSelect: true }, { canSelect: true, pinned: computer ?? "browser" }] as Array<{ canSelect?: boolean; pinned?: "cloud" | "vm" | "browser" }>) {
+          const text = surfacePrompt({ computer, browser }, { ...opts, serverHome: true, thisComputer: own });
+          const where = JSON.stringify({ computer, browser, opts });
+          expect(text, where).not.toMatch(/user's host|host window|host desktop/);
+          expect(text, where).not.toContain("A file or folder on the person's own computer");
+          if (surfacePrompt({ computer, browser }, opts).includes("this computer is the user's host")) {
+            expect(text, where).toContain("this computer is this server, Local VM is an isolated desktop on it");
+          }
+        }
+      }
+    }
+    // A desktop-launched server still tells the bot where the person's own files are.
+    expect(surfacePrompt({ computer: "vm", browser: true }, { canSelect: true, thisComputer: own })).toContain("A file or folder on the person's own computer");
+    // My Cloud keeps its own wording when both are set.
+    expect(surfacePrompt({ computer: "cloud", browser: true }, { canSelect: true, cloudHome: true, serverHome: true }))
+      .toBe(surfacePrompt({ computer: "cloud", browser: true }, { canSelect: true, cloudHome: true }));
+  });
+
+  it("on a standalone server, chooses a computer without This computer and says what this computer is", () => {
+    const rules = computerSelectionPrompt({ serverHome: true });
+    expect(rules).not.toMatch(/host desktop|user's host/);
+    expect(rules).toContain("select an available Local VM without asking");
+    expect(computerSelectionPrompt({ cloudHome: true, serverHome: true })).toBe(computerSelectionPrompt({ cloudHome: true }));
+    expect(SERVER_HOME_PROMPT).toContain("they mean this server");
+    expect(SERVER_HOME_PROMPT).toContain("Private desktop");
+    expect(SERVER_HOME_PROMPT).toContain("shared_computer");
+    expect(SERVER_HOME_LOCAL_REFUSAL).toContain("select surface \"vm\"");
+    expect(SERVER_HOME_LOCAL_REFUSAL).toContain("shared_computer");
   });
 });
 

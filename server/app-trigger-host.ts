@@ -11,11 +11,13 @@ import { AppTriggerError, AppTriggerManager, type AppTriggerPatch } from "./app-
 import { managedComposioBrokerOff } from "./composio-broker-access.ts";
 import type { RosterMember } from "./peer-roster.ts";
 import type { RequestAuth } from "./request-auth.ts";
-import type { Routine, RoutineManager } from "./routines.ts";
+import type { Routine, RoutineManager, RoutineRun } from "./routines.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./routes/table.ts";
 import { listTriggers, triggerTarget } from "./trigger-tools.ts";
 import { addressFor } from "./webhook-address.ts";
 import type { WebhookManager } from "./webhooks.ts";
+import { publicErrorText } from "./public-error.ts";
+import { linkWorkflow, type WorkflowCopyLookup } from "./workflows/routine-link.ts";
 
 type Bot = RosterMember & {
   color: string; composio?: boolean;
@@ -36,11 +38,18 @@ export interface AppTriggerHostDeps {
   webhookBase: () => string;
   botState: (botId: string) => "ready" | "busy" | "missing";
   timeZone: () => string;
-  visibleBot: (auth: RequestAuth, botId: string) => boolean;
+  /** Whether this person may see an automation: its bot, and every bot of the workflow it runs. */
+  shown: (auth: RequestAuth, trigger: { botId: string; workflowId?: string; prompt?: string }) => boolean;
+  /** Whether this person may see an attempt of an automation they see: judged by the run it made, not only by the automation as it is now. */
+  attemptShown?: (auth: RequestAuth, attempt: { runId?: string }, trigger: { botId: string; workflowId?: string }) => boolean;
   emit: (frame: Record<string, unknown>) => void;
   audit: (row: { threadId: string; requestId: string; botId: string; botName: string; tool: string; summary: string }) => void;
   broker?: AppTriggerBroker;
   workflowName?: (workflowId: string) => string | undefined;
+  /** The step copy and bots of a workflow, for an automation that runs it. */
+  workflowCopy?: WorkflowCopyLookup;
+  /** Why this person may not link this body's workflow, or change the one an automation runs now; null when they may. */
+  workflowGate?: (auth: RequestAuth, body: unknown, current: string | undefined) => { status: number; error: string } | null;
 }
 
 export interface InternalTriggerContext {
@@ -54,9 +63,22 @@ export interface InternalTriggerContext {
   canCommit: () => boolean;
   /** Whether this turn may know of the routine: on a Team Cloud one that lives in someone's private chat only in theirs. */
   routineShown?: (routine: Routine) => boolean;
+  /** Whether this turn may know of a webhook or app trigger that runs a workflow: only when it may read every bot in the workflow's steps. */
+  startShown?: (start: { botId: string; workflowId?: string; prompt: string }) => boolean;
+  /** Whether this turn may know of a run of a webhook or app trigger: judged by the bots and chats the run used. */
+  runShown?: (run: RoutineRun) => boolean;
 }
 
 const GUEST_REFUSAL = "Only the Cloud's owner can make a bot watch their connected apps. Tell the person to ask from their own conversation.";
+
+/** The bot a linked workflow starts with, or why it cannot be linked. */
+function linkedBot(workflowId: string, lookup: WorkflowCopyLookup | undefined): { botId: string } | { error: string } {
+  try {
+    return { botId: linkWorkflow({ workflowId }, lookup)?.botId ?? "" };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "That workflow cannot be used." };
+  }
+}
 
 function status(error: unknown): number {
   return error instanceof AppTriggerError ? error.status : typeof (error as { status?: unknown }).status === "number" ? (error as { status: number }).status : 400;
@@ -70,12 +92,18 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
     if (managedComposioBrokerOff()) return { available: false as const, reason: "off" as const };
     return mode === "managed" && deps.access() ? { available: true as const } : { available: false as const, reason: "unavailable" as const };
   };
+  const accessRefusal = (botId: string, app: string): string | null => {
+    const bot = deps.store.bot(botId);
+    return bot && !botMayWatchApp(bot, app) ? `${bot.name} can't watch ${appLabel(app)}. Give ${bot.name} access to ${appLabel(app)} first.` : null;
+  };
   const manager = new AppTriggerManager({
     file: deps.file,
     broker,
     service,
     connectedApps: deps.connectedApps,
     botState: deps.botState,
+    ...(deps.workflowCopy ? { workflowCopy: deps.workflowCopy } : {}),
+    botAccessRefusal: accessRefusal,
     runs: {
       enqueue: (input) => deps.routines().enqueueWebhook(input),
       merge: (triggerId, eventId, sameConversation, merge) => deps.routines().mergeIntoQueuedRun(triggerId, eventId, sameConversation, merge),
@@ -103,15 +131,23 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
     return result;
   }
 
+  const snapshotFor = (auth: RequestAuth) => {
+    const snapshot = manager.snapshot();
+    const shown = snapshot.triggers.filter((trigger) => deps.shown(auth, trigger));
+    const byId = new Map(shown.map((trigger) => [trigger.id, trigger]));
+    const attempts = snapshot.attempts.filter((attempt) => {
+      const trigger = byId.get(attempt.triggerId);
+      return trigger !== undefined && (deps.attemptShown?.(auth, attempt, trigger) ?? true);
+    });
+    return { ...snapshot, triggers: shown, attempts };
+  };
+
   /** The person's side: /api/app-triggers. Reads follow what this viewer may see; changes need the owner. */
   const routes: RouteHandler = async ({ req, res, url, path, method, auth, json, readBody }: RouteContext) => {
     if (!path.startsWith("/api/app-triggers")) return PASS;
     try {
       if (path === "/api/app-triggers" && method === "GET") {
-        const snapshot = manager.snapshot();
-        const shown = snapshot.triggers.filter((trigger) => deps.visibleBot(auth, trigger.botId));
-        const ids = new Set(shown.map((trigger) => trigger.id));
-        return json(res, 200, { ...snapshot, triggers: shown, attempts: snapshot.attempts.filter((attempt) => ids.has(attempt.triggerId)) });
+        return json(res, 200, snapshotFor(auth));
       }
       if (path === "/api/app-triggers/events" && method === "GET") {
         const bot = deps.store.bot(url.searchParams.get("botId") ?? "");
@@ -120,11 +156,18 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
       }
       if (path === "/api/app-triggers/sync" && method === "POST") {
         await manager.reconcile();
-        return json(res, 200, manager.snapshot());
+        return json(res, 200, snapshotFor(auth));
       }
       if (path === "/api/app-triggers" && method === "POST") {
         const body = (await readBody(req)) as Record<string, unknown>;
-        const bot = deps.store.bot(typeof body.botId === "string" ? body.botId : "");
+        const workflowId = typeof body.workflowId === "string" && body.workflowId ? body.workflowId : undefined;
+        if (workflowId) {
+          const refused = deps.workflowGate?.(auth, body, undefined);
+          if (refused) return json(res, refused.status, { error: refused.error });
+        }
+        const linked = workflowId ? linkedBot(workflowId, deps.workflowCopy) : null;
+        if (linked && "error" in linked) return json(res, 409, { error: linked.error });
+        const bot = deps.store.bot(linked ? linked.botId : typeof body.botId === "string" ? body.botId : "");
         if (!bot) return json(res, 404, { error: "no such bot" });
         const app = typeof body.app === "string" ? body.app.trim().toLowerCase() : "";
         if (!botMayWatchApp(bot, app)) return json(res, 403, { error: `${bot.name} has not been given access to ${appLabel(app)}. Allow it in the bot's Access settings first.` });
@@ -135,18 +178,28 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
           ...(body.config && typeof body.config === "object" ? { config: body.config as Record<string, unknown> } : {}),
           ...(body.runOn === "cloud" ? { runOn: "cloud" as const } : {}),
           ...(body.sameConversation === true ? { sameConversation: true } : {}),
+          ...(workflowId ? { workflowId } : {}),
         });
         return json(res, 201, { trigger });
       }
       const match = path.match(/^\/api\/app-triggers\/([\w-]+)(?:\/(test))?$/);
       if (!match) return PASS;
       const id = match[1]!;
+      const current = manager.get(id);
+      // Security: a hidden bot, or a workflow this person may not change, answers as a missing automation on every by-id request.
+      if (current && !deps.shown(auth, current)) return json(res, 404, { error: "no such automation" });
+      const heldBack = current?.workflowId ? deps.workflowGate?.(auth, {}, current.workflowId) : null;
+      if (heldBack) return json(res, heldBack.status, { error: heldBack.status === 404 ? "no such automation" : heldBack.error });
       if (match[2] === "test" && method === "POST") {
         const result = await manager.runNow(id);
         return result ? json(res, 202, result) : json(res, 404, { error: "no such automation" });
       }
       if (!match[2] && method === "PATCH") {
         const body = (await readBody(req)) as Record<string, unknown>;
+        if (typeof body.workflowId === "string" || body.workflowId === null) {
+          const refused = deps.workflowGate?.(auth, body, current?.workflowId);
+          if (refused) return json(res, refused.status, { error: refused.error });
+        }
         const patch: AppTriggerPatch = {
           ...(typeof body.name === "string" ? { name: body.name } : {}),
           ...(typeof body.prompt === "string" ? { prompt: body.prompt } : {}),
@@ -156,6 +209,7 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
           ...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
           ...(typeof body.sameConversation === "boolean" ? { sameConversation: body.sameConversation } : {}),
           ...(body.confirmPlace === true ? { confirmPlace: true as const } : {}),
+          ...(typeof body.workflowId === "string" && body.workflowId ? { workflowId: body.workflowId } : body.workflowId === null ? { workflowId: null } : {}),
         };
         const trigger = await manager.update(id, patch);
         return trigger ? json(res, 200, { trigger }) : json(res, 404, { error: "no such automation" });
@@ -165,7 +219,7 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
       }
       return PASS;
     } catch (error) {
-      return json(res, status(error), { error: error instanceof Error ? error.message : String(error) });
+      return json(res, status(error), { error: publicErrorText(error, "app trigger request", "The automation request could not be finished.") });
     }
   };
 
@@ -178,7 +232,7 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
       try {
         return json(res, 200, await catalog(context.from, url.searchParams.get("app") ?? undefined, url.searchParams.get("search") ?? undefined));
       } catch (error) {
-        return json(res, 200, { error: `The events could not be listed: ${error instanceof Error ? error.message : String(error)}` });
+        return json(res, 200, { error: `The events could not be listed: ${publicErrorText(error, "GET internal trigger events", "the event service could not be reached.")}` });
       }
     }
     const target = triggerTarget(context.from, url.searchParams.get("forBotId") ?? undefined, (id) => deps.store.bot(id));
@@ -186,7 +240,7 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
     const ownerId = target.forBot?.botId ?? context.from.id;
     const listing = listTriggers({
       botId: ownerId, triggerId: url.searchParams.get("triggerId") ?? undefined, routines: deps.routines().listRoutines().filter((routine) => context.routineShown?.(routine) ?? true),
-      webhooks: deps.webhooks.list(), appTriggers: manager.list(), runs: deps.routines().listRuns(), timeZone: deps.timeZone(), now: Date.now(), workflowName: deps.workflowName,
+      webhooks: deps.webhooks.list().filter((webhook) => context.startShown?.(webhook) ?? true), appTriggers: manager.list().filter((trigger) => context.startShown?.(trigger) ?? true), runs: deps.routines().listRuns(), timeZone: deps.timeZone(), now: Date.now(), workflowName: deps.workflowName, ...(context.runShown ? { runShown: context.runShown } : {}),
     });
     const shown = listing.trigger;
     if (url.searchParams.get("includeAddress") !== "1" || !shown) return json(res, 200, listing);
@@ -216,12 +270,13 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
         tool: applied.action === "create" ? "create_trigger" : "manage_trigger", summary: applied.summary });
       return json(res, 201, applied);
     } catch (error) {
-      return json(res, status(error), { error: error instanceof Error ? error.message : String(error) });
+      return json(res, status(error), { error: publicErrorText(error, "app trigger request", "The automation request could not be finished.") });
     }
   }
 
   return {
     manager,
+    accessRefusal,
     routes,
     internalRoutes,
     submit,

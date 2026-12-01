@@ -60,6 +60,14 @@ describe("this computer belongs to the desktop app's own server", () => {
     api("GET", "/api/bots?messages=0").then(({ body }) =>
       body.bots.find((bot: any) => bot.id === botId)?.tasks.find((task: any) => task.threadId === threadId));
   const idle = (botId: string, threadId: string) => until(() => threadState(botId, threadId), task => Boolean(task) && !task.busy);
+  const sharedComputers = async (sent: any) => {
+    await apiOk("PATCH", "/api/config", { features: { sharedComputers: true } });
+    const response = await fetch(`${base}/api/internal/shared-computers`, {
+      headers: { authorization: `Bearer ${sent.mcpConfig.mcpServers.agents.env.SEIRA_COMMS_TOKEN}` },
+    });
+    expect(response.status).toBe(200);
+    return response.json() as Promise<any>;
+  };
   const rows = async (threadId: string) =>
     ((await apiOk("GET", `/api/threads/${threadId}/messages?limit=100`)).messages as any[])
       .map((message) => String(message.tool?.name ?? message.text ?? ""));
@@ -141,16 +149,32 @@ describe("this computer belongs to the desktop app's own server", () => {
     await idle(bot.id, task.threadId);
   });
 
-  it("a server the app did not launch refuses this computer even when the person picks it, in plain words", async () => {
+  it("a server the app did not launch treats a This computer pick as Auto, and tells the bot this computer is the server", async () => {
     await start(false);
     const { bot } = await apiOk("POST", "/api/bots", { name: "Second Server Pin Bot" });
     const { task } = await apiOk("POST", `/api/bots/${bot.id}/tasks`, {});
     await apiOk("PATCH", `/api/bots/${bot.id}/tasks/${task.threadId}`, { surface: "local" });
     resetTurn();
     await apiOk("POST", `/api/bots/${bot.id}/messages`, { text: "Open Chrome on this computer.", threadId: task.threadId });
-    const failed = await until(() => rows(task.threadId), (lines) => lines.some((line) => line.includes(NOT_THE_APP)));
-    expect(failed.join("\n")).not.toMatch(/CUA|Cua Driver|DevTools|descriptor/);
-    expect(existsSync(dumpFile)).toBe(false);
+    const sent = await dump();
+    expect(sent.mcpConfig?.mcpServers?.computer).toBeUndefined();
+    expect(JSON.stringify(sent)).not.toContain("/fixture/cua-driver");
+    expect(sent.systemPrompt).toContain("they mean this server");
+    expect(sent.systemPrompt).not.toContain("this computer is the user's host");
+    expect(await sharedComputers(sent)).toEqual({ computers: [] });
+    writeFileSync(finishFile, "finish");
+    await idle(bot.id, task.threadId);
+    expect((await rows(task.threadId)).join("\n")).not.toContain(NOT_THE_APP);
+  });
+
+  it("the app's own server tells a bot that this computer is never among the shared computers", async () => {
+    await start(true);
+    const { bot } = await apiOk("POST", "/api/bots", { name: "Desktop Lending Bot" });
+    const { task } = await apiOk("POST", `/api/bots/${bot.id}/tasks`, {});
+    resetTurn();
+    await apiOk("POST", `/api/bots/${bot.id}/messages`, { text: "Which computers can you use?", threadId: task.threadId });
+    expect(await sharedComputers(await dump())).toEqual({ computers: [], thisComputer: expect.stringContaining("This computer itself is never in this list") });
+    writeFileSync(finishFile, "finish");
     await idle(bot.id, task.threadId);
   });
 

@@ -47,6 +47,10 @@ export function repoFromRemote(url) {
   return match ? `${match[1]}/${match[2]}` : null;
 }
 
+export function resolveRepo(flag, readOrigin) {
+  return flag ?? repoFromRemote(readOrigin());
+}
+
 export const isFeed = (name) => FEED.test(basename(String(name)));
 export const isSums = (name) => SUMS.test(basename(String(name)));
 
@@ -117,17 +121,18 @@ export function judgeAssets({ assets, texts }) {
   return problems;
 }
 
+const macPackages = (version) => ["arm64.dmg", "x64.dmg", "arm64.zip", "x64.zip"].map((end) => `Seira-${version}-${end}`);
+
 const required = (version) => ({
   Linux: ["latest-linux.yml", "SHA256SUMS-linux-x64.txt", "Seira.AppImage", "Seira-amd64.deb", `Seira-${version}-x86_64.flatpak`],
   Windows: ["latest.yml", "SHA256SUMS-windows-x64.txt", "Seira-setup.exe"],
-  macOS: ["latest-mac.yml", "SHA256SUMS-mac.txt", "Seira.dmg", "Seira-intel.dmg"],
+  macOS: ["latest-mac.yml", "SHA256SUMS-mac.txt", "Seira.dmg", "Seira-intel.dmg", ...macPackages(version), ...macPackages(version).map((name) => `${name}.blockmap`)],
 });
-const MAC_ASSET = /(\.dmg|-(arm64|x64)\.zip)(\.blockmap)?$|^latest-mac\.yml$|^SHA256SUMS-mac\.txt$/;
 
-/** The required assets that the release lacks, as `{ platform, name }`. macOS is required only when the release has a macOS file. */
+/** The required assets that the release lacks, as `{ platform, name }`. Linux, Windows and macOS are all required. */
 export function missingForPublish(assets, tag) {
   const uploaded = new Set(assets.filter((asset) => asset.state === "uploaded").map((asset) => asset.name));
-  const platforms = assets.some((asset) => MAC_ASSET.test(asset.name)) ? ["Linux", "Windows", "macOS"] : ["Linux", "Windows"];
+  const platforms = ["Linux", "Windows", "macOS"];
   const names = required(String(tag).replace(/^v/, ""));
   return platforms.flatMap((platform) => names[platform].filter((name) => !uploaded.has(name)).map((name) => ({ platform, name })));
 }
@@ -257,8 +262,7 @@ function ghApi(path, options = {}) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) return console.log(USAGE);
-  const origin = execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8" });
-  const repo = args.repo ?? repoFromRemote(origin);
+  const repo = resolveRepo(args.repo, () => execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8" }));
   if (!repo) throw new UsageError("could not read the GitHub repository from the origin remote; pass --repo");
   const api = async (path, options) => ghApi(path, options);
   const run = async (list) => gh(list, { stdio: "inherit" });

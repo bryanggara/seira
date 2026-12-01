@@ -249,7 +249,48 @@ suite("S4 pages, tabs and page state on real Chrome", () => {
     const started = Date.now();
     await page.waitFor({ ms: 150 });
     expect(Date.now() - started).toBeGreaterThanOrEqual(140);
-    await expect(page.waitFor({ text: "never there", timeoutMs: 200 })).rejects.toThrow("Waited 200ms without every condition holding.");
+    const url = page.url();
+    await expect(page.waitFor({ text: "never there", target: { selector: "#late" }, gone: true, timeoutMs: 200 })).rejects.toMatchObject({
+      code: "timeout",
+      message: `Waited 200 ms. Still not true: text "never there" is not on the page; #late is still visible. The page is at ${url}. Take a snapshot to see what the page shows.`,
+    });
+  });
+
+  it("finds text the way a person reads it: any case, spacing, block and frame", async () => {
+    fx.page("/inner-text", "<!doctype html><p>Inside the frame</p>");
+    await open(`<style>.up { text-transform: uppercase; }</style>
+      <p class="up">welcome back</p><p>price:&nbsp;&nbsp;12 USD</p><div>Sign</div><div>in now</div>
+      <iframe src="/inner-text"></iframe>`);
+    for (const text of ["Welcome Back", "WELCOME BACK", "price: 12 usd", "Sign in now", "inside   the FRAME"]) {
+      await page.waitFor({ text, timeoutMs: 3_000 });
+    }
+    await expect(page.waitFor({ text: "Sign in later", timeoutMs: 200 })).rejects.toMatchObject({ code: "timeout" });
+  });
+
+  it("starts the timeout after the ms sleep and lets ms exceed the timeout", async () => {
+    await open(`<script>setTimeout(() => document.body.insertAdjacentHTML("beforeend", "<p>after the pause</p>"), 600);</script>`);
+    const started = Date.now();
+    await page.waitFor({ ms: 500, text: "after the pause", timeoutMs: 400 });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(480);
+    await expect(page.waitFor({ ms: 300, text: "never shown", timeoutMs: 200 })).rejects.toMatchObject({ code: "timeout" });
+  });
+
+  it("counts a hidden element as gone and waits for a visible one", async () => {
+    await open(`<p id="a">here</p><p id="b" style="display:none">hidden</p>
+      <script>setTimeout(() => { document.getElementById("a").style.display = "none"; document.getElementById("b").style.display = "block"; }, 300);</script>`);
+    await page.waitFor({ target: { selector: "#b" }, timeoutMs: 3_000 });
+    await page.waitFor({ target: { selector: "#a" }, gone: true, timeoutMs: 3_000 });
+    expect(await read(`document.getElementById("a") !== null`)).toBe(true);
+    await expect(page.waitFor({ target: { selector: "#a" }, timeoutMs: 200 })).rejects.toThrow("#a is not visible");
+  });
+
+  it("treats a stale ref as gone when asked for gone, and as an error otherwise", async () => {
+    await open(`<button>old page</button>`);
+    const tree = (await page.snapshot()).tree;
+    const ref = /\[ref=(e\d+)\]/.exec(tree.split("\n").find((line) => line.includes('button "old page"')) ?? "")![1]!;
+    await open(`<p>new page</p>`);
+    await page.waitFor({ target: { ref }, gone: true, timeoutMs: 1_000 });
+    await expect(page.waitFor({ target: { ref }, timeoutMs: 300 })).rejects.toMatchObject({ code: "stale-ref" });
   });
 
   it("reports failed requests and log lines without the Runtime domain, and cannot see uncaught page errors", async () => {

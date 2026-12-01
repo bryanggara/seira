@@ -37,6 +37,9 @@ export interface OutsideLineageDeps {
   node(id: string): HandoffView | undefined;
   active(): HandoffView[];
   language(threadId: string): string | undefined;
+  /** A desktop app its owner shares: which turns a member drives, which conversations a member's turn may reach, and the
+   * line that says why they ask. Off a Cloud these are the only confined turns. */
+  member?: { driven(threadId: string): boolean; reads(fromThreadId: string, toThreadId: string): boolean };
 }
 
 export function createOutsideLineage(deps: OutsideLineageDeps) {
@@ -74,7 +77,7 @@ export function createOutsideLineage(deps: OutsideLineageDeps) {
 
   /** A guest-driven turn runs in Ask whatever the bot's own level, with no shell. On a Cloud only its owner ever used, only what came in from outside is. */
   function cloudGuestDriven(threadId: string): boolean {
-    if (!deps.home) return false;
+    if (!deps.home) return deps.member?.driven(threadId) === true;
     if (deps.confinedNow(threadId)) return true;
     const run = deps.activeRun(threadId);
     const writer = run ? deps.writer(run.routineId) : undefined;
@@ -89,13 +92,14 @@ export function createOutsideLineage(deps: OutsideLineageDeps) {
   }
 
   /** Work a guest's turn hands a teammate is the guest's too, however deep. */
-  const cloudGuestDrivenHandoff = (nodeId: string | undefined): boolean => deps.home && handedFrom(nodeId).some(cloudGuestDriven);
+  const cloudGuestDrivenHandoff = (nodeId: string | undefined): boolean => (deps.home || deps.member !== undefined) && handedFrom(nodeId).some(cloudGuestDriven);
 
   /** Where the confinement rests on the conversation's own records, a thread opened from it would start with none, at the bot's own level. */
   const outsideWorkStaysHere = (threadId: string): boolean => cloudGuestDriven(threadId) && (deps.team || deps.solo());
 
   /** The one rule for every reach: confined work goes nowhere that is not confined already. */
-  const mayReach = (fromThreadId: string, toThreadId: string): boolean => !cloudGuestDriven(fromThreadId) || cloudGuestDriven(toThreadId);
+  const mayReach = (fromThreadId: string, toThreadId: string): boolean =>
+    !cloudGuestDriven(fromThreadId) || (cloudGuestDriven(toThreadId) && (deps.home || deps.member?.reads(fromThreadId, toThreadId) !== false));
 
   /** A routine's runs are confined as this conversation is, so a confined turn may start it. */
   const routineRunsConfined = (routineId: string): boolean => {
@@ -121,11 +125,13 @@ export function createOutsideLineage(deps: OutsideLineageDeps) {
   }
 
   function confinedWhy(threadId: string): string {
+    if (!deps.home && deps.member) return serverLine(deps.language(threadId), "server.sharedDesktop.confinedWhy");
     return serverLine(deps.language(threadId), confinedKey(threadId));
   }
 
   function guestEngineRefusal(threadId: string): string {
     const language = deps.language(threadId);
+    if (!deps.home && deps.member) return serverLine(language, "server.outside.engineRefusal", { why: confinedWhy(threadId) });
     return confinedKey(threadId) !== CONVERSATION_FROM_BEFORE
       ? serverLine(language, "server.outside.engineRefusal", { why: confinedWhy(threadId) })
       : serverLine(language, "server.outside.engineRefusalOldConversation");

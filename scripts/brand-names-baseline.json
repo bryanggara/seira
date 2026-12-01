@@ -19,7 +19,7 @@
     "cbcadd1b5ad25d6e"
   ],
   "apps/docs/content/docs/changelog/index.mdx": [
-    "473903c7d23dd82a"
+    "b91d97656169cd3e"
   ],
   "apps/docs/content/docs/troubleshooting/logs.mdx": [
     "01c1dda517564e2e"
@@ -96,14 +96,15 @@
     "f11f221876276f81"
   ],
   "connector/install.sh": [
+    "6d94dacf1986c064",
     "cd2688167a09acd1"
   ],
   "connector/src/adopted-home.ts": [
     "f5c1ac957d3123d3"
   ],
   "connector/src/customer-run.ts": [
+    "203e283634624a31",
     "3eafd1db812d325a",
-    "4c52ea54402096d5",
     "97013e42b6092b0d",
     "d5896fa68b7af3c0"
   ],
@@ -127,17 +128,15 @@
     "d00a235713a5fdc9"
   ],
   "connector/test/audit.test.ts": [
-    "42fb565ed9d13522",
-    "89325fb38d02f613"
+    "42fb565ed9d13522"
   ],
   "connector/test/customer-run.test.ts": [
     "341d92eb194021c1",
     "5711e191bb986e7a",
-    "68ff2dfddd1cddf6",
-    "73cbb7e997c38c35",
+    "6b00ae3f3d797e67",
+    "7810ca8bf65ebb95",
     "a1bfcdf69fd3c3db",
     "ba43d67b66719b07",
-    "e2d79e40821a1b6b",
     "fceab757e7b0d66b"
   ],
   "connector/test/home-health-headers.test.ts": [
@@ -149,12 +148,11 @@
     "d72d8064c5e67390"
   ],
   "connector/test/host.test.ts": [
-    "5ce5180eb41e5614",
     "a5de405bf719e2d5"
   ],
   "connector/test/install-script.test.ts": [
+    "12f9b9ee3eaa4028",
     "3de6f484494db6ae",
-    "a9ac431026aafcc8",
     "d48101fd9e244823"
   ],
   "connector/test/jobs.test.ts": [
@@ -163,16 +161,11 @@
   "connector/test/protocol.test.ts": [
     "0a5ad6a1c8c469bc",
     "42fb565ed9d13522",
+    "50a5b18d29394391",
     "a907841d4b80a80d",
     "b40d108d46ec16ce",
     "b5daf609ab5fde11",
-    "b5fbf290d1d3d900",
-    "cbd3c66e6dd9615c"
-  ],
-  "connector/test/self-update.test.ts": [
-    "09368298bdc9e197",
-    "3c69fb72d081b48b",
-    "5f5374454ef5a00c"
+    "b5fbf290d1d3d900"
   ],
   "connector/test/update-runner.test.ts": [
     "02ade7b3e1d8a588",
@@ -212,6 +205,10 @@
     "34686a750b8961db",
     "5d2ddb4d6dce7c73",
     "af3260db2ba2dd3e"
+  ],
+  "deploy/service-update-runner.sh": [
+    "98d5ae82329f8850",
+    "a46ac4b95792f6ab"
   ],
   "deploy/update.sh": [
     "24ef10fba8a3b7ed",

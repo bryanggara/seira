@@ -618,3 +618,259 @@ describe("PATCH /api/bots/:id takes the paired-device limits from the pairing re
     expect(store.bot(bot.id)?.vpsAlias).toBe("gamma-vps");
   });
 });
+
+describe("PATCH /api/bots/:id from a member of a shared desktop", () => {
+  const member = { kind: "session", via: "bearer", scopes: ["client"], session: { id: "s", label: "Laptop", email: "alice@example.test", scopes: ["client"] } } as unknown as RequestAuth;
+
+  it("answers a member's read of a bot with the bot as it was, without an error, and changes nothing of the owner's", async () => {
+    const { store, bot, patch } = fixture({ sharedDesktopMember: () => true, selectedThreadHidden: () => true });
+    store.patchBot(bot.id, { unread: true, pinned: false, pinnedMessageId: "m-owner" });
+    const read = await patch(bot.id, { unread: false, pinned: true, pinnedMessageId: "m-other" }, { auth: member });
+    expect(read.status, JSON.stringify(read.body)).toBe(200);
+    expect(read.body.bot.id).toBe(bot.id);
+    expect(store.bot(bot.id)).toMatchObject({ unread: true, pinned: false, pinnedMessageId: "m-owner" });
+  });
+
+  it("still refuses a member's change to how the owner's bot looks", async () => {
+    const { store, bot, patch } = fixture({ sharedDesktopMember: () => true });
+    const look = await patch(bot.id, { unread: false, color: "teal" }, { auth: member });
+    expect(look.status).toBe(403);
+    expect(store.bot(bot.id)?.color).not.toBe("teal");
+  });
+});
+
+describe("PATCH /api/bots/:id github_app grants", () => {
+  const scopes = { apps: { github_app: "read" } };
+
+  it("refuses a change from someone who does not own the GitHub connection and stores nothing", async () => {
+    const { store, bot, patch } = fixture({ ownsGithubConnection: () => false });
+
+    const refused = await patch(bot.id, { connectorScopes: scopes });
+
+    expect(refused.status).toBe(403);
+    expect(store.bot(bot.id)?.connectorScopes).toBeUndefined();
+  });
+
+  it("refuses a change when no owner check is wired", async () => {
+    const { store, bot, patch } = fixture();
+
+    expect((await patch(bot.id, { connectorScopes: scopes })).status).toBe(403);
+    expect(store.bot(bot.id)?.connectorScopes).toBeUndefined();
+  });
+
+  it("refuses a Team Cloud editor's per-tool grant for github_app", async () => {
+    const { store, bot, patch } = fixture({ ownsGithubConnection: () => false });
+
+    const refused = await patch(bot.id, { connectorTools: { github_app: { tools: "*" } } });
+
+    expect(refused.status).toBe(403);
+    expect(store.bot(bot.id)?.connectorTools).toBeUndefined();
+  });
+
+  it("lets the owner change the grant", async () => {
+    const { store, bot, patch } = fixture({ ownsGithubConnection: () => true });
+
+    const allowed = await patch(bot.id, { connectorScopes: scopes });
+
+    expect(allowed.status).toBe(200);
+    expect(store.bot(bot.id)?.connectorScopes).toEqual(scopes);
+  });
+
+  it("does not stop a change to another app, or a patch that leaves github_app as it is", async () => {
+    const { store, bot, patch } = fixture({ ownsGithubConnection: () => false });
+
+    expect((await patch(bot.id, { connectorScopes: { apps: { gmail: "read" } } })).status).toBe(200);
+    expect(store.bot(bot.id)?.connectorScopes).toEqual({ apps: { gmail: "read" } });
+  });
+
+  it("refuses a person who did not connect GitHub turning it back on for a bot with GitHub access", async () => {
+    const cases: Array<[Partial<BotRecord>, Record<string, unknown>]> = [
+      [{ composio: false }, { composio: true }],
+      [{ connectorScopes: { apps: { gmail: "read" } } as ConnectorScopes }, { connectorScopes: null }],
+      [{ connectorTools: { gmail: { tools: "*" } } }, { connectorTools: null }],
+    ];
+    for (const [before, body] of cases) {
+      const { store, bot, patch } = fixture({ ownsGithubConnection: () => false, githubGrantedTo: () => true });
+      store.patchBot(bot.id, before);
+
+      expect((await patch(bot.id, body)).status).toBe(403);
+      expect(store.bot(bot.id)).toMatchObject(before);
+    }
+  });
+
+  it("lets a person who did not connect GitHub turn it off, or turn Composio on for a bot without GitHub access", async () => {
+    const off = fixture({ ownsGithubConnection: () => false, githubGrantedTo: () => true });
+    expect((await off.patch(off.bot.id, { composio: false })).status).toBe(200);
+    expect(off.store.bot(off.bot.id)?.composio).toBe(false);
+
+    const none = fixture({ ownsGithubConnection: () => false, githubGrantedTo: () => false });
+    none.store.patchBot(none.bot.id, { composio: false });
+    expect((await none.patch(none.bot.id, { composio: true })).status).toBe(200);
+    expect(none.store.bot(none.bot.id)?.composio).toBe(true);
+  });
+
+  it("lets the owner turn GitHub back on, but not from a local caller while a bot is busy, whatever its Origin", async () => {
+    const { store, bot, patch } = fixture({ ownsGithubConnection: () => true, githubGrantedTo: () => true });
+    store.patchBot(bot.id, { composio: false });
+    const worker = store.createBot({ name: "Worker" });
+    store.patchBot(worker.id, { busy: true });
+
+    expect((await patch(bot.id, { composio: true })).status).toBe(409);
+    expect((await patch(bot.id, { composio: true }, { headers: { origin: "http://localhost:5173" } })).status).toBe(409);
+    expect(store.bot(bot.id)?.composio).toBe(false);
+    store.patchBot(worker.id, { busy: false });
+    expect((await patch(bot.id, { composio: true })).status).toBe(200);
+    expect(store.bot(bot.id)?.composio).toBe(true);
+  });
+
+  it("refuses a local caller widening a GitHub grant while a bot is busy, whatever its Origin", async () => {
+    const before = { connectorTools: { github_app: { tools: ["GITHUB_APP_GET_FILE"] } }, connectorScopes: scopes as ConnectorScopes };
+    const widenings: Array<Record<string, unknown>> = [
+      { connectorTools: { github_app: { tools: "*" } } },
+      { connectorTools: null },
+      { connectorScopes: { apps: { github_app: "write" } } },
+      { connectorScopes: null },
+    ];
+    for (const body of widenings) {
+      for (const headers of [{} as Record<string, string>, { origin: "http://localhost:5173" }]) {
+        const { store, bot, patch } = fixture({ ownsGithubConnection: () => true });
+        store.patchBot(bot.id, before);
+        const worker = store.createBot({ name: "Worker" });
+        store.patchBot(worker.id, { busy: true });
+
+        const refused = await patch(bot.id, body, { headers });
+
+        expect(refused.status, JSON.stringify([body, headers])).toBe(409);
+        expect(store.bot(bot.id)).toMatchObject(before);
+        store.patchBot(worker.id, { busy: false });
+        expect((await patch(bot.id, body, { headers })).status, JSON.stringify([body, headers])).toBe(200);
+      }
+    }
+  });
+
+  it("lets a local caller narrow or keep a GitHub grant while a bot is busy", async () => {
+    const { store, bot, patch } = fixture({ ownsGithubConnection: () => true });
+    store.patchBot(bot.id, { connectorTools: { github_app: { tools: "*" } }, connectorScopes: { apps: { github_app: "write" } } as ConnectorScopes });
+    const worker = store.createBot({ name: "Worker" });
+    store.patchBot(worker.id, { busy: true });
+
+    for (const body of [
+      { connectorScopes: { apps: { github_app: "write" } } },
+      { connectorTools: { github_app: { tools: "*" } } },
+      { connectorScopes: { apps: { github_app: "read" } } },
+      { connectorTools: {} },
+    ]) {
+      expect((await patch(bot.id, body, { headers: { origin: "http://localhost:5173" } })).status, JSON.stringify(body)).toBe(200);
+    }
+    expect(store.bot(bot.id)).toMatchObject({ connectorTools: {}, connectorScopes: { apps: { github_app: "read" } } });
+  });
+
+  it("refuses a local caller widening GitHub in ways a raw merge misses, while a bot is busy", async () => {
+    const accountScopes = (ids: string[]) => ({ apps: { github_app: "write" }, accounts: { github_app: ids } }) as ConnectorScopes;
+    const cases: Array<[string, Partial<BotRecord>, Record<string, unknown>]> = [
+      // The store grants a newly scoped app every tool; a raw merge sees no GitHub tool record.
+      ["scope adds GitHub", { connectorTools: { gmail: { tools: "*" } }, connectorScopes: { apps: { gmail: "read" } } as ConnectorScopes },
+        { connectorScopes: { apps: { gmail: "read", github_app: "write" } } }],
+      ["account added", { connectorScopes: accountScopes(["a"]) }, { connectorScopes: accountScopes(["a", "b"]) }],
+      ["account limit dropped", { connectorScopes: accountScopes(["a"]) }, { connectorScopes: { apps: { github_app: "write" } } }],
+      ["GitHub switched back on", { composio: false }, { composio: true }],
+    ];
+    for (const [label, before, body] of cases) {
+      const { store, bot, patch } = fixture({ ownsGithubConnection: () => true });
+      store.patchBot(bot.id, before);
+      const worker = store.createBot({ name: "Worker" });
+      store.patchBot(worker.id, { busy: true });
+
+      expect((await patch(bot.id, body)).status, label).toBe(409);
+      expect(store.bot(bot.id), label).toMatchObject(before);
+      store.patchBot(worker.id, { busy: false });
+      expect((await patch(bot.id, body)).status, label).toBe(200);
+    }
+  });
+
+  it("lets a local caller narrow GitHub accounts while a bot is busy", async () => {
+    const { store, bot, patch } = fixture({ ownsGithubConnection: () => true });
+    store.patchBot(bot.id, { connectorScopes: { apps: { github_app: "write" }, accounts: { github_app: ["a", "b"] } } as ConnectorScopes });
+    const worker = store.createBot({ name: "Worker" });
+    store.patchBot(worker.id, { busy: true });
+
+    expect((await patch(bot.id, { connectorScopes: { apps: { github_app: "write" }, accounts: { github_app: ["b"] } } })).status).toBe(200);
+  });
+
+  it("counts a group turn as busy for a GitHub widening", async () => {
+    let groupBot = "";
+    const { store, bot, patch } = fixture({
+      ownsGithubConnection: () => true,
+      activeGroupTurnForBot: (botId: string) => (botId === groupBot ? { group: {} as never, threadId: "room-thread" } : null),
+    });
+    store.patchBot(bot.id, { connectorScopes: scopes as ConnectorScopes });
+    const member = store.createBot({ name: "Member" });
+    groupBot = member.id;
+
+    expect((await patch(bot.id, { connectorScopes: { apps: { github_app: "write" } } })).status).toBe(409);
+    expect((await patch(bot.id, { connectorScopes: { apps: { github_app: "read" } } })).status).toBe(200);
+    groupBot = "";
+    expect((await patch(bot.id, { connectorScopes: { apps: { github_app: "write" } } })).status).toBe(200);
+  });
+
+  it("checks the connection owner and idleness again on the bot as it is right before the write", async () => {
+    const widen = { connectorTools: { github_app: { tools: "*" } } };
+    const before = { connectorTools: { github_app: { tools: ["GITHUB_APP_GET_FILE"] } } };
+
+    // The owner check passes the first time and fails the second.
+    let calls = 0;
+    const owner = fixture({ ownsGithubConnection: () => ++calls === 1 });
+    owner.store.patchBot(owner.bot.id, before);
+    expect((await owner.patch(owner.bot.id, widen)).status).toBe(403);
+    expect(owner.store.bot(owner.bot.id)).toMatchObject(before);
+
+    // A bot starts working between the first check and the write.
+    let worker: BotRecord | undefined;
+    let asked = 0;
+    const idle = fixture({ ownsGithubConnection: () => { if (++asked === 2) idle.store.patchBot(worker!.id, { busy: true }); return true; } });
+    idle.store.patchBot(idle.bot.id, before);
+    worker = idle.store.createBot({ name: "Worker" });
+    expect((await idle.patch(idle.bot.id, widen)).status).toBe(409);
+    expect(idle.store.bot(idle.bot.id)).toMatchObject(before);
+  });
+
+  it("stops the owner-less clearing of a github_app scope too", async () => {
+    const { store, bot, patch } = fixture({ ownsGithubConnection: () => false });
+    store.patchBot(bot.id, { connectorScopes: scopes as ConnectorScopes });
+
+    const refused = await patch(bot.id, { connectorScopes: null });
+
+    expect(refused.status).toBe(403);
+    expect(store.bot(bot.id)?.connectorScopes).toEqual(scopes);
+  });
+});
+
+describe("PATCH /api/bots/:id by a member of a shared desktop", () => {
+  const member = { kind: "session", via: "bearer", scopes: ["client"], session: { id: "s", label: "Laptop", email: "ada@example.test", scopes: ["client"] } } as unknown as RequestAuth;
+
+  it("changes no bot's look, which the owner sees too", async () => {
+    const { store, bot, patch } = fixture({ sharedDesktopMember: () => true });
+    const before = store.bot(bot.id)?.color;
+    const refused = await patch(bot.id, { color: "teal" }, { auth: member });
+    expect(refused.status).toBe(403);
+    expect(store.bot(bot.id)?.color).toBe(before);
+    expect(before).not.toBe("teal");
+  });
+
+  it("leaves the unread mark and pinned line of the owner's conversation as they are", async () => {
+    const { store, bot, patch } = fixture({ sharedDesktopMember: () => true, selectedThreadHidden: () => true });
+    store.patchBot(bot.id, { unread: true, pinnedMessageId: "m-owner" });
+    const sent = await patch(bot.id, { unread: false, pinnedMessageId: "m-other" }, { auth: member });
+    expect(sent.status).toBe(200);
+    expect(store.bot(bot.id)).toMatchObject({ unread: true, pinnedMessageId: "m-owner" });
+  });
+
+  it("leaves the bot's unread mark and pinned line as they are, also while it shows a conversation of their own", async () => {
+    const { store, bot, patch } = fixture({ sharedDesktopMember: () => true, selectedThreadHidden: () => false });
+    store.patchBot(bot.id, { unread: true, pinnedMessageId: "m-owner" });
+    const sent = await patch(bot.id, { unread: false, pinnedMessageId: "m-other" }, { auth: member });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    expect(sent.body.bot.id).toBe(bot.id);
+    expect(store.bot(bot.id)).toMatchObject({ unread: true, pinnedMessageId: "m-owner" });
+  });
+});

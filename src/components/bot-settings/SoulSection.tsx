@@ -1,4 +1,6 @@
+import { pageIsThisComputer } from "@/lib/companion-bridge";
 import type { Bot } from "@/state/store";
+import { MemberInstructionsField } from "../MemberInstructionsField";
 import { SoulField } from "../SoulField";
 import { ProposalStatus } from "./ProposalStatus";
 import { ReplyStyleField } from "./ReplyStyleField";
@@ -13,6 +15,7 @@ export function SoulSection({ bot, patch }: { bot: Bot; patch: (patch: BotPatch)
       </p>
       <ProposalStatus bot={bot} kind="chief" />
       <SoulField bot={bot} onPatch={patch} />
+      {pageIsThisComputer() && <MemberInstructionsField bot={bot} onPatch={patch} />}
       <ReplyStyleField bot={bot} patch={patch} />
     </div>
   );

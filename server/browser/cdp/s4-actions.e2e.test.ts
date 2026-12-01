@@ -93,6 +93,20 @@ suite("S4 snapshot, refs and actions on real Chrome", () => {
     expect(await read(`document.querySelectorAll("li").length`)).toBe(5);
   });
 
+  it("clicks by :has-text and >> nth= selectors (Playwright forms)", async () => {
+    await open(`<button type="submit" onclick="document.title='save'">Save  draft</button><button type="submit" onclick="document.title='send'">Send</button>
+      <ul><li><a href="#" onclick="document.title='one'">item</a></li><li><a href="#" onclick="document.title='two'">item</a></li></ul>`);
+    await page.click({ selector: 'button[type=submit]:has-text("save draft")' }, { timeoutMs: 1_000 });
+    expect(await read(`document.title`)).toBe("save");
+    await page.click({ selector: "li a >> nth=1" }, { timeoutMs: 1_000 });
+    expect(await read(`document.title`)).toBe("two");
+    await page.click({ selector: "li a >> nth=-2" }, { timeoutMs: 1_000 });
+    expect(await read(`document.title`)).toBe("one");
+    await expect(page.click({ selector: "button[type=submit]" }, { timeoutMs: 1_000 })).rejects.toThrow(/add >> nth=0/);
+    await expect(page.click({ selector: "li a >> nth=5" }, { timeoutMs: 300 })).rejects.toMatchObject({ code: "not-found" });
+    await expect(page.click({ selector: "div[:bad" }, { timeoutMs: 300 })).rejects.toThrow(/is not a valid selector\. Use a ref from a snapshot/);
+  });
+
   it("does not retarget a removed ref to a replacement node (t3)", async () => {
     await open(`<button onclick="this.textContent='clicked'">original</button>`);
     const ref = refOf((await page.snapshot()).tree, "button", "original");

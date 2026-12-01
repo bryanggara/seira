@@ -12,6 +12,7 @@ import type { Cdp, CdpListeners } from "./browser-sites.ts";
 import { relay } from "./browser-relay.ts";
 import { HOLD_LIMITS, HoldClock, type HoldLimits } from "./browser/hold.ts";
 import { BROWSER_HELD_ELSEWHERE } from "../shared/browser-held.ts";
+import { PUBLIC_ERROR_MARK, withheld } from "./public-error.ts";
 
 const execute = promisify(execFile);
 /** A frame of the largest page the view sizes (MAX_PAGE_PIXELS) is up to about 2.8 MB of base64 for a page of noise, and two
@@ -40,6 +41,7 @@ export const BROWSER_ASLEEP_ERROR = { type: "error", retryable: false, asleep: t
 export const BROWSER_WAITING = { type: "waiting", reason: "busy" };
 
 export class BrowserLiveError extends Error {
+  readonly [PUBLIC_ERROR_MARK] = true;
   readonly status: number;
   constructor(message: string, status = 400) { super(message); this.name = "BrowserLiveError"; this.status = status; }
 }
@@ -113,6 +115,11 @@ function engineAnsweredFailure(error: unknown): boolean {
   const stdout = (error as { stdout?: unknown } | null)?.stdout;
   if (typeof stdout !== "string" || !stdout.trim()) return false;
   try { return object(JSON.parse(stdout))?.success === false; } catch { return false; }
+}
+
+function engineMissing(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "ENOENT" || code === "EACCES";
 }
 
 function browserLaunchFailure(error: unknown): boolean {
@@ -588,7 +595,8 @@ export class BrowserLive {
         throw new BrowserLiveError("The browser could not start on this server. Reconnect to retry with a fresh browser session.", 503);
       }
       if (person && engineAnsweredFailure(error)) throw new BrowserActionFailedError(args);
-      throw new BrowserLiveError("The browser could not complete this action. Check that the browser engine is installed, then reconnect.", 503);
+      if (engineMissing(error)) throw new BrowserLiveError("The browser could not complete this action. Check that the browser engine is installed, then reconnect.", 503);
+      throw new BrowserLiveError("This action did not finish. Try again.", 503);
     }
   }
 
@@ -611,7 +619,7 @@ export class BrowserLive {
     if (resetting) await resetting;
     await this.runtime.settled(viewer.session);
     await this.runtime.launchReady(viewer.spec).catch((error: unknown) => {
-      throw new BrowserLiveError(error instanceof Error ? error.message : "The browser is not ready yet.", 503);
+      throw withheld(new BrowserLiveError(error instanceof Error ? error.message : "The browser is not ready yet.", 503));
     });
     let status: ObjectValue;
     try { status = await this.command(viewer, ["stream", "status"], STATUS_PROBE_MS); }
@@ -871,6 +879,7 @@ export class BrowserLive {
           const env = browserRuntimeEnv({ ...viewer.spec.env, AGENT_BROWSER_SESSION: viewer.session });
           if (!await closeBrowserSession(viewer.spec.command, env)) throw new Error("browser close failed");
         });
+        if (this.ownedBy(viewer)) { this.clock(viewer.session).used(); this.clock(viewer.session).watched(true); }
         this.control(viewer.session);
         await restarting;
         this.closeForSession(viewer.session);
@@ -898,6 +907,7 @@ export class BrowserLive {
     if (action.type === "take") {
       try {
         const taking = this.runtime.take(viewer.session, viewer.person);
+        if (this.ownedBy(viewer)) { this.clock(viewer.session).used(); this.clock(viewer.session).watched(true); }
         this.control(viewer.session);
         // The bot's own action finished first, so input aimed before the grant may no longer fit the page.
         const waited = await taking;

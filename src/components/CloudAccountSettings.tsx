@@ -20,6 +20,7 @@ import type { UpgradeUi } from "./CloudUsageMeter";
 import type { CloudUsage } from "../../electron/cloud-home.mjs";
 import { StagingMark } from "./cloud-buy/parts";
 import { CloudSetupSteps } from "./CloudSetupSteps";
+import { CloudTeamSection } from "./CloudTeamSection";
 import { useCloudSendNotice } from "./CloudSendStrip";
 import { OpenFilesButton } from "./OpenFilesButton";
 import { useDesktopCapabilities } from "./DesktopCapabilities";
@@ -326,6 +327,7 @@ export function CloudAccountSettings({ linkRequest = 0, cloudHome = false, teamH
       </>,
       cancel: signed && account.status === "connected" && account.renewal && renewal ? <CancelPlanRow renewal={account.renewal} actions={renewal} onChanged={() => void perform(() => bridge.state())} /> : undefined })}
     {errorLine}
+    {account && <CloudTeamSection account={account} />}
     {phoneFailed && <p role="alert" className="px-4 text-[12px] text-danger">{t("cloudPhone.failed")}</p>}
   </>;
 }

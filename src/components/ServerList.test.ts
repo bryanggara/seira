@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ServerStatus } from "../../electron/server-status.mjs";
-import { setLocale } from "@/lib/i18n";
+import { setLocale, t } from "@/lib/i18n";
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 const { ServerList, updateCommand } = await import("./ServerList");
@@ -168,4 +168,18 @@ it("Rename shows only for a server connected by hand: the field starts with its 
 it("without a rename from main, the list offers no Rename", async () => {
   await mount();
   expect(host.querySelector("[data-server-rename]")).toBeNull();
+});
+
+it("the name line keeps only the name and Switch; the other actions wrap on a line of their own, also in a long language", async () => {
+  setLocale("uk");
+  root = createRoot(host);
+  await act(async () => { root!.render(createElement(ServerList, { ...props, sharingOffered: true, onRename: vi.fn(async () => "saved" as const) })); });
+  await act(async () => { await Promise.resolve(); });
+  const labels = (element: Element) => [...element.querySelectorAll("button")].map((button) => button.textContent || button.getAttribute("aria-label"));
+  expect(labels(row("vps").firstElementChild!)).toEqual([t("servers.switch")]);
+  const actions = row("vps").querySelector("[data-server-actions]")!;
+  expect(labels(actions)).toEqual([t("servers.pairAgain"), t("servers.computerAccess"), t("rail.rename"), t("servers.copyAddressFor", { name: "hetzner-1" }), t("remote.devices.removeShort")]);
+  expect(actions.className).toContain("flex-wrap");
+  expect(row("cloud").querySelector("[data-server-actions]"), "My Cloud has nothing to do here but Switch").toBeNull();
+  expect(row("local").querySelector("[data-server-actions]")).toBeNull();
 });

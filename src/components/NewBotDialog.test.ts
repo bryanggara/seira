@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({ effects: [] as EffectCallback[], dispatch: vi.fn(), api: vi.fn(), create: vi.fn(), setDraft: vi.fn(), ready: false, hook: 0, admin: false,
-  profile: {} as Record<string, unknown>, track: vi.fn(), advanced: true, appSettingsOpen: false, openBot: vi.fn(), close: vi.fn(), teamName: null as string | null }));
+  profile: {} as Record<string, unknown>, track: vi.fn(), advanced: true, appSettingsOpen: false, openBot: vi.fn(), close: vi.fn(), teamName: null as string | null,
+  capacity: undefined as Record<string, number> | undefined, bots: [] as Array<{ hidden?: boolean }> }));
 vi.mock("@/state/thread-navigation", async importOriginal => ({
   ...await importOriginal<typeof import("@/state/thread-navigation")>(), openBot: fixture.openBot,
 }));
@@ -29,7 +30,7 @@ vi.mock("@/lib/create-configured-bot", async importOriginal => ({
 }));
 vi.mock("@/state/store", async importOriginal => {
   const store = await importOriginal<typeof import("@/state/store")>();
-  return { ...store, api: fixture.api, BotEditorStore: () => null, useStore: () => ({ state: { ...store.initialState, appSettingsOpen: fixture.appSettingsOpen, ...(fixture.teamName ? { config: { team: { id: "acme", name: fixture.teamName } } } : {}) }, dispatch: fixture.dispatch }) };
+  return { ...store, api: fixture.api, BotEditorStore: () => null, useStore: () => ({ state: { ...store.initialState, appSettingsOpen: fixture.appSettingsOpen, bots: fixture.bots as never, ...(fixture.teamName || fixture.capacity ? { config: { ...(fixture.teamName ? { team: { id: "acme", name: fixture.teamName } } : {}), ...(fixture.capacity ? { machineCapacity: fixture.capacity } : {}) } } : {}) }, dispatch: fixture.dispatch }) };
 });
 import { NewBotDialog } from "./NewBotDialog";
 import { setTeamChats } from "@/state/team-chats";
@@ -76,6 +77,8 @@ beforeEach(() => {
   fixture.openBot.mockReset();
   fixture.close.mockReset();
   fixture.teamName = null;
+  fixture.capacity = undefined;
+  fixture.bots = [];
   fixture.api.mockReturnValue(new Promise(() => {}));
 });
 afterEach(() => { vi.unstubAllGlobals(); setTeamChats(null); setTeamPeople(null); });
@@ -117,6 +120,38 @@ describe("bot draft dialog", () => {
     expect(fixture.create.mock.calls[0][0].bot).toMatchObject({ name: "Fixture", approvalMode: "full" });
     expect(fixture.create.mock.calls[0][0].consent).toEqual({});
     await vi.waitFor(() => expect(fixture.dispatch).toHaveBeenCalledWith({ type: "botAdded", bot, preserveSelection: false }));
+  });
+
+  describe("the capacity note", () => {
+    const bots = (count: number, hidden = 0) => [...Array.from({ length: count }, () => ({})), ...Array.from({ length: hidden }, () => ({ hidden: true }))];
+    const disabledFlags = (result: ReturnType<typeof render>) => result.nodes.filter(node => node.type === "button").map(node => node.props.disabled === true);
+
+    it("shows one note when one more bot passes twice the bots that work at once, and disables nothing", () => {
+      fixture.ready = true;
+      const quiet = render();
+      fixture.capacity = { botsAtOnce: 7 };
+      fixture.bots = bots(14);
+      const result = render();
+      expect(result.html.match(/data-capacity-note/g)).toHaveLength(1);
+      expect(result.html).toContain("This computer runs about 7 bots at work at the same time. You will have 15 bots with this. Bots past that wait their turn.");
+      expect(disabledFlags(result)).toEqual(disabledFlags(quiet));
+      expect(result.nodes.filter(node => node.type === "button").at(-1)!.props.disabled).toBeFalsy();
+    });
+
+    it("counts the bots the person sees and not the hidden ones", () => {
+      fixture.ready = true;
+      fixture.capacity = { botsAtOnce: 7 };
+      fixture.bots = bots(13, 5);
+      expect(render().html).not.toContain("data-capacity-note");
+    });
+
+    it("shows no note when the computer's size is unknown, or when saving the defaults", () => {
+      fixture.ready = true;
+      fixture.bots = bots(40);
+      expect(render().html).not.toContain("data-capacity-note");
+      fixture.capacity = { botsAtOnce: 7 };
+      expect(render(true).html).not.toContain("data-capacity-note");
+    });
   });
 
   it("steps aside while App settings, opened from inside it, is on top", () => {

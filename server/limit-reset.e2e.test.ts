@@ -240,6 +240,41 @@ it("a model out of extra-usage credits moves its turns to the backup for a while
   });
 }, 120_000);
 
+it("a weekly window used up with no extra-usage credits left holds the whole account until its reset: chats, its other models and routine runs carry on on the backup", async () => {
+  await withLimitFixture({ recovery: { enabled: true, backup: codex } }, async ({ api, control, refuse, lift, claudePrompts, evidence }) => {
+    const resetsAt = Math.floor(Date.now() / 1000) + 2 * 86_400;
+    refuse({ status: "rejected", resetsAt, rateLimitType: "seven_day", overageStatus: "rejected", overageDisabledReason: "out_of_credits", isUsingOverage: false,
+      unifiedWindows: { seven_day: { utilization: 1, resetsAt, status: "rejected" } } });
+    const { bot } = await control("new-bot", "--name", "Hazel");
+    const threadId = bot.activeTaskId;
+    const reply = async (id: string) => (await messagesOf(api, id)).findLast((message) => message.role === "bot" && message.kind === "text")?.text;
+    await control("send", "--bot", bot.id, "--task", threadId, "--text", "Review the open pull requests");
+    expect((await control("wait", "--bot", bot.id, "--task", threadId, "--timeout", "30")).status).toBe("settled");
+    expect(recoveryLines(await messagesOf(api, threadId))).toEqual([expect.stringMatching(/^recovery: Verification fixture hit its limit \(resets .+\), so Codex took over\.$/)]);
+    expect(await reply(threadId)).toBe("done from fake codex");
+    expect((await api("GET", "/api/limit-resets")).engines).toContainEqual(expect.objectContaining({ engine: "claude", blocked: true, resetsAt: resetsAt * 1000 }));
+    expect(claudePrompts()).toHaveLength(1);
+
+    // Lifted, a turn sent to Claude would work: only the hold keeps every new turn on the backup until the weekly reset.
+    lift();
+    const { instances } = await api("GET", "/api/instances") as { instances: any[] };
+    const model = instances.find((instance) => instance.instanceId === "claude").models.options.map((option: any) => option.id).find((id: string) => id !== bot.modelSelection.model);
+    const { task: other } = await api("POST", `/api/bots/${bot.id}/tasks`, { title: "Another model" });
+    await api("PATCH", `/api/bots/${bot.id}/tasks/${other.threadId}`, { modelSelection: { instanceId: "claude", model } });
+    await control("send", "--bot", bot.id, "--task", other.threadId, "--text", "And merge the green ones");
+    expect((await control("wait", "--bot", bot.id, "--task", other.threadId, "--timeout", "30")).status).toBe("settled");
+    expect(await reply(other.threadId)).toBe("done from fake codex");
+
+    const { routine } = await api("POST", "/api/routines", { name: "CI watch", prompt: "Check CI and report.", botId: bot.id, schedule: { type: "interval", everyMinutes: 60, anchorAt: Date.now() + 3_600_000 } }, 201);
+    const { run: started } = await api("POST", `/api/routines/${routine.id}/run`, undefined, 201);
+    await expect.poll(async () => (await api("GET", "/api/routines")).runs.find((run: any) => run.id === started.id)?.status, { timeout: 40_000 }).toBe("completed");
+    const run = (await api("GET", "/api/routines")).runs.find((candidate: any) => candidate.id === started.id);
+    expect(await reply(run.threadId)).toBe("done from fake codex");
+    expect(claudePrompts(), "no turn went to the held Claude account").toHaveLength(1);
+    evidence.push({ model, run, routineThread: await messagesOf(api, run.threadId) });
+  });
+}, 150_000);
+
 it("a turn that works on the engine afterwards ends a refusal's hold long before its reset", async () => {
   await withLimitFixture({ codex: false }, async ({ api, control, limit, lift, evidence }) => {
     const resetsAt = Math.floor(Date.now() / 1000) + 11 * 86_400;

@@ -9,7 +9,9 @@ const fixture = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   toolsLayout: "rows" as SidebarToolsLayout,
   panels: [] as { id: string; name: string; url: string }[],
+  member: false,
 }));
+vi.mock("@/lib/shared-desktop-member", () => ({ useSharedDesktopMember: () => fixture.member }));
 vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => fixture.advanced, setAdvancedMode: () => {} }));
 vi.mock("@/state/store", () => ({ useStore: () => ({ state: fixture.state, dispatch: fixture.dispatch }) }));
 vi.mock("@/lib/sidebar-preferences", async (importOriginal) => ({
@@ -42,6 +44,7 @@ beforeEach(() => {
   fixture.state = { activeView: "chat", routines: [{ id: "daily", name: "Daily", botId: "scout", enabled: true }], webhooks: [], bots: [{ id: "scout" }], routineRuns: [], pluginsOpen: false };
   fixture.toolsLayout = "rows";
   fixture.panels = [];
+  fixture.member = false;
   vi.stubGlobal("window", {});
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -88,6 +91,11 @@ describe("sidebar footer places", () => {
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "showBoard" });
     fixture.state = { ...fixture.state, activeView: "board" };
     expect(render("icons").html).toMatch(/data-sidebar-nav="board"[^>]*aria-current="page"/);
+  });
+
+  it.each(["icons", "comfortable"] as const)("draws no Board row for a member of a desktop app its owner shares (%s)", (density) => {
+    fixture.member = true;
+    expect(render(density).html).not.toContain('data-sidebar-nav="board"');
   });
 
   it("hides the Board row from Advanced mode's Tools list like Automations", () => {

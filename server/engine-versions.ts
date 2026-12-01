@@ -1,20 +1,21 @@
-// The engine versions this release was tested with, for the copies the app installs itself (npm into tools/npm, the
-// vendors' own builds into tools/standalone, Antigravity's runtime into tools/antigravity-acp). Settings' Install gives
-// these versions and the updater moves older copies up to them, never past them. Each npm version below was installed
-// on 2026-11-07 into a staging prefix, moved into place, and answered `--version` (and, for an ACP engine, `initialize`)
-// from there; OpenCode 1.19.4 sessions, sign-ins and settings were opened by 2.2.5 the same day.
+// The versions the app installs and updates its own engine copies to (npm into tools/npm, the vendors' own builds into
+// tools/standalone, Antigravity's runtime into tools/antigravity-acp). An npm engine follows npm's `latest` tag: Install
+// gives the newest release, and the updater moves an older copy up to it. A new copy replaces the old one only after it
+// answers `--version` (and, for an ACP engine, `initialize`), so a broken release keeps the working copy. A standalone
+// build stays at its pinned version, because each archive and executable is checked against a SHA-256 taken by hand.
 import { ANTIGRAVITY_RELEASE_VERSION } from "./drivers/antigravity-release.ts";
 import { CURSOR_STANDALONE } from "./drivers/acp/cursor-release.ts";
+import { MISTRAL_VIBE_STANDALONE } from "./drivers/acp/mistral-vibe-release.ts";
 import { OPENCODE_STANDALONE } from "./drivers/acp/opencode-release.ts";
 
-/** Claude Code follows its vendor's newest release, as its own updater does. */
+/** npm's `latest` tag, resolved when Install or the updater runs. */
 export const LATEST = "latest";
 
 export interface EngineVersionPin {
   /** The version Install gives and the updater moves to, or LATEST. */
   target: string;
-  /** The oldest version this release's driver is known to work with; the target when no older one was checked. A copy
-   * below it is retried sooner after a failed update. */
+  /** The oldest version this release's driver is known to work with. A copy below it is retried sooner after a failed
+   * update. */
   minimum: string;
   /** The arguments that start the engine's ACP server: a new copy must answer `initialize` there before it replaces one. */
   acp?: readonly string[];
@@ -24,17 +25,17 @@ export interface EngineVersionPin {
 
 export const ENGINE_VERSIONS: Readonly<Record<string, EngineVersionPin>> = {
   claudeAgent: { target: LATEST, minimum: "2.1.267" },
-  codex: { target: "0.167.0", minimum: "0.146.0" },
-  geminiAgent: { target: "0.67.0", minimum: "0.67.0", acp: ["--acp"] },
-  kimiAgent: { target: "2.5.2", minimum: "2.4.1", acp: ["acp"] },
-  clineAgent: { target: "3.0.74", minimum: "3.0.70", acp: ["--acp", "--auto-approve", "false"] },
-  copilotAgent: { target: "1.0.106", minimum: "1.0.103", acp: ["--acp", "--stdio"] },
-  commandCodeAgent: { target: "1.88.4", minimum: "1.88.4", acp: ["acp"] },
-  piAgent: { target: "1.5.0", minimum: "1.5.0" },
-  ompAgent: { target: "18.13.1", minimum: "18.13.1", acp: ["acp"] },
-  mistralVibeAgent: { target: "3.1.2", minimum: "3.1.1" },
-  minimax: { target: "1.0.28", minimum: "1.0.28" },
-  deepseekAgent: { target: "0.2.2-rc.1", minimum: "0.2.1-rc.2", acp: ["--profile", "acp"] },
+  codex: { target: LATEST, minimum: "0.146.0" },
+  geminiAgent: { target: LATEST, minimum: "0.67.0", acp: ["--acp"] },
+  kimiAgent: { target: LATEST, minimum: "2.4.1", acp: ["acp"] },
+  clineAgent: { target: LATEST, minimum: "3.0.70", acp: ["--acp", "--auto-approve", "false"] },
+  copilotAgent: { target: LATEST, minimum: "1.0.103", acp: ["--acp", "--stdio"] },
+  commandCodeAgent: { target: LATEST, minimum: "1.88.4", acp: ["acp"] },
+  piAgent: { target: LATEST, minimum: "1.5.0" },
+  ompAgent: { target: LATEST, minimum: "18.13.1", acp: ["acp"] },
+  mistralVibeAgent: { target: MISTRAL_VIBE_STANDALONE.version, minimum: "3.1.1" },
+  minimax: { target: LATEST, minimum: "1.0.28" },
+  deepseekAgent: { target: LATEST, minimum: "0.2.1-rc.2", acp: ["--profile", "acp"] },
   opencodeGo: { target: OPENCODE_STANDALONE.version, minimum: "1.19.4", acp: ["acp"], formerNpm: ["opencode-ai"] },
   cursorAgent: { target: CURSOR_STANDALONE.version, minimum: CURSOR_STANDALONE.version },
   antigravityAgent: { target: ANTIGRAVITY_RELEASE_VERSION, minimum: ANTIGRAVITY_RELEASE_VERSION },

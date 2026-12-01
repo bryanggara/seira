@@ -11,7 +11,7 @@ export const RESTART_TOOL = "restart_browser";
 const tab = z.string().regex(/^(?:new|t[1-9]\d{0,8})$/u).describe("The tab, as t1, t2… from agent_browser_tabs or agent_browser_status. Omit it for the tab in front.");
 const actTab = z.string().regex(/^t[1-9]\d{0,8}$/u).describe("The tab to act in, as t1, t2…. Omit it for the tab in front.");
 const ref = z.string().min(1).max(64).describe("An element ref from the latest snapshot, such as e12.");
-const selector = z.string().min(1).max(2_048).describe("A CSS selector, role=button[name=\"Save\"] or text=Save, matching exactly one element in the page (not inside frames). Prefer a ref.");
+const selector = z.string().min(1).max(2_048).describe("A CSS selector (it may end in :has-text(\"Save\")), role=button[name=\"Save\"] or text=Save, matching exactly one element in the page (not inside frames); add >> nth=0 to pick one of several matches. Prefer a ref.");
 const x = z.number().min(0).max(16_384).describe("A point in the page's viewport as it is now, in CSS pixels, as your latest screenshot maps them; pass y too.");
 const y = z.number().min(0).max(16_384).describe("A point in the page's viewport as it is now, in CSS pixels, as your latest screenshot maps them; pass x too.");
 const timeoutMs = z.number().int().min(0).max(60_000).describe("How long to wait at most, in milliseconds. Defaults to 15000.");
@@ -100,7 +100,7 @@ export const TOOL_INPUTS = {
   }),
   agent_browser_wait: z.object({
     ms: z.number().int().min(0).max(60_000).optional().describe("Wait this long first."),
-    text: z.string().min(1).max(2_000).optional().describe("Until the page shows this text."),
+    text: z.string().min(1).max(2_000).optional().describe("Until the page shows this text, in any frame; case and spacing are ignored."),
     ref: ref.optional(), selector: selector.optional(),
     gone: z.boolean().optional().describe("With ref or selector: until that element is gone instead."),
     urlIncludes: z.string().min(1).max(2_048).optional().describe("Until the address contains this."),
@@ -171,7 +171,14 @@ export type ToolCall = { [N in ToolName]: { name: N; input: ToolInput<N>; as?: "
 type Args = Record<string, unknown>;
 
 const selectorOf = (args: Args) => (typeof args.selector === "string" ? { selector: args.selector } : {});
-const waitTimeout = (args: Args) => (typeof args.waitTimeoutMs === "number" ? { timeoutMs: Math.min(60_000, args.waitTimeoutMs) } : {});
+const millis = (value: unknown): number | undefined => {
+  const number = typeof value === "string" && /^\d+$/u.test(value.trim()) ? Number(value.trim()) : value;
+  return typeof number === "number" && Number.isFinite(number) ? Math.min(60_000, number) : undefined;
+};
+const waitTimeout = (args: Args) => {
+  const timeoutMs = millis(args.waitTimeoutMs) ?? millis(args.timeoutMs) ?? millis(args.timeout);
+  return timeoutMs === undefined ? {} : { timeoutMs };
+};
 const tabArg = (value: unknown) => (typeof value === "string" && /^\d+$/u.test(value) ? `t${value}` : value);
 
 const SCROLL_DIRECTIONS: Readonly<Record<string, [number, number]>> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
@@ -196,11 +203,35 @@ const ALIASES: Readonly<Record<string, (args: Args) => { name: ToolName; args: A
   agent_browser_tab_close: (args) => ({ name: "agent_browser_tabs", args: { action: "close", ...(args.tab === undefined ? {} : { tab: tabArg(args.tab) }) } }),
 };
 
-/** Arguments the old tools took under other names. */
+const FUNCTION_LITERAL = /^(async\s+)?(function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/u;
+const EVAL_ALIASES = ["function", "code", "js"] as const;
+
+/** Arguments the old tools, and other browser tools, took under other names. */
 function oldArguments(name: ToolName, args: Args): Args {
   switch (name) {
-    case "agent_browser_eval":
-      return typeof args.script === "string" && args.expression === undefined ? { ...args, expression: args.script } : args;
+    case "agent_browser_wait": {
+      const { timeout, ...rest } = args;
+      const next: Args = { ...rest };
+      if (rest.timeoutMs === undefined && timeout !== undefined) next.timeoutMs = timeout;
+      for (const key of ["timeoutMs", "ms"]) {
+        const value = millis(next[key]);
+        if (value !== undefined) next[key] = value;
+      }
+      return next;
+    }
+    case "agent_browser_fill": {
+      if (typeof args.value !== "string" || args.text !== undefined) return args;
+      const { value, ...rest } = args;
+      return { ...rest, text: value };
+    }
+    case "agent_browser_eval": {
+      if (args.expression !== undefined) return args;
+      const key = EVAL_ALIASES.find((alias) => typeof args[alias] === "string");
+      if (key === undefined) return typeof args.script === "string" ? { ...args, expression: args.script } : args;
+      const value = (args[key] as string).trim();
+      const rest = Object.fromEntries(Object.entries(args).filter(([name]) => !(EVAL_ALIASES as readonly string[]).includes(name)));
+      return { ...rest, expression: FUNCTION_LITERAL.test(value) ? `(${value})()` : args[key] };
+    }
     case "agent_browser_scroll": {
       const direction = typeof args.direction === "string" ? SCROLL_DIRECTIONS[args.direction] : undefined;
       if (!direction || args.dx !== undefined || args.dy !== undefined) return args;
@@ -227,7 +258,10 @@ export function parseToolCall(rawName: unknown, rawArgs: unknown): ParsedCall {
   const parsed = TOOL_INPUTS[translated.name].safeParse(args);
   if (!parsed.success) {
     const problems = parsed.error.issues.slice(0, 3).map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ");
-    return { ok: false, error: `${translated.name} got arguments it cannot use (${problems}).` };
+    const known = new Set(Object.keys(TOOL_INPUTS[translated.name].shape));
+    const unused = Object.keys(args).filter((key) => !known.has(key));
+    const unusedText = unused.length ? ` It does not take: ${unused.join(", ")}.` : "";
+    return { ok: false, error: `${translated.name} got arguments it cannot use (${problems}).${unusedText}` };
   }
   return { ok: true, call: { name: translated.name, input: parsed.data, ...(translated.as ? { as: translated.as } : {}) } as ToolCall };
 }

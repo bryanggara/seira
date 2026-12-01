@@ -5,7 +5,7 @@ import { loopbackPage, openOwnPage } from "./chrome/calibrate.ts";
 import type { Identity } from "./cdp/identity.ts";
 import { webSocketTransport } from "./cdp/transport.ts";
 import { fitPage, pageLimit, type BrowserMode, type HostKind, type ScreenSpec } from "./chrome/flags.ts";
-import { launchChrome, type ChromeProcess, type LaunchOptions } from "./chrome/launch.ts";
+import { FIRST_START_MS, launchChrome, type ChromeProcess, type LaunchOptions } from "./chrome/launch.ts";
 import { clearSingleton, staleSingletonLock, type ProcessRegistry } from "./chrome/processes.ts";
 import { languageList } from "./chrome/wrapper.ts";
 import { downgradeRefusal, ensureProfile, forgetOpenTabs, markCleanExit, profileDir, profileHash, profileKind, readProfileRecord, recordOpenedBy, versionOf, workspaceId } from "./chrome/profile.ts";
@@ -155,7 +155,7 @@ export class LocalBackend implements Backend {
       sandboxHelper: options.sandboxHelper ?? null,
       profileMarker: profileHash(workspaceId(options.dataDir), request.key),
       registry: options.registry ?? null,
-      ...(options.handshakeTimeoutMs === undefined ? {} : { handshakeTimeoutMs: options.handshakeTimeoutMs }),
+      ...(options.handshakeTimeoutMs !== undefined ? { handshakeTimeoutMs: options.handshakeTimeoutMs } : created ? { handshakeTimeoutMs: FIRST_START_MS } : {}),
     });
     const version = versionOf(chrome.version.product);
     try {

@@ -239,6 +239,26 @@ export function createPeopleLimit(options: PeopleLimitOptions): PeopleLimit {
     });
   }
   prune(options.lists());
+  // A process that dies after an admin's removal was recorded, and before the place was dropped, leaves a person barred who
+  // still holds a place and a session. The next start finishes that removal. It reads only a record it understands, never
+  // acts on empty lists (a bad start frees nothing), and leaves an address that a list names itself.
+  const finishRemovals = () => {
+    if (!options.applies || options.partialLists) return;
+    const lists = options.lists();
+    if (!lists.admins.length && !lists.members.length) return;
+    locked(() => {
+      const read = readRemoved(options.dataDir);
+      if (read.state !== "ok") return;
+      const byAddress = listed(lists);
+      const barred = new Set(read.people.filter((email) => !byAddress.has(email)));
+      const holders = new Set([...kept(lists), ...options.sessions().flatMap((session) => (session.email && !session.token ? [address(session.email)] : []))]);
+      const stale = new Set([...barred].filter((email) => holders.has(email)));
+      if (!stale.size) return;
+      endSessions(stale);
+      keep((was) => was.filter((email) => !stale.has(email)));
+    });
+  };
+  finishRemovals();
 
   // Only an address that no list names itself stays removed: listing it is how an admin lets it back in. A record that cannot
   // be read counts as removing everybody that an `@domain` entry alone lets in: an uncertain record never admits.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ciProof, dependabotSuites, judgeChecks, mainVerdict, newestByName, parseArgs, preflight, repoFromRemote } from "./release-preflight.mjs";
+import { ciProof, dependabotSuites, judgeChecks, mainVerdict, newestByName, parseArgs, preflight, releaseSuites, repoFromRemote } from "./release-preflight.mjs";
 
 const SHA = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -142,6 +142,35 @@ describe("Dependabot update runs", () => {
   });
 });
 
+describe("the check suite of the running workflow", () => {
+  const own = (status: string) => ({ ...run("wait for a successful CI run", null, { id: 60, check_suite: { id: 11 } }), status });
+
+  it("does not count a pending check run in an ignored suite", () => {
+    const result = judgeChecks([run("CI", "success"), own("in_progress")], [], new Set([11]));
+    expect(result.pending).toEqual([]);
+    expect(result.ignored.map((item) => item.name)).toEqual(["wait for a successful CI run"]);
+  });
+
+  it("still counts the same pending check run when its suite is not ignored", () => {
+    expect(judgeChecks([own("in_progress")]).pending.map((item) => item.name)).toEqual(["wait for a successful CI run"]);
+  });
+});
+
+describe("releaseSuites", () => {
+  it("keeps the suites of runs at the exact Release workflow path", () => {
+    const suites = releaseSuites([
+      { path: ".github/workflows/release.yml", event: "workflow_dispatch", check_suite_id: 1 },
+      { path: ".github/workflows/release.yml", event: "push", check_suite_id: 2 },
+      { path: ".github/workflows/release.yml", event: "push", check_suite_id: null },
+      { path: ".github/workflows/release.yml.bak", check_suite_id: 3 },
+      { path: ".github/workflows/release.yml@refs/heads/main", check_suite_id: 4 },
+      { path: ".github/workflows/ci.yml", check_suite_id: 5 },
+      { name: "Release", check_suite_id: 6 },
+    ]);
+    expect([...suites]).toEqual([1, 2]);
+  });
+});
+
 describe("ciProof", () => {
   it("accepts a successful CI check on the commit", () => {
     expect(ciProof({ checkRuns: [run("CI", "success")], runs: [], tree: TREE })).toMatchObject({ url: "https://example.test/CI" });
@@ -197,6 +226,9 @@ type Fixture = {
   successRuns?: unknown[];
   mainRuns?: unknown[];
   dynamicRuns?: unknown[];
+  ownRun?: { check_suite_id: number | null };
+  runsError?: Error;
+  runsTotal?: number;
 };
 
 function stub(fixture: Fixture = {}) {
@@ -223,14 +255,18 @@ function stub(fixture: Fixture = {}) {
     }
     if (path.includes("/git/tags/")) return { object: { type: "commit", sha: OTHER } };
     if (path.includes("/compare/")) return { status: f.compare };
-    if (path.includes("actions/runs?head_sha=")) return { workflow_runs: f.dynamicRuns };
+    if (/actions\/runs\/\d+$/.test(path)) return f.ownRun ?? {};
+    if (path.includes("actions/runs?head_sha=")) {
+      if (f.runsError) throw f.runsError;
+      return { total_count: f.runsTotal ?? f.dynamicRuns.length, workflow_runs: f.dynamicRuns };
+    }
     if (path.includes("status=success")) return { workflow_runs: f.successRuns };
     if (path.includes("branch=main")) return { workflow_runs: f.mainRuns };
     throw new Error(`unexpected path ${path}`);
   };
 }
 
-async function runPreflight(fixture: Fixture, input: { tag?: string; sha?: string; version?: string }) {
+async function runPreflight(fixture: Fixture, input: { tag?: string; sha?: string; version?: string; runId?: string }) {
   const lines: string[] = [];
   const code = await preflight({ api: stub(fixture), repo: "o/r", ...input, log: (line: string) => lines.push(line) });
   return { code, text: lines.join("\n") };
@@ -285,6 +321,78 @@ describe("preflight", () => {
     );
     expect(code).toBe(0);
     expect(text).toContain("note Dependabot (failure) is a Dependabot update run, so it does not block the release");
+  });
+
+  it("passes when the only unfinished check is the job of this workflow run", async () => {
+    const checkRuns = [run("CI", "success"), { ...run("wait for a successful CI run", null, { id: 3, check_suite: { id: 11 } }), status: "in_progress" }];
+    const { code, text } = await runPreflight({ checkRuns, ownRun: { check_suite_id: 11 } }, { sha: SHA, runId: "123" });
+    expect(code).toBe(0);
+    expect(text).toContain("note wait for a successful CI run (in_progress) belongs to this workflow run, so it is not counted");
+  });
+
+  it("fails on the same unfinished check when no run id is given", async () => {
+    const checkRuns = [run("CI", "success"), { ...run("wait for a successful CI run", null, { id: 3, check_suite: { id: 11 } }), status: "in_progress" }];
+    const { code, text } = await runPreflight({ checkRuns }, { sha: SHA });
+    expect(code).toBe(1);
+    expect(text).toContain("not finished: wait for a successful CI run");
+  });
+
+  describe("check suites of the Release workflow", () => {
+    const releaseRun = (suite: number, extra: Record<string, unknown> = {}) => ({ path: ".github/workflows/release.yml", event: "workflow_dispatch", check_suite_id: suite, ...extra });
+    const wait = (conclusion: string | null, suite: number, id = 3) =>
+      run("wait for a successful CI run", conclusion, { id, check_suite: { id: suite } });
+
+    it("(a) ignores the Release suite and still fails on a CI failure in another suite", async () => {
+      const checkRuns = [run("CI", "failure", { id: 1, check_suite: { id: 20 } }), wait("failure", 21)];
+      const { code, text } = await runPreflight({ checkRuns, dynamicRuns: [releaseRun(21)] }, { tag: "v0.1.3" });
+      expect(code).toBe(1);
+      expect(text).toContain("FAIL check CI (failure)");
+      expect(text).toContain("note wait for a successful CI run (failure) belongs to a run of the Release workflow");
+      expect(text).not.toContain("Dependabot");
+    });
+
+    it("(b) fails on a pending check in another suite of the same app", async () => {
+      const checkRuns = [run("CI", "success"), wait("failure", 21), run("CodeQL", null, { id: 4, check_suite: { id: 22 } })];
+      const { code, text } = await runPreflight({ checkRuns, dynamicRuns: [releaseRun(21)] }, { tag: "v0.1.3" });
+      expect(code).toBe(1);
+      expect(text).toContain("not finished: CodeQL");
+    });
+
+    it("(c) counts the own pending check when the run id is given and the suite id is null", async () => {
+      const checkRuns = [run("CI", "success"), { ...wait(null, 11), status: "in_progress" }];
+      const { code, text } = await runPreflight({ checkRuns, ownRun: { check_suite_id: null } }, { sha: SHA, runId: "123" });
+      expect(code).toBe(1);
+      expect(text).toContain("not finished: wait for a successful CI run");
+    });
+
+    it("(d) rejects when the runs API throws, so the CLI exits 2", async () => {
+      const lines: string[] = [];
+      const api = stub({ runsError: new Error("HTTP 502") });
+      await expect(preflight({ api, repo: "o/r", tag: "v0.1.3", log: (line: string) => lines.push(line) })).rejects.toThrow("HTTP 502");
+    });
+
+    it("(d) rejects when the runs list is not complete", async () => {
+      await expect(runPreflight({ dynamicRuns: [releaseRun(21)], runsTotal: 150 }, { tag: "v0.1.3" })).rejects.toThrow("only 1 were read");
+    });
+
+    it("(e) passes in the v0.1.197 case: an old failed wait from an earlier Release run, a new run on another head", async () => {
+      const checkRuns = [run("CI", "success"), wait("failure", 125016627701)];
+      const { code, text } = await runPreflight(
+        { checkRuns, dynamicRuns: [releaseRun(125016627701, { head_sha: SHA })], ownRun: { check_suite_id: 999 } },
+        { sha: SHA, runId: "46214689999" },
+      );
+      expect(code).toBe(0);
+      expect(text).toContain("belongs to a run of the Release workflow");
+      expect(text).toContain("Preflight passed");
+    });
+
+    it("(f) still blocks on a failed run of a workflow at a path that looks like the Release path", async () => {
+      for (const path of [".github/workflows/release.yml.bak", "dynamic/.github/workflows/release.yml", ".github/workflows/release.yml/x", ".github/workflows/Release.yml"]) {
+        const { code, text } = await runPreflight({ checkRuns: [run("CI", "success"), wait("failure", 21)], dynamicRuns: [releaseRun(21, { path })] }, { tag: "v0.1.3" });
+        expect(code).toBe(1);
+        expect(text).toContain("FAIL check wait for a successful CI run (failure)");
+      }
+    });
   });
 
   it("fails when the tag and the package version differ", async () => {

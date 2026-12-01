@@ -61,6 +61,7 @@ export function ModelRow({ option, current, defaultId, botModel = false, onPick 
 }
 
 export function FollowBotModelRow({ name, model, follows, onPick }: { name: string; model: string; follows: boolean; onPick: () => void }) {
+  const label = t("model.useBotModel", { name });
   return (
     <button
       type="button"
@@ -71,7 +72,7 @@ export function FollowBotModelRow({ name, model, follows, onPick }: { name: stri
       className="flex h-9 w-full shrink-0 items-center justify-between gap-2 border-b-[0.5px] border-ink/10 px-3.5 text-left text-[13px] leading-[18px] text-ink hover:bg-ink/[0.06] focus:bg-ink/[0.06]"
     >
       <span className="flex min-w-0 items-baseline gap-2">
-        <span className="shrink-0 font-medium">{t("model.useBotModel", { name })}</span>
+        <span data-follow-bot-label title={label} className="min-w-0 truncate font-medium">{label}</span>
         <span className="truncate text-[12px] leading-4 text-ink-tertiary">{model}</span>
       </span>
       {follows && <Check size={14} className="shrink-0 text-ink" aria-hidden="true" />}
@@ -217,5 +218,24 @@ export function ClaudeAccountSelect({ accounts, selectedId, onSelect }: {
         {accounts.map((account) => <option key={account.instanceId} value={account.instanceId}>{engineDisplayName(account)}</option>)}
       </Select>
     </label>
+  );
+}
+
+export function ScopeToggle({ scope, onChange }: { scope: "bot" | "thread"; onChange: (scope: "bot" | "thread") => void }) {
+  return (
+    <div className="shrink-0 border-b-[0.5px] border-ink/10 px-3.5 py-2">
+      <div role="group" aria-label={t("model.scope.label")} className="flex gap-1">
+        {(["thread", "bot"] as const).map((value) => (
+          <button key={value} type="button" aria-pressed={scope === value} onClick={() => onChange(value)}
+            className={cn("h-6 rounded-full px-2.5 text-[12px] leading-4",
+              scope === value ? "bg-ink/[0.08] font-medium text-ink" : "text-ink-secondary hover:bg-ink/[0.06] hover:text-ink")}>
+            {value === "bot" ? t("model.scope.bot") : t("model.scope.thread")}
+          </button>
+        ))}
+      </div>
+      <p className="mt-1.5 text-[12px] leading-4 text-ink-tertiary">
+        {scope === "bot" ? t("model.scope.botHelp") : t("model.scope.threadHelp")}
+      </p>
+    </div>
   );
 }

@@ -7,6 +7,7 @@ import type { CloudRenewal } from "../electron/cloud-list.mjs";
 import { CloudAccountSettings, CloudPlanOnCloud } from "@/components/CloudAccountSettings";
 import { loadLocale } from "@/lib/i18n";
 import { SKIN_IDS, type SkinId } from "@/lib/skins";
+import { StoreProvider } from "@/state/store";
 import "./styles.css";
 
 const DAY = 86_400_000, ENDS = Date.UTC(2026, 10, 4, 12);
@@ -50,4 +51,4 @@ function Preview() {
 
 window.ogb = { ...window.ogb, cloudAccount: account } as typeof window.ogb;
 await loadLocale(params.get("lang") ?? "en");
-createRoot(document.getElementById("root")!).render(<StrictMode><Preview /></StrictMode>);
+createRoot(document.getElementById("root")!).render(<StrictMode><StoreProvider><Preview /></StoreProvider></StrictMode>);

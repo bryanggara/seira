@@ -62,6 +62,52 @@ describe("old tool names", () => {
     expect(parseToolCall(undefined, {})).toEqual({ ok: false, error: "The tool call has no name." });
   });
 
+  it("names the arguments it did not use", () => {
+    const refused = parseToolCall("agent_browser_fill", { selector: "#a", foo: 1, bar: "x" });
+    expect(refused).toEqual({ ok: false, error: "agent_browser_fill got arguments it cannot use (text: Invalid input: expected string, received undefined). It does not take: foo, bar." });
+    expect(parseToolCall("agent_browser_fill", { selector: "#a" })).toEqual({ ok: false, error: "agent_browser_fill got arguments it cannot use (text: Invalid input: expected string, received undefined)." });
+  });
+
+  it("takes timeout as timeoutMs, reads digit strings and clamps long waits", () => {
+    const wait = (args: Record<string, unknown>) => parseToolCall("agent_browser_wait", args);
+    expect(wait({ text: "a", timeout: 5_000 })).toEqual({ ok: true, call: { name: "agent_browser_wait", input: { text: "a", timeoutMs: 5_000 } } });
+    expect(wait({ text: "a", timeout: "60000" })).toEqual({ ok: true, call: { name: "agent_browser_wait", input: { text: "a", timeoutMs: 60_000 } } });
+    expect(wait({ text: "a", timeoutMs: "1500" })).toEqual({ ok: true, call: { name: "agent_browser_wait", input: { text: "a", timeoutMs: 1_500 } } });
+    expect(wait({ text: "a", timeout: 300_000 })).toEqual({ ok: true, call: { name: "agent_browser_wait", input: { text: "a", timeoutMs: 60_000 } } });
+    expect(wait({ text: "a", timeoutMs: 120_000 })).toEqual({ ok: true, call: { name: "agent_browser_wait", input: { text: "a", timeoutMs: 60_000 } } });
+    expect(wait({ ms: "250" })).toEqual({ ok: true, call: { name: "agent_browser_wait", input: { ms: 250 } } });
+    expect(wait({ ms: 90_000 })).toEqual({ ok: true, call: { name: "agent_browser_wait", input: { ms: 60_000 } } });
+    expect(wait({ text: "a", timeout: 2_000, timeoutMs: 3_000 })).toEqual({ ok: true, call: { name: "agent_browser_wait", input: { text: "a", timeoutMs: 3_000 } } });
+    expect(wait({ text: "a", timeout: "soon" })).toEqual({ ok: false, error: expect.stringContaining("timeoutMs") });
+  });
+
+  it("gives the old wait tools the same timeout names", () => {
+    const call = (name: string, args: Record<string, unknown>) => parseToolCall(name, args);
+    expect(call("agent_browser_wait_for_selector", { selector: ".a", timeout: "9000" })).toEqual({ ok: true, call: { name: "agent_browser_wait", input: { selector: ".a", timeoutMs: 9_000 } } });
+    expect(call("agent_browser_wait_for_text", { text: "a", timeoutMs: 7_000 })).toEqual({ ok: true, call: { name: "agent_browser_wait", input: { text: "a", timeoutMs: 7_000 } } });
+    expect(call("agent_browser_wait_for_load", { state: "load", timeout: 99_000 })).toEqual({ ok: true, call: { name: "agent_browser_wait", input: { load: "load", timeoutMs: 60_000 } } });
+  });
+
+  it("fills with value when text is absent", () => {
+    expect(parseToolCall("agent_browser_fill", { selector: "#a", value: "hi" })).toEqual({ ok: true, call: { name: "agent_browser_fill", input: { selector: "#a", text: "hi" } } });
+    expect(parseToolCall("agent_browser_fill", { selector: "#a", text: "x", value: "hi" })).toEqual({ ok: true, call: { name: "agent_browser_fill", input: { selector: "#a", text: "x" } } });
+  });
+
+  it.each([
+    ["function", "() => document.title", "(() => document.title)()"],
+    ["code", "async () => { return 1; }", "(async () => { return 1; })()"],
+    ["js", "function f() { return 2; }", "(function f() { return 2; })()"],
+    ["function", "x => x", "(x => x)()"],
+    ["code", "document.title", "document.title"],
+    ["js", "1 + 1", "1 + 1"],
+  ])("runs eval %s %j as %j", (key, value, expression) => {
+    expect(parseToolCall("agent_browser_eval", { [key]: value })).toEqual({ ok: true, call: { name: "agent_browser_eval", input: { expression } } });
+  });
+
+  it("keeps expression over its aliases", () => {
+    expect(parseToolCall("agent_browser_eval", { expression: "1", code: "2" })).toEqual({ ok: true, call: { name: "agent_browser_eval", input: { expression: "1" } } });
+  });
+
   it("takes one way to name an element", () => {
     expect(targetOf({ ref: "e3" })).toEqual({ ref: "e3" });
     expect(targetOf({ x: 10, y: 20 })).toEqual({ x: 10, y: 20 });

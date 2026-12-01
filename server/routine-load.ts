@@ -14,7 +14,6 @@ import { MAX_DATE_MS } from "./routine-intervals.ts";
 import { loadSchedule } from "./routine-schedules.ts";
 import { loadSkips } from "./routine-skips.ts";
 import type { Routine, RoutineGoalStatus, RoutinePackageStamp, RoutineRequestCommit, RoutineRequestReceipt, RoutineRun, RoutineTarget } from "./routines.ts";
-import { workflowRefusal } from "./workflows/routine-link.ts";
 
 const persistedSourceThreadId = z.string().trim().min(1).optional().catch(undefined);
 
@@ -91,10 +90,14 @@ export function loadModelSelection(value: unknown): ModelSelection | undefined {
 }
 
 const WORKFLOW_REF = /^[\w-]{1,128}$/;
-function loadWorkflowLink(record: { workflowId?: unknown; workflowBotIds?: unknown }, target: RoutineTarget): Pick<Routine, "workflowId" | "workflowBotIds"> {
-  const bots = Array.isArray(record.workflowBotIds) ? record.workflowBotIds.filter((id): id is string => typeof id === "string" && WORKFLOW_REF.test(id)).slice(0, 50) : [];
-  return target === "bot" && typeof record.workflowId === "string" && WORKFLOW_REF.test(record.workflowId) && bots.length > 0
-    ? { workflowId: record.workflowId, workflowBotIds: bots } : { workflowId: undefined, workflowBotIds: undefined };
+/** A link to a workflow is kept even when its list of bots cannot be read whole: the list is then left out, and a record
+ * that names a workflow without its bots is shown to nobody but an admin. Dropping the link would turn it into a plain
+ * record that anyone who sees its bot may read. */
+function loadWorkflowLink(record: { workflowId?: unknown; workflowBotIds?: unknown }): Pick<Routine, "workflowId" | "workflowBotIds"> {
+  if (typeof record.workflowId !== "string" || !WORKFLOW_REF.test(record.workflowId)) return { workflowId: undefined, workflowBotIds: undefined };
+  const listed = Array.isArray(record.workflowBotIds) ? record.workflowBotIds : undefined;
+  const whole = listed !== undefined && listed.length >= 1 && listed.length <= 50 && listed.every((id) => typeof id === "string" && WORKFLOW_REF.test(id));
+  return { workflowId: record.workflowId, workflowBotIds: whole ? [...(listed as string[])] : undefined };
 }
 
 export function loadRoutine(routine: Routine, now: number): Routine | null {
@@ -121,16 +124,13 @@ export function loadRoutine(routine: Routine, now: number): Routine | null {
     checkTrouble: typeof routine.checkTrouble === "string" && routine.checkTrouble ? routine.checkTrouble.slice(0, 300) : undefined,
     checkTroubleCode: typeof routine.checkTrouble === "string" && routine.checkTrouble && typeof routine.checkTroubleCode === "string" ? routine.checkTroubleCode.slice(0, 80) : undefined,
     wakeAt: instant(routine.wakeAt),
+    notBefore: instant(routine.notBefore),
     heldFor: isRoutineHoldCause(routine.heldFor) ? routine.heldFor : undefined,
-    ...loadWorkflowLink(routine, target),
+    ...loadWorkflowLink(routine),
   };
   delete loaded.failureStreak;
   delete loaded.noStartStreak;
-  const checked = withCheckFields(withoutUndefined(loaded, ["timeoutMinutes", "runOnStartup", "modelSelection", "installedPackage", "checkedAt", "checkTrouble", "checkTroubleCode", "wakeAt", "heldFor", "workflowId", "workflowBotIds"]));
-  if (checked.workflowId !== undefined && workflowRefusal({ ...checked, scheduleType: checked.schedule.type }) !== null) {
-    delete checked.workflowId;
-    delete checked.workflowBotIds;
-  }
+  const checked = withCheckFields(withoutUndefined(loaded, ["timeoutMinutes", "runOnStartup", "modelSelection", "installedPackage", "checkedAt", "checkTrouble", "checkTroubleCode", "wakeAt", "notBefore", "heldFor", "workflowId", "workflowBotIds"]));
   return checked;
 }
 
@@ -152,7 +152,7 @@ export function loadRun(run: RoutineRun): RoutineRun {
     busyMs: instant(run.busyMs),
     workedMs: instant(run.workedMs),
     skipped: loadSkips(run.skipped),
-    ...loadWorkflowLink(run, target),
+    ...loadWorkflowLink(run),
   };
   return withoutUndefined(loaded, ["timeoutMinutes", "access", "deliver", "checkKey", "busyMs", "workedMs", "skipped", "workflowId", "workflowBotIds"]);
 }

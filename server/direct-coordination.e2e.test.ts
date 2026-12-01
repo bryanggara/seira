@@ -11,6 +11,7 @@ import { rebuiltSessionNotice } from "./resume-recovery.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
 import { readHandoffs } from "./testing/handoff-rows.ts";
 import { openSse } from "./testing/sse.ts";
+import { readJsonLines } from "./testing/json-lines.ts";
 
 /** A fixture turn's launch instructions plus its own message, where changed parts arrive when the process was kept warm. */
 const told = (turn: any): string => {
@@ -50,7 +51,7 @@ async function fixtureSession(test: (f: any) => Promise<void>, fakeEnv: NodeJS.P
         return (db.prepare("SELECT kind FROM assignment_events WHERE assignment_id = ? ORDER BY id").all(id) as Array<{ kind: string }>).map(row => row.kind);
       } finally { db.close(); }
     };
-    const evidence = () => existsSync(`${planPath}.evidence.jsonl`) ? readFileSync(`${planPath}.evidence.jsonl`, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line)) : [];
+    const evidence = () => readJsonLines(`${planPath}.evidence.jsonl`);
     const messages = async (threadId: string) => (await api(`/api/threads/${threadId}/messages`)).messages;
     const start = async () => { save(); return cli("send", "--bot", chief.id, "--task", chief.activeTaskId, "--text", "Please have Engineering build and independently verify a CSV export. Own the result."); };
     const wait = () => cli("wait", "--bot", chief.id, "--task", chief.activeTaskId, "--timeout", "30");
@@ -961,11 +962,11 @@ it("runs the owed direct follow-up while the same bot works in another thread", 
   const gate = join(f.session.info.dataDir, "hold-gate");
   // The hold's turn starts while the assigning turn is still open, so each turn picks its plan by its own text.
   f.plan[f.chief.id] = { script: [
+    { key: "hold", match: ["Run the long independent check."], gateFile: gate, reply: "The hold finished" },
     { key: "assign", match: ["Assign the check, then open an independent job"], steps: [
       { tool: "coordinate_bots", arguments: { bot_ids: [f.specialist.id], message: "Independently verify the CSV export" } },
       { tool: "start_thread", arguments: { title: "Independent hold", message: "Run the long independent check." } },
     ], reply: "Assigned the check and opened the hold" },
-    { key: "hold", match: ["Run the long independent check."], gateFile: gate, reply: "The hold finished" },
     { key: "resume", match: ["Your downstream room requests have settled."], reply: "The follow-up ran while the hold worked" },
   ] };
   f.save();
@@ -982,6 +983,9 @@ it("runs the owed direct follow-up while the same bot works in another thread", 
   writeFileSync(gate, "");
   await expect.poll(holdBusy, { timeout: 10_000 }).toBe(false);
   expect((await f.messages(f.chief.activeTaskId)).some((message: any) => message.text === "The follow-up ran while the hold worked")).toBe(true);
+  const hold = (await chiefTasks()).find((task: any) => task.title === "Independent hold");
+  expect(f.evidence().filter((turn: any) => turn.threadId === hold.threadId).map((turn: any) => turn.planKey),
+    "the hold's text also names the assigning thread, so the hold entry must come before the assign entry").toEqual(["hold"]);
 }), 45_000);
 
 it("sends each teammate result once in the turn that reviews it", () => fixture(async f => {

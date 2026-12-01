@@ -70,7 +70,7 @@ describe("Codex skills.config overrides for a bot's switched-off skills", () => 
     const agents = plant(join(HOME, ".agents", "skills"), "pdf");
     const legacy = plant(join(CODEX_HOME, "skills"), "pdf");
     plant(join(HOME, "repo", ".agents", "skills"), "pdf");
-    plant(join(HOME, ".agents", "skills"), "rex");
+    const rex = plant(join(HOME, ".agents", "skills"), "rex");
     setNativeSkillEnabled("bot-a", "pdf", false);
 
     const args = codexDisabledNativeSkillArgs("bot-a", env);
@@ -78,8 +78,20 @@ describe("Codex skills.config overrides for a bot's switched-off skills", () => 
     expect(paths(args)).toEqual([agents, legacy].sort());
     expect(args[1]).not.toContain("name=");
     expect(codexDisabledNativeSkillArgs("bot-b", env)).toEqual([]);
-    expect(codexTurnConfigArgs({ botId: "bot-a", guestConfined: true }, env)).toEqual([...GUEST_CONFINED_CODEX_ARGS, ...args]);
+    const guest = codexTurnConfigArgs({ botId: "bot-a", guestConfined: true }, env);
+    expect(guest.slice(0, GUEST_CONFINED_CODEX_ARGS.length)).toEqual([...GUEST_CONFINED_CODEX_ARGS]);
+    expect(paths(guest.slice(GUEST_CONFINED_CODEX_ARGS.length))).toEqual([agents, legacy, rex].sort());
     expect(codexTurnConfigArgs({ botId: "bot-a" }, env)).toEqual(args);
+  });
+
+  it("gives a guest's turn none of this computer's own skills, even without a switched-off one", () => {
+    const own = plant(join(HOME, ".agents", "skills"), "notes");
+    const nested = plant(join(CODEX_HOME, "skills", "team"), "deploy");
+    plant(join(HOME, "repo", ".agents", "skills"), "notes");
+    const guest = codexTurnConfigArgs({ botId: "bot-b", guestConfined: true }, env);
+    expect(paths(guest.slice(GUEST_CONFINED_CODEX_ARGS.length))).toEqual([own, nested].sort());
+    expect(codexTurnConfigArgs({ botId: "bot-b", asksForEveryTool: true }, env)).toEqual(guest);
+    expect(codexTurnConfigArgs({ botId: "bot-b" }, env)).toEqual([]);
   });
 
   it("keeps a skill from this computer that the bot switched off out of Codex, from the folder it was brought in from", () => {

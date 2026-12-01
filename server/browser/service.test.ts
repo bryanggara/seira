@@ -329,6 +329,31 @@ describe("a person and the bot sharing one browser", () => {
   });
 });
 
+describe("the time budget of a call that waited for its lane", () => {
+  it("starts when the lane lets the call in, so a long wait does not use up the budget", async () => {
+    const { call, text, backend } = setup({ callBudgetMs: 600, laneWaitMs: 2_000 });
+    await call("agent_browser_open", { url: "https://example.com/form" });
+    backend.chrome.delay = (method) => (method === "Accessibility.getFullAXTree" ? 400 : 0);
+    const first = call("agent_browser_snapshot");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const queued = await call("agent_browser_snapshot");
+    expect((await first).isError).toBeUndefined();
+    expect(queued.isError, text(queued)).toBeUndefined();
+  });
+
+  it("still answers that the previous call is running when the lane never frees", async () => {
+    const { call, text, backend } = setup({ callBudgetMs: 5_000, laneWaitMs: 100 });
+    await call("agent_browser_open", { url: "https://example.com/form" });
+    backend.chrome.delay = (method) => (method === "Accessibility.getFullAXTree" ? 500 : 0);
+    const first = call("agent_browser_snapshot");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const busy = await call("agent_browser_snapshot");
+    expect(busy.isError).toBe(true);
+    expect(text(busy)).toBe("Your previous browser call is still running; wait for it to finish, then call again.");
+    await first;
+  });
+});
+
 describe("a call the browser never answers", () => {
   it("counts as lost: the next call checks the browser first and says it recovered, without running", async () => {
     const { call, text, backend } = setup({ callBudgetMs: 150 });

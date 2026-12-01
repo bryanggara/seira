@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +25,7 @@ import {
   daysMs,
   isPairedDeviceSession,
 } from "./sessions.ts";
+import { personKey } from "./person-key.ts";
 import { userError } from "./user-errors.ts";
 
 let dir: string;
@@ -319,6 +320,145 @@ describe("pairing codes", () => {
     if (!blank.ok) throw new Error(blank.error);
     expect(blank.session.label).toBe("Chrome on Mac");
     expect(registry.issue({ label: "Ada\u202Es phone\r", scopes: ["client"] }).session.label).toBe("Adas phone");
+  });
+
+  it("renames a session: trims it, drops control and bidi characters, cuts it at 80 characters", () => {
+    const id = pair("MacBook").session.id;
+    expect(registry.rename(id, "  Kitchen\u202E iPad\n\u0007  ")).toBe("renamed");
+    expect(registry.list().find((s) => s.id === id)?.label).toBe("Kitchen iPad");
+    expect(registry.rename(id, "x".repeat(200))).toBe("renamed");
+    expect(registry.list().find((s) => s.id === id)?.label).toBe("x".repeat(80));
+  });
+
+  it("refuses an empty name and an unknown session, and keeps the old name", () => {
+    const id = pair("MacBook").session.id;
+    expect(registry.rename(id, " \u202E\u0000 ")).toBe("invalid");
+    expect(registry.rename(id, "")).toBe("invalid");
+    expect(registry.rename("no-such-id", "Name")).toBe("missing");
+    expect(registry.list().find((s) => s.id === id)?.label).toBe("MacBook");
+  });
+
+  describe("device labels", () => {
+    /** True when the text holds no lone surrogate: UTF-8 turns each one into U+FFFD, so the round trip changes it. */
+    const wellFormed = (text: string) => Buffer.from(text, "utf8").toString("utf8") === text;
+    const labelAfter = (label: string) => {
+      const id = pair("MacBook").session.id;
+      const result = registry.rename(id, label);
+      return { result, label: registry.list().find((s) => s.id === id)?.label };
+    };
+
+    it("keeps names in other scripts, accents, joiners and emoji", () => {
+      for (const name of ["مكتب أحمد", "המחשב של דנה", "रसोई का फ़ोन", "Café Zoë", "می\u200cخواهم", "👨\u200d👩\u200d👧 iPad", "厨房的 iPad", "Home ❤\ufe0f"]) {
+        expect(labelAfter(name)).toEqual({ result: "renamed", label: name });
+      }
+    });
+
+    it("drops invisible characters but keeps the name around them", () => {
+      expect(labelAfter("Ki\u200btchen\ufeff \u00adiPad\u2060\u2028").label).toBe("Kitchen iPad");
+      expect(labelAfter("A\u{e0041}\u{e0042}B\u3164").label).toBe("AB");
+    });
+
+    it("refuses a name with nothing visible and keeps the old one", () => {
+      for (const name of ["\u200b\u200c\u200d", "\u3164\u2060 \ufeff", "\u200d", "\u0301"]) {
+        expect(labelAfter(name)).toEqual({ result: "invalid", label: "MacBook" });
+      }
+    });
+
+    it("cuts at 80 UTF-16 units without splitting a character or leaving a joiner", () => {
+      expect(labelAfter("😀".repeat(60)).label).toBe("😀".repeat(40));
+      expect(labelAfter(`${"a".repeat(79)}😀`).label).toBe("a".repeat(79));
+      const family = "👨\u200d👩\u200d👧";
+      const cut = labelAfter(`${"a".repeat(78)}${family}`).label!;
+      expect(cut).toBe(`${"a".repeat(78)}👨`);
+      expect(labelAfter(`${"a".repeat(79)}\u200dbbbbb`).label).toBe("a".repeat(79));
+      for (const label of [cut, labelAfter("😀".repeat(60)).label!]) expect(wellFormed(label)).toBe(true);
+    });
+
+    it("checks the stored value after the cut and the trim, not only the input", () => {
+      // The cut leaves a space, a joiner and a ZWNJ at the end: all three go, whatever order they came in.
+      expect(labelAfter(`${"a".repeat(77)}  \u200c\u200dbbbb`).label).toBe("a".repeat(77));
+      // A mark or a joiner with nothing before it has nothing to attach to.
+      expect(labelAfter("\u200d\u0301\ufe0f Kitchen").label).toBe("Kitchen");
+      expect(labelAfter("  \u200c\u200dKitchen").label).toBe("Kitchen");
+      // Variation selectors stay where they belong (after a base), at the end too.
+      expect(labelAfter("Home \u2764\ufe0f").label).toBe("Home \u2764\ufe0f");
+      expect(labelAfter(`${"a".repeat(77)}\u2764\ufe0f`).label).toBe(`${"a".repeat(77)}\u2764\ufe0f`);
+      // Text that is not valid Unicode is not stored: lone surrogates and noncharacters.
+      const lone = labelAfter("Kit\ud83dchen\ufdd0 \ude00iPad").label!;
+      expect(lone).toBe("Kitchen iPad");
+      expect(wellFormed(lone)).toBe(true);
+    });
+
+    it("gives the same label when the stored label goes through the rules again", () => {
+      const inputs = [
+        "MacBook", "\u200d\u0301 x", `${"a".repeat(79)}\u200dbbbb`, `${"a".repeat(78)}\u{1F468}\u200d\u{1F469}\u200d\u{1F467}`,
+        "\u{1F600}".repeat(60), "Cafe\u0301 Zoe\u0308", "\u0645\u0643\u062a\u0628 \u200c\u0623\u062d\u0645\u062f", `${"a".repeat(76)} \u2764\ufe0f\ufe0f`,
+      ];
+      for (const input of inputs) {
+        const first = labelAfter(input).label!;
+        expect(first.length).toBeLessThanOrEqual(80);
+        expect(wellFormed(first)).toBe(true);
+        expect(first).toBe(first.normalize("NFC"));
+        expect(labelAfter(first)).toEqual({ result: "renamed", label: first });
+      }
+    });
+
+    it("applies the same rules when a device pairs, so no path stores a looser name", () => {
+      expect(pair("Ki\u200btchen\u202E iPad").session.label).toBe("Kitchen iPad");
+      expect(pair("\u200b\u3164").session.label).toBe("Unnamed device");
+      expect(registry.issue({ label: "😀".repeat(60), scopes: ["client"] }).session.label).toBe("😀".repeat(40));
+    });
+
+    it("keeps the label apart from the email, role and id of the account", () => {
+      // An account with an email is live only while its email is a member, so this registry names one.
+      registry = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+      const issued = registry.issue({ label: "phone", email: "person@example.test", scopes: ["client"] });
+      const before = { id: issued.session.id, email: issued.session.email, key: personKey({ id: issued.session.id, email: issued.session.email }) };
+      expect(registry.rename(issued.session.id, "boss@example.test \u202E admin")).toBe("renamed");
+      const after = registry.list().find((s) => s.id === before.id)!;
+      expect(after.label).toBe("boss@example.test  admin");
+      expect(after.email).toBe("person@example.test");
+      expect(after.scopes).toEqual(["client"]);
+      expect(personKey({ id: after.id, email: after.email })).toBe(before.key);
+    });
+  });
+
+  describe("rename events", () => {
+    it("reports the label it replaced and the label it saved, once per change", () => {
+      const id = pair("MacBook").session.id;
+      const seen: unknown[] = [];
+      registry.onSessionRenamed((change) => seen.push(change));
+      registry.rename(id, "Office Mac");
+      registry.rename(id, "Office Mac");
+      registry.rename(id, "Den Mac");
+      expect(seen).toEqual([{ id, before: "MacBook", after: "Office Mac" }, { id, before: "Office Mac", after: "Den Mac" }]);
+    });
+
+    it("reports nothing for a refused name or an unknown session", () => {
+      const id = pair("MacBook").session.id;
+      const seen: unknown[] = [];
+      registry.onSessionRenamed((change) => seen.push(change));
+      expect(registry.rename(id, " \u202E ")).toBe("invalid");
+      expect(registry.rename("no-such-id", "Name")).toBe("missing");
+      expect(seen).toEqual([]);
+    });
+
+    it("keeps the old label and reports nothing when the save fails", () => {
+      const id = pair("MacBook").session.id;
+      const seen: unknown[] = [];
+      registry.onSessionRenamed((change) => seen.push(change));
+      vi.spyOn(atomic, "writeFileAtomic").mockImplementation(() => { throw new Error("EIO"); });
+      expect(() => registry.rename(id, "Office Mac")).toThrow("EIO");
+      expect(registry.list().find((s) => s.id === id)?.label).toBe("MacBook");
+      expect(seen).toEqual([]);
+    });
+  });
+
+  it("keeps a new name after a restart", () => {
+    const id = pair("MacBook").session.id;
+    registry.rename(id, "Office Mac");
+    const reloaded = new SessionRegistry({ file: file(), now: () => clock });
+    expect(reloaded.list().find((s) => s.id === id)?.label).toBe("Office Mac");
   });
 
   it("carries scopes from the code into the session, deduplicated", () => {
@@ -899,5 +1039,191 @@ describe("the paired-device mark on a session's pairing record", () => {
     registry = new SessionRegistry({ file: file(), now: () => clock });
     expect(isPairedDeviceSession(registry.record(phone.id)!)).toBe(true);
     expect(isPairedDeviceSession(registry.record(desktop.id)!)).toBe(false);
+  });
+});
+
+describe("the lockout clock", () => {
+  // The wall clock moves; the elapsed-time clock does not follow it.
+  function steppedStore() {
+    const time = { wall: 1_700_000_000_000, elapsed: 5_000 };
+    const store = new SessionRegistry({ file: join(dir, "stepped.json"), now: () => time.wall, elapsed: () => time.elapsed });
+    return { time, store };
+  }
+
+  it("keeps a sign-in lock the same length when the system clock is set back", () => {
+    const { time, store } = steppedStore();
+    for (let i = 0; i < LOCKOUT.failures; i++) store.noteFailure("mail");
+    expect(store.attemptAllowed("mail")).toEqual({ ok: false, retryAfterMs: LOCKOUT.lockMs });
+    time.wall -= 2 * 3_600_000;
+    expect(store.attemptAllowed("mail")).toEqual({ ok: false, retryAfterMs: LOCKOUT.lockMs });
+    time.elapsed += LOCKOUT.lockMs + 1;
+    expect(store.attemptAllowed("mail")).toEqual({ ok: true });
+    store.close();
+  });
+
+  it("does not end a sign-in lock early when the system clock is set forward", () => {
+    const { time, store } = steppedStore();
+    for (let i = 0; i < LOCKOUT.failures; i++) store.noteFailure("mail");
+    time.wall += 2 * 3_600_000;
+    expect(store.attemptAllowed("mail").ok).toBe(false);
+    store.close();
+  });
+
+  it("keeps a pairing lock the same length when the system clock is set back", () => {
+    const { time, store } = steppedStore();
+    for (let i = 0; i < PAIRING_LOCKOUT.failures; i++) store.exchange({ code: "AAAAAAAAAAAA", label: "", source: "attacker" });
+    time.wall -= 2 * 3_600_000;
+    const locked = store.exchange({ code: store.openPairing().code, label: "", source: "attacker" });
+    expect(locked).toMatchObject({ ok: false, status: 429, errorParams: { seconds: PAIRING_LOCKOUT.lockMs / 1000 } });
+    time.elapsed += PAIRING_LOCKOUT.lockMs + 1;
+    expect(store.exchange({ code: store.openPairing().code, label: "", source: "attacker" }).ok).toBe(true);
+    store.close();
+  });
+
+  it("counts a failure window in elapsed time, not by the system clock", () => {
+    const { time, store } = steppedStore();
+    for (let i = 0; i < LOCKOUT.failures - 1; i++) store.noteFailure("mail");
+    time.wall += 3_600_000;
+    store.noteFailure("mail");
+    expect(store.attemptAllowed("mail").ok).toBe(false);
+    store.close();
+  });
+
+  it("follows `now` for the lockouts when only `now` is given", () => {
+    for (let i = 0; i < LOCKOUT.failures; i++) registry.noteFailure("mail");
+    expect(registry.attemptAllowed("mail").ok).toBe(false);
+    clock += LOCKOUT.lockMs + 1;
+    expect(registry.attemptAllowed("mail").ok).toBe(true);
+  });
+});
+
+describe("a restart that was not clean", () => {
+  it("names the ended email sign-ins in the log, and keeps pairing sessions", () => {
+    const first = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    const email = first.issue({ label: "browser", email: "person@example.test", scopes: ["client"] });
+    const paired = first.openPairing(), phone = first.exchange({ code: paired.code, label: "Pixel", source: "10.0.0.9" });
+    if (!phone.ok) throw new Error("expected a pairing session");
+    // No close(): the open marker stays, as after a kill.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const second = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    expect(second.authenticate(email.token)).toBeNull();
+    expect(second.authenticate(phone.token)?.id).toBe(phone.session.id);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/did not stop cleanly last time\. 1 email or account sign-in was ended/);
+    expect(String(warn.mock.calls[0]?.[0])).not.toContain("person@example.test");
+    second.close();
+  });
+
+  it("writes no log line after a clean stop", () => {
+    const first = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    first.issue({ label: "browser", email: "person@example.test", scopes: ["client"] });
+    first.close();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] }).close();
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("a damaged sessions file", () => {
+  const copies = () => readdirSync(dir).filter((name) => name.startsWith("sessions.json.damaged-"));
+
+  function twoSessions() {
+    registry.close();
+    const first = new SessionRegistry({ file: file(), now: () => clock });
+    const one = first.openPairing(), two = first.openPairing();
+    const a = first.exchange({ code: one.code, label: "one", source: "10.0.0.1" });
+    const b = first.exchange({ code: two.code, label: "two", source: "10.0.0.2" });
+    if (!a.ok || !b.ok) throw new Error("expected two pairing sessions");
+    first.close();
+    return { a, b };
+  }
+
+  it("drops only the invalid record, logs one line, and keeps a copy", () => {
+    const { a, b } = twoSessions();
+    const stored = JSON.parse(readFileSync(file(), "utf8")) as { version: number; sessions: Array<Record<string, unknown>> };
+    stored.sessions.push({ id: "broken", hash: 7 });
+    const text = JSON.stringify(stored);
+    writeFileSync(file(), text);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const loaded = new SessionRegistry({ file: file(), now: () => clock });
+    expect(loaded.authenticate(a.token)?.id).toBe(a.session.id);
+    expect(loaded.authenticate(b.token)?.id).toBe(b.session.id);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0]?.[0])).toMatch(/1 invalid record\. It was dropped and 2 kept/);
+    expect(copies()).toHaveLength(1);
+    expect(readFileSync(join(dir, copies()[0]!), "utf8")).toBe(text);
+    if (process.platform !== "win32") expect(statSync(join(dir, copies()[0]!)).mode & 0o777).toBe(0o600);
+    loaded.close();
+    // The next write holds the two valid records only.
+    expect(JSON.parse(readFileSync(file(), "utf8")).sessions).toHaveLength(2);
+  });
+
+  it("never turns a dropped record into a session", () => {
+    const { a } = twoSessions();
+    const stored = JSON.parse(readFileSync(file(), "utf8")) as { version: number; sessions: Array<Record<string, unknown>> };
+    const forged = { ...stored.sessions[0]!, scopes: ["root"] };
+    stored.sessions[0] = forged;
+    writeFileSync(file(), JSON.stringify(stored));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const loaded = new SessionRegistry({ file: file(), now: () => clock });
+    expect(loaded.authenticate(a.token)).toBeNull();
+    loaded.close();
+  });
+
+  it("keeps a copy of a file that is not JSON, and starts with no session", () => {
+    registry.close();
+    writeFileSync(file(), "{ not json");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const loaded = new SessionRegistry({ file: file(), now: () => clock });
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(copies()).toHaveLength(1);
+    expect(readFileSync(join(dir, copies()[0]!), "utf8")).toBe("{ not json");
+    loaded.close();
+  });
+
+  it("keeps a copy of a file with a version this server does not know", () => {
+    registry.close();
+    writeFileSync(file(), JSON.stringify({ version: 2, sessions: [] }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    new SessionRegistry({ file: file(), now: () => clock }).close();
+    expect(copies()).toHaveLength(1);
+  });
+
+  it("writes no copy and no log line for a good file", () => {
+    twoSessions();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    new SessionRegistry({ file: file(), now: () => clock }).close();
+    expect(error).not.toHaveBeenCalled();
+    expect(copies()).toEqual([]);
+  });
+});
+
+describe("a pairing code the caller chose", () => {
+  it("is redeemed with that code", () => {
+    registry.openPairing({ code: "7KQ2M9XDH4TP", scopes: ["admin", "client"] });
+    expect(registry.exchange({ code: "7KQ2-M9XD-H4TP", label: "Browser", source: "10.0.0.9" }).ok).toBe(true);
+  });
+
+  it("runs consumed once, before any session is issued", () => {
+    const order: string[] = [];
+    registry.onSessionIssued(() => order.push("issued"));
+    const consumed = vi.fn(() => { order.push("consumed"); });
+    registry.openPairing({ code: "7KQ2M9XDH4TP", consumed });
+    expect(registry.exchange({ code: "7KQ2M9XDH4TP", label: "Browser", source: "10.0.0.9" }).ok).toBe(true);
+    expect(registry.exchange({ code: "7KQ2M9XDH4TP", label: "Again", source: "10.0.0.9" }).ok).toBe(false);
+    expect(consumed).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(["consumed", "issued"]);
+  });
+
+  it("issues no session when consumed throws", () => {
+    registry.openPairing({ code: "7KQ2M9XDH4TP", consumed: () => { throw new Error("disk full"); } });
+    expect(() => registry.exchange({ code: "7KQ2M9XDH4TP", label: "Browser", source: "10.0.0.9" })).toThrow("disk full");
+    expect(registry.list()).toEqual([]);
+    expect(registry.openPairings()).toEqual([]);
+  });
+
+  it("does not show consumed in the public list", () => {
+    registry.openPairing({ code: "7KQ2M9XDH4TP", consumed: () => {} });
+    expect(Object.keys(registry.openPairings()[0]!).sort()).toEqual(["createdAt", "expiresAt", "id", "label", "scopes"]);
   });
 });

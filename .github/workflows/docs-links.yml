@@ -1,0 +1,38 @@
+name: Docs links
+
+# Builds the public documentation site and checks its links (apps/docs/scripts/check-links.mjs).
+# - It fails on a broken internal link, a sitemap entry that redirects, a wrong canonical URL and a relative link in a Markdown copy.
+# - The trigger is `pull_request`, the token only reads, no step reads a secret and every action is pinned to a full commit SHA.
+# scripts/ci-workflow.test.ts holds these rules.
+
+on:
+  pull_request:
+    paths:
+      - "apps/docs/**"
+      - ".github/workflows/docs-links.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    name: check docs links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3 # v6.0.10
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm docs:build
+      - run: pnpm --filter @seira/docs check:links

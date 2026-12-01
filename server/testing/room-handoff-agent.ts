@@ -5,6 +5,7 @@ import { appendFileSync, readFileSync, existsSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { waitForExit } from "./cleanup.ts";
+import { readJsonLines } from "./json-lines.ts";
 
 type AgentsIntegration = { command: string; args: string[]; env: Record<string, string> };
 
@@ -19,6 +20,19 @@ const readAtLaunch = (path: string) => {
   if (!launchFiles.has(path)) launchFiles.set(path, readFileSync(path, "utf8"));
   return launchFiles.get(path)!;
 };
+
+/** A test rewrites its plan in place, so a turn that starts during the write reads the file empty or cut short. */
+export async function readJsonDuringRewrite(path: string, timeoutMs = 2_000): Promise<any> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      return JSON.parse(readFileSync(path, "utf8"));
+    } catch (error) {
+      if (!(error instanceof SyntaxError) || Date.now() >= deadline) throw error;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  }
+}
 
 const REPLAYED_HISTORY_END = "[Now reply to the user's latest message:]";
 
@@ -117,7 +131,7 @@ export async function runRoomHandoffAgent(argv: string[], planPath: string, prom
     // `${planPath}.gates.json` [{ promptIncludes, gateFile }] holds a delegated reply until its gate exists.
     const gatesPath = `${planPath}.gates.json`;
     const taskText = String((prompt as any)?.message?.content ?? "");
-    for (const rule of existsSync(gatesPath) ? JSON.parse(readFileSync(gatesPath, "utf8")) as Array<{ promptIncludes: string; gateFile: string }> : []) {
+    for (const rule of existsSync(gatesPath) ? await readJsonDuringRewrite(gatesPath) as Array<{ promptIncludes: string; gateFile: string }> : []) {
       if (!taskText.includes(rule.promptIncludes) || existsSync(rule.gateFile)) continue;
       await new Promise<void>(resolve => {
         const timer = setInterval(() => {
@@ -141,10 +155,10 @@ export async function runRoomHandoffAgent(argv: string[], planPath: string, prom
   const turnContext = `${system}\n${JSON.stringify(prompt)}`;
   const resumed = turnContext.includes("Your downstream room requests have settled.");
   // `byPrompt` [{ promptIncludes, plan }] picks a plan by what the turn was sent; first match wins.
-  const botPlan = JSON.parse(readFileSync(planPath, "utf8"))[botId] ?? {};
+  const botPlan = (await readJsonDuringRewrite(planPath))[botId] ?? {};
   const basePlan = (botPlan.byPrompt as Array<{ promptIncludes: string; plan: any }> | undefined)
     ?.find(rule => turnContext.includes(rule.promptIncludes))?.plan ?? botPlan;
-  const previous = existsSync(`${planPath}.evidence.jsonl`) ? readFileSync(`${planPath}.evidence.jsonl`, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line)) : [];
+  const previous = readJsonLines(`${planPath}.evidence.jsonl`);
   const turnIndex = previous.filter(p => p.botId === botId).length;
   // `script`: an unscripted turn fails loudly, and one-shot entries win over `repeat` ones.
   const script = botPlan.script as ScriptEntry[] | undefined;

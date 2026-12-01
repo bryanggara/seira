@@ -7,3 +7,6 @@ export const PLAN_PUBLIC_KEYS: readonly string[] = ["dxVTFtYD2K2M3Rqh8I1ziORXD1D
 
 /** Where an admin buys or renews Premium. */
 export const PREMIUM_UPGRADE_URL = "https://cloud.seira.bot/premium";
+
+/** The public Premium price the Cloud site publishes. */
+export const PREMIUM_PRICE_URL = "https://cloud.seira.bot/api/public/premium";

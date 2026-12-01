@@ -9,12 +9,17 @@ export interface VaultReadersDeps {
   team: boolean;
   audienceOf(threadId: string): Audience;
   personOf(auth: Extract<RequestAuth, { kind: "session" }>): string;
+  /** Security invariant: a member's conversation on a shared desktop reaches none of the owner's saved secrets. */
+  memberThread?(threadId: string): boolean;
 }
+
+const NO_SECRETS: VaultReader = { person: null, team: false };
 
 export function createVaultReaders(deps: VaultReadersDeps) {
   return {
     /** A turn in this conversation: the team's secrets, and the person's own whose private chat it is. */
     turn(threadId: string): VaultReader {
+      if (deps.memberThread?.(threadId)) return NO_SECRETS;
       return deps.team ? { person: audienceMember(deps.audienceOf(threadId)), team: true } : TEAM_READER;
     },
     /** Settings → Vault: an admin sees the team's (and on a team their own), anyone else only their own. */

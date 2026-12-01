@@ -15,7 +15,8 @@ export function codexOwnLoginArgs(
 }
 
 /** The arguments of a Live call: the tool limits, skill switches and model of the bot's chat turns.
- * A bot with a tool selection also gets the chat turn's shell snapshot switch and has every config MCP server switched off. */
+ * A bot with a tool selection also gets the chat turn's shell snapshot switch; it and a guest's call have every config MCP server
+ * switched off. */
 export function codexLiveAppServerArgs(
   env: Record<string, string | undefined>,
   input: { botId: string; model: string | null; toolScoped?: boolean; guestConfined?: boolean },
@@ -26,6 +27,6 @@ export function codexLiveAppServerArgs(
     codexTurnConfigArgs({ botId: input.botId, guestConfined: input.guestConfined }, env),
     input.toolScoped ? ["-c", "features.shell_snapshot=false"] : [],
   );
-  if (input.toolScoped) args.push(...codexMcpDisableArgs(codexConfigMcp(env).names));
+  if (input.toolScoped || input.guestConfined) args.push(...codexMcpDisableArgs(codexConfigMcp(env).names));
   return args;
 }

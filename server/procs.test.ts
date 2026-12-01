@@ -51,6 +51,14 @@ describe("Windows CLI argument safety", () => {
     });
     expect(failure.message).not.toContain("private prompt contents");
   });
+
+  it("turns EINVAL into a restart hint without the raw error", () => {
+    const error = Object.assign(new Error("spawn EINVAL"), { code: "EINVAL" });
+    expect(describeSpawnFailure(error, "codex")).toEqual({
+      message: "Seira could not start `codex`. If you just installed Node.js or `codex`, quit Seira and open it again.",
+      setup: true,
+    });
+  });
 });
 
 describe("spawn ENOENT", () => {
@@ -153,6 +161,24 @@ describe("the memory fence at a spawn", () => {
 });
 
 describe("CLI version probes", () => {
+  it("reports a spawn that Node refuses at once through the callback", async () => {
+    let result!: Promise<NodeJS.ErrnoException | null>;
+    expect(() => {
+      result = new Promise((resolve) => {
+        execCli(process.execPath, ["a\0b"], { timeout: 5_000 }, (error) => resolve(error));
+      });
+    }).not.toThrow();
+    expect((await result)?.code).toBe("ERR_INVALID_ARG_VALUE");
+  });
+
+  it("tells the user to restart Seira when a program cannot start (EINVAL)", () => {
+    const reason = cliVersionReader("codex")(Object.assign(new Error("spawn EINVAL"), { code: "EINVAL" }), "");
+    expect(reason).toEqual({
+      reason: "Seira could not start `codex`. If you just installed Node.js or `codex`, quit Seira and open it again, then check again.",
+    });
+    expect((reason as { reason: string }).reason).not.toContain("EINVAL");
+  });
+
   it("keeps the last version through a timed-out probe and names the timeout without one", async () => {
     const timedOut = await new Promise<Error | null>((resolve) => {
       execCli(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { timeout: 200 }, (error) => resolve(error));

@@ -38,9 +38,10 @@ const dispatch = vi.fn();
 let reply: unknown = { bots: [] };
 let root: Root;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-async function draw(bot: Bot) {
+async function draw(bot: Bot, config?: Record<string, unknown>, others: Bot[] = []) {
   const state: AppState = {
-    ...initialState, connected: true, selectedId: bot.id, bots: [bot],
+    ...initialState, connected: true, selectedId: bot.id, bots: [bot, ...others],
+    ...(config ? { config: config as unknown as AppState["config"] } : {}),
     instances: [{ instanceId: "test", driverKind: "codex", displayName: "Test", snapshot: { state: "available" }, capabilities: { agentsMcp: true } } as InstanceInfo],
   };
   const value = { state, dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
@@ -105,6 +106,36 @@ describe("the suggested team card", () => {
   });
 });
 
+describe("the capacity note on the suggested team card", () => {
+  let ids = 0;
+  const fresh = () => ({ ...card, id: `capacity-${++ids}` });
+  const others = (count: number): Bot[] => Array.from({ length: count }, (_, index) => ({ ...profile([card]), id: `o${index}`, threadId: `o${index}-thread`, tasks: [] }));
+  const note = () => section()?.querySelector("[data-capacity-note]")?.textContent;
+
+  it("shows the note when the team passes twice the bots that work at once, and disables no control", async () => {
+    await draw(profile([fresh()]), { machineCapacity: { botsAtOnce: 2 } }, others(2));
+    expect(note()).toBe("This computer runs about 2 bots at work at the same time. You will have 6 bots with this. Bots past that wait their turn.");
+    expect(section()!.querySelector<HTMLButtonElement>("[data-team-create]")!.disabled).toBe(false);
+    expect(section()!.querySelector<HTMLButtonElement>("[data-team-skip]")!.disabled).toBe(false);
+    expect([...section()!.querySelectorAll<HTMLInputElement>("input")].every((input) => !input.disabled)).toBe(true);
+  });
+
+  it("counts only the bots that stay ticked", async () => {
+    await draw(profile([fresh()]), { machineCapacity: { botsAtOnce: 2 } }, others(2));
+    flushSync(() => section()!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    expect(note()).toContain("You will have 5 bots");
+    flushSync(() => section()!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]!.click());
+    expect(note()).toBeUndefined();
+  });
+
+  it("shows no note when the size is unknown or the team fits", async () => {
+    await draw(profile([fresh()]), {}, others(10));
+    expect(note()).toBeUndefined();
+    await draw(profile([fresh()]), { machineCapacity: { botsAtOnce: 20 } }, others(10));
+    expect(note()).toBeUndefined();
+  });
+});
+
 describe("the team intro", () => {
   it("names each bot's job, says how to ask, and sends the first task from its chip", async () => {
     await draw(profile([intro]));
@@ -114,5 +145,16 @@ describe("the team intro", () => {
     dispatch.mockClear();
     flushSync(() => part.querySelector<HTMLButtonElement>("[data-team-first-task]")!.click());
     expect(dispatch).toHaveBeenCalledWith({ type: "send", botId: "seira", text: "Plan this week's orders", threadId: "seira-thread" });
+  });
+
+  it("wraps a long first task inside its chip instead of running past the card", async () => {
+    const firstTask = "Plan this week's orders for every branch, check the flour stock against the supplier list, and draft the Friday order";
+    await draw(profile([{ ...intro, teamIntro: { ...intro.teamIntro!, firstTask } }]));
+    const chip = globalThis.document.querySelector<HTMLButtonElement>("[data-team-first-task]")!;
+    expect(chip.textContent).toBe(firstTask);
+    const classes = chip.className.split(" ");
+    expect(classes).toEqual(expect.arrayContaining(["h-auto", "min-h-7", "whitespace-normal", "break-words", "text-start", "max-w-full"]));
+    expect(classes).not.toContain("whitespace-nowrap");
+    expect(classes).not.toContain("h-7");
   });
 });

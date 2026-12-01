@@ -16,7 +16,7 @@ describe("a lent screen's answers carry the fix", () => {
   it("an older desktop's \"in use\" no longer sends the bot waiting for a person", () => {
     const old = texts(lentScreenResult(call("get_window_state"), failed("This computer is in use locally or held by a person. Wait, then observe it again before acting.")));
     expect(old).toHaveLength(1);
-    expect(old[0]).toMatch(/^This computer did not let this call use its screen, so it was not performed\. .*it is not necessarily a person\. Try again in a minute/);
+    expect(old[0]).toMatch(/^Their computer did not let this call use its screen, so it was not performed\. .*it is not necessarily a person\. Try again in a minute/);
   });
 
   it("turns a browser that needs DevTools setup into the screen route, whatever shape the driver used", () => {
@@ -36,10 +36,10 @@ describe("a lent screen's answers carry the fix", () => {
   it("replaces an older desktop's raw failure with the fix, and never passes its path on", () => {
     const quarantined = lentScreenResult(call("get_desktop_state"), failed("spawn C:\\Users\\Ana\\AppData\\Local\\Programs\\Seira\\resources\\cua-driver.exe ENOENT"));
     expect(texts(quarantined)).toHaveLength(1);
-    expect(texts(quarantined)[0]).toMatch(/^Computer control could not start on this computer: its helper, cua-driver, is missing or blocked\. .*Protection history/);
+    expect(texts(quarantined)[0]).toMatch(/^Computer control could not start on their computer: its helper, cua-driver, is missing or blocked\. .*Protection history/);
     expect(JSON.stringify(quarantined)).not.toContain("Ana");
-    expect(texts(lentScreenResult(call("click"), failed("Computer-control transport closed")))[0]).toMatch(/^Computer control stopped on this computer because .*try the action once more/);
-    expect(texts(lentScreenResult(call("click"), failed("Computer control is unavailable. Enable it in the local app and grant OS permissions first.")))[0]).toMatch(/^Computer control is not running on this computer\./);
+    expect(texts(lentScreenResult(call("click"), failed("Computer-control transport closed")))[0]).toMatch(/^Computer control stopped on their computer because .*try the action once more/);
+    expect(texts(lentScreenResult(call("click"), failed("Computer control is unavailable. Enable it in the local app and grant OS permissions first.")))[0]).toMatch(/^Computer control is not running on their computer\./);
     expect(texts(lentScreenResult(call("click"), failed("fetch failed")))[0]).toMatch(/restart Seira on that computer/);
   });
   it("answers a click that was sent but whose after-check failed as sent; the same words from typing stay a failure", () => {

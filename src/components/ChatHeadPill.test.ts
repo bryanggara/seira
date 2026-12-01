@@ -35,3 +35,8 @@ it("always shows the chevron, so the pill reads as a button", () => {
   expect(classes).not.toContain("opacity-0");
   expect(classes).not.toContain("w-0");
 });
+
+it("clips its own content, so a squeezed pill never paints its avatar over the controls beside it", () => {
+  const button = pill(bot("main"), null).match(/<button[^>]*>/)![0];
+  expect(button.match(/class="([^"]*)"/)![1]!.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "overflow-hidden"]));
+});

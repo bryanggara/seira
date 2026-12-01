@@ -44,6 +44,7 @@ const fixture = vi.hoisted(() => {
     places: {} as Record<string, [boolean, boolean, string]>,
     mcp: { servers: null as McpServerSummary[] | null, error: false },
     slackUrl: null as string | null,
+    here: false,
   };
 });
 vi.mock("react", async (original) => ({
@@ -64,6 +65,10 @@ vi.mock("@/lib/interface-mode", () => ({
 vi.mock("@/lib/mcp-servers", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mcp-servers")>()),
   useMcpServers: () => ({ ...fixture.mcp, refresh: () => Promise.resolve(fixture.mcp.servers ?? []) }),
+}));
+vi.mock("@/lib/companion-bridge", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/companion-bridge")>()),
+  pageIsThisComputer: () => fixture.here,
 }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => fixture.ownerOrAdmin }));
 vi.mock("@/lib/app-links", async (importOriginal) => ({
@@ -139,6 +144,8 @@ const { openBotSettings } = await import("./bot-panel/panel-link");
 const { PageHeader } = await import("./bot-panel/rows");
 const { ChatShareMenu } = await import("./ChatMoreMenu");
 const { SoulField } = await import("./SoulField");
+const { MemberInstructionsField } = await import("./MemberInstructionsField");
+const { SoulSection } = await import("./bot-settings/SoulSection");
 const { LocalComputerAutoWarning } = await import("./LocalComputerAutoWarning");
 const { ModelPicker } = await import("./ModelPicker");
 const { ThreadModelsLine } = await import("./ThreadModelsLine");
@@ -254,6 +261,7 @@ beforeEach(() => {
   fixture.setAdvanced = vi.fn();
   fixture.ownerOrAdmin = false;
   fixture.slackUrl = null;
+  fixture.here = false;
   fresh();
   fixture.index = 0;
   fixture.dispatch = vi.fn();
@@ -625,6 +633,19 @@ describe("the Bot settings page", () => {
     expect(segment(settingsPage(makeBot({ replyStyle: "conversational" })), "data-reply-style").value).toBe("conversational");
   });
 
+  it("chooses how the bot starts todos from two pills, On its own by default, with a hint that names the bot", () => {
+    const rendered = settingsPage(makeBot());
+    const starts = segment(rendered, "data-starts-todos");
+    expect(starts.options.map((option) => [option.value, option.label])).toEqual([["auto", "On its own"], ["manual", "When I say"]]);
+    expect(starts.value).toBe("auto");
+    expect(rendered.html).toContain("Scout starts the next todo when free.");
+    starts.onChange("manual");
+    expect(patch).toHaveBeenLastCalledWith({ startsTodos: "manual" });
+    const manual = settingsPage(makeBot({ startsTodos: "manual" }));
+    expect(segment(manual, "data-starts-todos").value).toBe("manual");
+    expect(manual.html).toContain("Scout waits until you press Start on a todo.");
+  });
+
   it("turns this bot's notifications off and on, asking the system for permission only when turning them on", async () => {
     const notify = await import("@/lib/notify");
     const permission = vi.spyOn(notify, "requestNotificationPermission").mockResolvedValue("granted");
@@ -698,6 +719,30 @@ describe("the Bot settings page", () => {
     const drifted = settingsPage(makeBot({ soulDrift: true }));
     expect(ofType(drifted, SoulField)).toBeDefined();
     expect(has(drifted, "data-panel-done", "soul")).toBe(false);
+  });
+
+  it("offers the instructions for people sharing this computer next to the bot's own, only on this computer", () => {
+    expect(ofType(settingsPage(makeBot(), true), MemberInstructionsField)).toBeUndefined();
+    fresh();
+    expect(ofType(capture(() => SoulSection({ bot: makeBot(), patch })), MemberInstructionsField)).toBeUndefined();
+    fixture.here = true;
+    expect(ofType(settingsPage(makeBot()), MemberInstructionsField)).toBeUndefined();
+    const open = settingsPage(makeBot({ memberInstructions: "Help guests find the kitchen." }), true);
+    expect(ofType(open, MemberInstructionsField)!.props.onPatch).toBe(patch);
+    expect(open.html).toContain("Instructions for people you share this computer with");
+    expect(open.html).toContain("Help guests find the kitchen.");
+    expect(open.html).toContain("When they chat with Scout, it follows these instead of the instructions above. They may be able to read them.");
+    fresh();
+    expect(ofType(capture(() => SoulSection({ bot: makeBot(), patch })), MemberInstructionsField)!.props.onPatch).toBe(patch);
+  });
+
+  it("saves the instructions for people sharing this computer as they are typed, and holds text over the limit", () => {
+    const field = () => capture(() => MemberInstructionsField({ bot: makeBot(), onPatch: patch }));
+    change(field().nodes.find((node) => node.type === "textarea")!, "Help guests.");
+    expect(patch).toHaveBeenCalledExactlyOnceWith({ memberInstructions: "Help guests." });
+    change(field().nodes.find((node) => node.type === "textarea")!, "x".repeat(24_001));
+    expect(patch).toHaveBeenCalledOnce();
+    expect(field().nodes.find((node) => node.type === "textarea")!.props["aria-invalid"]).toBe(true);
   });
 
   it("offers Ask for approval and Full access, as Advanced mode names them, with no hint text, and writes either for every conversation", () => {

@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
 /** Firefox alone runs about 430 threads with seven tabs open (Debian 12, Oct 2026): under a 512 cap its next tab, and
  * every `docker exec` into the desktop, fail to fork. The cap still stops a fork bomb. */
 export const PIDS_LIMIT = 4096;
@@ -43,4 +46,23 @@ export async function applyResourcesBeforeStart(
   docker: (args: string[], timeoutMs?: number) => Promise<unknown>,
 ): Promise<void> {
   await docker(["update", ...resourceArgs(resources, { swap: true }), container], 15_000).catch(() => {});
+}
+
+export interface BuildHost {
+  uid: number | undefined;
+  env: NodeJS.ProcessEnv;
+  exists: (path: string) => boolean;
+}
+
+/** Rootless Podman on Linux builds through systemd over the user's D-Bus. A server account with no login session has no
+ * user bus, and every RUN step then fails with "Access denied … interactive authentication" (Podman 5.7 and 6.1).
+ * `podman run` falls back to cgroupfs by itself; `podman build` does not. */
+export function podmanBuildCgroupArgs(
+  runtime: string,
+  platform: NodeJS.Platform,
+  host: BuildHost = { uid: process.getuid?.(), env: process.env, exists: existsSync },
+): string[] {
+  if (runtime !== "podman" || platform !== "linux" || host.uid === 0 || host.env.DBUS_SESSION_BUS_ADDRESS) return [];
+  const runtimeDir = host.env.XDG_RUNTIME_DIR;
+  return runtimeDir && host.exists(join(runtimeDir, "bus")) ? [] : ["--cgroup-manager=cgroupfs"];
 }

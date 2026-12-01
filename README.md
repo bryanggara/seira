@@ -30,10 +30,25 @@ Give each bot a job. Watch it work. Approve the steps that matter.</p>
   <a href="https://docs.seira.bot"><b>Docs</b></a> ·
   <a href="https://seira.bot"><b>Website</b></a> ·
   <a href="https://discord.gg/wAAgETJpFS"><b>Discord</b></a> ·
-  <a href="https://play.google.com/store/apps/details?id=bot.seira.companion"><b>Android app</b></a>
+  <a href="https://apps.microsoft.com/detail/9MVFVK4VTFDH"><b>Windows app</b></a> ·
+  <a href="https://play.google.com/store/apps/details?id=bot.seira.companion"><b>Android app</b></a> ·
+  <a href="https://apps.apple.com/app/id6839641200"><b>iPhone app</b></a>
 </p>
 
-<p>If Seira helps you, a ⭐ on GitHub helps other people find it.</p>
+<p>
+  <a href="https://apps.microsoft.com/detail/9mvfvk4vtfdh?referrer=appbadge&amp;mode=direct"><img src="apps/docs/public/badges/microsoft-store.svg" alt="Download from the Microsoft Store" height="48"></a>
+  <a href="https://play.google.com/store/apps/details?id=bot.seira.companion"><img src="apps/docs/public/badges/google-play.png" alt="Get it on Google Play" height="48"></a>
+  <a href="https://apps.apple.com/app/id6839641200"><img src="apps/docs/public/badges/app-store.svg" alt="Download on the App Store" height="48"></a>
+</p>
+
+<p>
+  <a href="https://www.producthunt.com/products/seira-bot?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-seira-bot"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1331852&amp;theme=dark">
+    <img alt="Seira.bot on Product Hunt" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1331852&amp;theme=light" width="250" height="54">
+  </picture></a>
+</p>
+
+<p>If Seira helps you, a ⭐ on GitHub and your support on Product Hunt help other people find it.</p>
 
 </div>
 
@@ -88,7 +103,7 @@ Give each bot a job. Watch it work. Approve the steps that matter.</p>
 
 ## Install
 
-<a href="https://apps.microsoft.com/detail/9MVFVK4VTFDH"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Get it from Microsoft" height="56"></a>
+<a href="https://apps.microsoft.com/detail/9mvfvk4vtfdh?referrer=appbadge&amp;mode=direct"><img src="apps/docs/public/badges/microsoft-store.svg" alt="Download from the Microsoft Store" height="56"></a>
 
 | System | Download | How to install |
 |---|---|---|
@@ -96,7 +111,7 @@ Give each bot a job. Watch it work. Approve the steps that matter.</p>
 | **Ubuntu 24.04**, x64 | [`Seira-amd64.deb`](https://github.com/seira-bot/seira/releases/latest/download/Seira-amd64.deb) | `sudo apt install ./Seira-amd64.deb` |
 | **Other Linux**, x64 | [`Seira.AppImage`](https://github.com/seira-bot/seira/releases/latest/download/Seira.AppImage) | `chmod +x Seira.AppImage`, then open it. |
 | **Linux with Flatpak**, x64 | [`seira.flatpakref`](https://flatpak.seira.bot/seira.flatpakref) | `flatpak install --user https://flatpak.seira.bot/seira.flatpakref` |
-| **macOS** | No download yet | [Run the server](#run-it-on-a-server) with Node and open it in your browser, or [build the app from source](#build-from-source). |
+| **macOS** | [`Seira.dmg`](https://github.com/seira-bot/seira/releases/latest/download/Seira.dmg) for Apple silicon, or [`Seira-intel.dmg`](https://github.com/seira-bot/seira/releases/latest/download/Seira-intel.dmg) for Intel | Open the disk image, then drag Seira to Applications. |
 | **A server** (VPS or home server) | [`@seira-bot/seira`](https://www.npmjs.com/package/@seira-bot/seira) on npm | `npx @seira-bot/seira setup`. See [Run it on a server](#run-it-on-a-server). |
 
 The app updates itself. The Flatpak gets updates from `flatpak update`.
@@ -114,11 +129,12 @@ The app updates itself. The Flatpak gets updates from `flatpak update`.
 
 </details>
 
-### Android phone
+### Phone
 
 <a href="https://play.google.com/store/apps/details?id=bot.seira.companion"><img src="apps/docs/public/badges/google-play.png" alt="Get it on Google Play" height="56"></a>
+<a href="https://apps.apple.com/app/id6839641200"><img src="apps/docs/public/badges/app-store.svg" alt="Download on the App Store" height="56"></a>
 
-The Seira Android app pairs with Seira on your computer.
+The Seira app for Android and iPhone pairs with Seira on your computer.
 On the phone, you read your bots, answer approvals, and send tasks.
 Your bots, keys, and chats stay on the computer. The phone keeps no copy of them.
 
@@ -135,13 +151,14 @@ npx @seira-bot/seira serve --tailscale  # or --lan, --domain, --public-url
 The server prints a pairing link. Open it in your browser or on your phone.
 The server is also a Docker image: `ghcr.io/seira-bot/seira`.
 [docs/self-hosting.md](docs/self-hosting.md) explains each way to reach the server, and the Docker setup.
+To run the image on Railway without a terminal, follow [the Railway steps](docs/self-hosting.md#railway).
 
 ## Features
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/docs-engine-detection.png" alt="The Seira welcome screen with a Sign in with Claude button and Other ways to connect" width="100%">
+      <img src="docs/screenshots/docs-engine-detection.png" alt="The welcome's first screen when no AI works yet, with OpenCode's free AI selected and Claude and Codex beside it" width="100%">
       <br><b>Ready on the first start.</b> Sign in with an AI that you already use, or start with free models.
     </td>
     <td width="50%" valign="top">
@@ -248,6 +265,27 @@ flowchart LR
 
 </details>
 
+## Benchmarks
+
+Seira runs your engines, so the model decides how fast an answer comes. These numbers show what Seira adds.
+Measured with Seira 0.1.194 on a VPS with 2 vCPU and Ubuntu 26.04, on 2026-11-26.
+
+| Measure | Result |
+|---|---|
+| Install with npm | 6 to 11 s, 55 MB download |
+| Start to ready | 2.9 s |
+| At idle | less than 400 MB of memory, 0.7% of one CPU core |
+| Time Seira adds to each chat turn | about 0.4 s |
+| HTTP API | 2,600 to 2,900 requests per second; p99 under 4 ms at 100 requests per second |
+| Memory for each bot that works, with a real model | about 0.2 to 0.45 GB: the engine and its tool helpers |
+| 12 Claude bots that work at the same time | 3.6 GB at the peak; from 4 bots the 2 vCPU are full and replies take longer |
+| One small job on 1 vCPU (free OpenCode model) | about 13 to 17 s of CPU time, 25 to 46 s when it starts the engine; two thirds of one core while it runs; 4 jobs at once end in 42 s, 8 in 201 s |
+
+The two rows before the last come from a test with Claude, Codex and OpenCode models on a second 2 vCPU VPS (Docker, Ubuntu 24.04).
+The last row comes from Seira 0.1.196 on the first VPS, held to one core, on 2026-11-30.
+[docs/benchmarks.md](docs/benchmarks.md) has the method, the raw data, the standard agent benchmarks, and the script to measure your own server.
+[docs/capacity.md](docs/capacity.md) tells you how many jobs fit on your server, and the limits and settings that control them.
+
 ## Privacy
 
 - Chats, files, and keys stay on your computer. A bot sends your message to the AI service that it uses.
@@ -267,7 +305,7 @@ The full documentation is at [docs.seira.bot](https://docs.seira.bot).
 | Bots, chats, and approvals | [Chat and teams](https://docs.seira.bot/docs/features/chat-and-teams), [Approvals](https://docs.seira.bot/docs/features/approvals-and-inspector), [Automation](https://docs.seira.bot/docs/features/automation) |
 | Computers and apps | [Computers](https://docs.seira.bot/docs/computers), [Connected apps](https://docs.seira.bot/docs/connected-apps) |
 | Voice and memory | [Voice and memory](https://docs.seira.bot/docs/features/voice-and-memory) |
-| Phone | [Android app](https://docs.seira.bot/docs/mobile/android-app) |
+| Phone | [Android app](https://docs.seira.bot/docs/mobile/android-app), [iPhone app](https://docs.seira.bot/docs/mobile/ios-companion) |
 | Self-hosting | [Self-hosting](https://docs.seira.bot/docs/self-hosting), [docs/self-hosting.md](docs/self-hosting.md), [docs/deploy-vps.md](docs/deploy-vps.md) |
 
 <details>
@@ -288,6 +326,8 @@ The full documentation is at [docs.seira.bot](https://docs.seira.bot).
 | Routing with a decision model | [docs/decision-model.md](docs/decision-model.md) |
 | Feature switches | [docs/feature-flags.md](docs/feature-flags.md) |
 | Environment variables | [docs/environment-variables.md](docs/environment-variables.md) |
+| Benchmarks and how to measure your server | [docs/benchmarks.md](docs/benchmarks.md) |
+| How many jobs fit on a server, and its limits | [docs/capacity.md](docs/capacity.md) |
 
 </details>
 
@@ -314,7 +354,7 @@ Seira has more than 30 engines. They include Claude Code, Codex, Gemini, Grok, C
 <details>
 <summary><b>Is there a macOS app?</b></summary>
 <br>
-There is no macOS download yet. The code builds for macOS, so you can <a href="#build-from-source">build the app from source</a>. You can also <a href="#run-it-on-a-server">run the server</a> with Node and open Seira in your browser.
+Yes. Download <a href="https://github.com/seira-bot/seira/releases/latest/download/Seira.dmg"><code>Seira.dmg</code></a> for a Mac with Apple silicon, or <a href="https://github.com/seira-bot/seira/releases/latest/download/Seira-intel.dmg"><code>Seira-intel.dmg</code></a> for a Mac with an Intel chip. You can also <a href="#build-from-source">build the app from source</a>, or <a href="#run-it-on-a-server">run the server</a> with Node and open Seira in your browser.
 </details>
 
 <details>
@@ -329,11 +369,42 @@ No. The desktop app and the npm server connect apps for you. Your own Composio k
 Chats and files stay on your computer. A bot sends your message to the AI service that it uses. A bot uses your computer only after you allow it. Commands and file edits show as cards that you allow or deny.
 </details>
 
+## Community
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/community/producthunt.svg" alt="" width="40" height="40">
+      <h4>Product Hunt</h4>
+      <p>Like Seira? Your support or a review helps more people find it.</p>
+      <a href="https://www.producthunt.com/products/seira-bot?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-seira-bot"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1331852&amp;theme=dark"><img alt="Seira.bot on Product Hunt" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1331852&amp;theme=light" width="220" height="48"></picture></a>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/community/discord.svg" alt="" width="40" height="40">
+      <h4>Discord</h4>
+      <p>Ask questions, show your bots, and meet other users.</p>
+      <a href="https://discord.gg/wAAgETJpFS"><b>Join the server →</b></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/community/whatsapp.svg" alt="" width="40" height="40">
+      <h4>WhatsApp channel</h4>
+      <p>Get new releases and tips on your phone.</p>
+      <a href="https://whatsapp.com/channel/0029VbEEDHAAojYjWCQr2c1G"><b>Follow the channel →</b></a>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/community/linkedin.svg" alt="" width="40" height="40">
+      <h4>LinkedIn</h4>
+      <p>Tell your network about Seira in one click.</p>
+      <a href="https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fwww.producthunt.com%2Fproducts%2Fseira-bot"><b>Share on LinkedIn →</b></a>
+    </td>
+  </tr>
+</table>
+
 ## Contributing
 
 Issues and pull requests are welcome.
-Ask questions and meet other users on the [Seira Discord server](https://discord.gg/wAAgETJpFS).
-Follow the [Seira channel on WhatsApp](https://whatsapp.com/channel/0029VbEEDHAAojYjWCQr2c1G) for new releases and tips.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) explains how a change lands.
 - The [code guide](docs/contributing.md) holds the code rules, and [DESIGN.md](DESIGN.md) holds the design rules.
@@ -389,9 +460,9 @@ On Windows, a run from source shows **Seira (dev)** on the taskbar. The installe
 <summary><b>Desktop support for each system</b></summary>
 <br>
 
-| Capability | Windows x64 | Ubuntu 24.04 Xorg | Ubuntu 24.04 Wayland | macOS (from source) |
+| Capability | Windows x64 | Ubuntu 24.04 Xorg | Ubuntu 24.04 Wayland | macOS |
 |---|---|---|---|---|
-| Packaged app, harness server inside, local engines | Supported | Beta | Beta | Builds, no release |
+| Packaged app, harness server inside, local engines | Supported | Beta | Beta | Supported |
 | Your own VPS as a cloud computer, connected apps | Supported | Beta | Beta | Supported |
 | Preview of the local screen | Not available | Beta | Beta | Supported |
 | Bot control of this computer | Supported | Beta, after you opt in | Off for safety | Supported |

@@ -4,8 +4,11 @@
   "pages": [
     "index",
     "deploy-vps",
+    "railway",
     "networking",
     "data-and-backups",
-    "connected-servers"
+    "connected-servers",
+    "capacity",
+    "benchmarks"
   ]
 }

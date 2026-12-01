@@ -77,6 +77,16 @@ describe("computerPrompt", () => {
     expect(new Set(Object.keys(paragraphs).map((kind) => computerPrompt(kind as ComputerPromptKind))).size)
       .toBe(Object.keys(paragraphs).length);
   });
+
+  it("on a standalone server, sends the person's own files to the computer they lend it, not This computer", () => {
+    for (const kind of ["vm-private", "vm-shared"] as const) {
+      expect(computerPrompt(kind)).toContain("are reached only on This computer");
+      const server = computerPrompt(kind, { serverHome: true });
+      expect(server).not.toContain("This computer");
+      expect(server).toContain("are reached only on their own computer, through shared_computer while they lend it to this server");
+    }
+    for (const kind of ["vps", "local"] as const) expect(computerPrompt(kind, { serverHome: true })).toBe(computerPrompt(kind));
+  });
 });
 
 describe("buildSystemPrompt", () => {

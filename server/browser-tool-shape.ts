@@ -23,6 +23,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+export const BROWSER_CONTROL_TAKEN_NOTE = "A person took control of this browser after this navigation finished. Do not repeat it. Wait for them to hand control back before the next browser action.";
+
+export function withControlNote(result: unknown): unknown {
+  const navigation = result as { content?: unknown[]; structuredContent?: unknown };
+  return {
+    content: [...(Array.isArray(navigation.content) ? navigation.content : []), { type: "text", text: BROWSER_CONTROL_TAKEN_NOTE }],
+    ...(navigation.structuredContent !== undefined ? { structuredContent: navigation.structuredContent } : {}),
+  };
+}
+
 export function verifiedBrowserNavigation(args: unknown, observation: unknown): boolean {
   if (!isRecord(observation) || observation.isError === true || !Array.isArray(observation.content)) return false;
   const structured = observation.structuredContent;

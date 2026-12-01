@@ -102,4 +102,31 @@ describe("host file gate", () => {
     expect(await ask("list_files", undefined, folders)).toBe(FOLDER_NOT_OPEN);
     expect(await ask("read_file", undefined, folders)).toBeNull();
   });
+
+  it("keeps a member's file tools in the bot's own folders, whatever folders the owner opened, and refuses every other tool", async () => {
+    const member = (tool: string, path: string | undefined, folders: Parameters<typeof hostFileRefusal>[0]["folders"]) =>
+      hostFileRefusal({ folders, ownRoots: [own], home: base, ownRootsOnly: true, query: new URLSearchParams({ files: "1", tool, ...(path === undefined ? {} : { path }) }) });
+    for (const folders of [null, { limited: false, grants }, { limited: true, grants }]) {
+      expect(await member("read_file", join(own, "a.txt"), folders)).toBeNull();
+      expect(await member("read_file", join(reading, "a.txt"), folders)).toBe(FOLDER_NOT_OPEN);
+      expect(await member("read_file", join(outside, "secret.txt"), folders)).toBe(FOLDER_NOT_OPEN);
+      expect(await member("list_files", undefined, folders)).toBe(FOLDER_NOT_OPEN);
+      for (const tool of ["screenshot", "computer", "left_click", "type", "made_up_tool"]) {
+        expect(await hostFileRefusal({ folders, ownRoots: [own], ownRootsOnly: true, query: new URLSearchParams({ tool }) })).toBe(FOLDER_NOT_OPEN);
+      }
+      expect(await hostFileRefusal({ folders, ownRoots: [own], ownRootsOnly: true, query: new URLSearchParams() })).toBe(FOLDER_NOT_OPEN);
+      expect(await hostFileGate({ folders, ownRoots: [own], ownRootsOnly: true, query: new URLSearchParams({ tool: "screenshot" }) })).toEqual({ held: true, helpOpen: false, blockedReason: FOLDER_NOT_OPEN });
+    }
+  });
+
+  it("gives the owner's turn and a member's turn on the same conversation each their own gate", async () => {
+    const folders = { limited: false, grants };
+    const turn = (ownRootsOnly: boolean, tool: string, path?: string) =>
+      hostFileRefusal({ folders, ownRoots: [own], home: base, ownRootsOnly, query: new URLSearchParams({ files: "1", tool, ...(path === undefined ? {} : { path }) }) });
+    expect(await turn(false, "read_file", join(reading, "a.txt"))).toBeNull();
+    expect(await turn(false, "screenshot")).toBeNull();
+    expect(await turn(true, "read_file", join(reading, "a.txt"))).toBe(FOLDER_NOT_OPEN);
+    expect(await turn(true, "screenshot")).toBe(FOLDER_NOT_OPEN);
+    expect(await turn(false, "read_file", join(reading, "a.txt"))).toBeNull();
+  });
 });

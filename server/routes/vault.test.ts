@@ -166,3 +166,11 @@ describe("the Vault routes", () => {
     expect((await call("GET", "/api/vault")).body.secrets).toHaveLength(1);
   });
 });
+
+describe("the secrets a turn reads", () => {
+  it("gives a member's conversation on a shared desktop none of the owner's secrets", () => {
+    const readers = createVaultReaders({ team: false, audienceOf: () => "team", personOf: (auth) => auth.session.id, memberThread: (threadId) => threadId === "t-member" });
+    expect(readers.turn("t-owner")).toEqual(TEAM_READER);
+    expect(readers.turn("t-member")).toEqual({ person: null, team: false });
+  });
+});

@@ -1,7 +1,7 @@
-// Keeps the engine copies the app installed itself at the versions this release was tested with (engine-versions.ts),
-// with no button and no setting. An engine the app did not install is never touched, nor is a copy newer than its
-// target. Updates wait until no turn runs and no process runs the engine, then install beside the old copy and switch
-// only once the new one has started; a failure keeps the old copy and is tried again later.
+// Keeps the engine copies the app installed itself at their targets in engine-versions.ts (npm's newest release for an
+// npm engine), with no button and no setting. An engine the app did not install is never touched, nor is a copy newer
+// than its target. Updates wait until no turn runs and no process runs the engine, then install beside the old copy and
+// switch only once the new one has started; a failure keeps the old copy and is tried again later.
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 
@@ -11,7 +11,7 @@ import { DATA_DIR, stripControlPlaneEnv } from "./config.ts";
 import type { AnyProviderDriver, StandaloneRelease } from "./contracts.ts";
 import { startDueTimer, type DueTimer } from "./due-timer.ts";
 import { acpHandshake } from "./engine-handshake.ts";
-import { enginesBinDir, enginesPrefix, npmCopyVersion, npmLatestVersion, npmModulesIn, npmPackageOf, npmRunning } from "./engine-install.ts";
+import { enginesBinDir, enginesPrefix, npmCopyVersion, npmLatestVersion, npmModulesIn, npmPackageOf, npmPublishedAt, npmRunning } from "./engine-install.ts";
 import { EngineInUse, npmCommandNames, removeNpmCopy, sweepNpmLeftovers, updateNpmEngineStaged, type StagedNpmUpdate } from "./engine-npm-update.ts";
 import { installStandaloneEngine, standaloneAssetFor, standaloneCurrentVersion, standaloneEngineDir, type StandaloneInstallOptions } from "./engine-standalone.ts";
 import { ENGINE_VERSIONS, LATEST, type EngineVersionPin } from "./engine-versions.ts";
@@ -21,6 +21,9 @@ import { isNewerVersion } from "./update-check.ts";
 export const ENGINE_UPDATE_START_DELAY_MS = 2 * 60_000;
 export const ENGINE_UPDATE_EVERY_MS = 24 * 60 * 60_000;
 export const ENGINE_UPDATE_BUSY_RETRY_MS = 5 * 60_000;
+/** Security: an unattended update takes npm's newest release only once it is this old, since a hijacked release is
+ * usually pulled within hours and would otherwise reach every server by itself. Install in Settings takes it at once. */
+export const ENGINE_UPDATE_MIN_RELEASE_AGE_MS = 2 * 24 * 60 * 60_000;
 const FIRST_RETRY_MS = 60 * 60_000;
 const BELOW_MINIMUM_RETRY_CAP_MS = 6 * 60 * 60_000;
 /** How long "Updated to" stays on the engine's row. */
@@ -68,6 +71,7 @@ export function enginePlans(drivers: readonly AnyProviderDriver[], managed: Read
 export interface UpdateSteps {
   npmVersion(pkg: string, baseDir: string): string | null;
   npmLatest(pkg: string, baseDir: string): Promise<string>;
+  npmPublishedAt(pkg: string, version: string, baseDir: string): Promise<number>;
   updateNpm(options: StagedNpmUpdate): Promise<void>;
   removeNpm(pkg: string, baseDir: string): Promise<void>;
   sweep(baseDir: string): Promise<void>;
@@ -79,6 +83,7 @@ export interface UpdateSteps {
 const STEPS: UpdateSteps = {
   npmVersion: npmCopyVersion,
   npmLatest: npmLatestVersion,
+  npmPublishedAt,
   updateNpm: updateNpmEngineStaged,
   removeNpm: removeNpmCopy,
   sweep: sweepNpmLeftovers,
@@ -259,8 +264,9 @@ export function createEngineUpdater(options: EngineUpdaterOptions): EngineUpdate
     if (target === LATEST) {
       try {
         target = await steps.npmLatest(pkg, baseDir);
+        if (isNewerVersion(target, current) && now() - await steps.npmPublishedAt(pkg, target, baseDir) < ENGINE_UPDATE_MIN_RELEASE_AGE_MS) return { kind: "current" };
       } catch (error) {
-        return { kind: "failed", from: current, to: LATEST, reason: error instanceof Error ? error.message : String(error) };
+        return { kind: "failed", from: current, to: target, reason: error instanceof Error ? error.message : String(error) };
       }
     }
     if (!isNewerVersion(target, current)) return { kind: "current" };

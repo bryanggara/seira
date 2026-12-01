@@ -97,12 +97,11 @@ export function FolderAccessEditor({ access, save, department, subject, enforcem
       ) : (
         <ul aria-label={t("folderAccess.list")} className="flex flex-col divide-y divide-ink/[0.05]">
           {rows.map((row) => (
-            <li key={`${row.from ?? ""}:${row.path}`} className="flex min-h-[40px] items-center gap-2.5 py-1.5">
+            <li key={`${row.from ?? ""}:${row.path}`} className="flex min-h-[40px] flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5">
               <span className="flex min-w-0 flex-1 flex-col">
                 <span data-folder-name="" className="truncate text-[13px] text-ink">{folderName(row.path)}</span>
                 <span title={row.path} className="truncate font-mono text-[11px] text-ink-secondary">{middle(row.path)}</span>
               </span>
-              {row.from !== undefined && <span className="ui-chip shrink-0">{t("folderAccess.from", { department: row.from })}</span>}
               <span className="shrink-0 text-[12px] text-ink-secondary">{t("folderAccess.canChange")}</span>
               <Switch
                 checked={row.write}
@@ -114,6 +113,13 @@ export function FolderAccessEditor({ access, save, department, subject, enforcem
               {row.from === undefined
                 ? <TrashButton label={t("folderAccess.remove", { path: row.path })} disabled={saving} onClick={() => remove(row.path)} />
                 : <span aria-hidden="true" className="size-7 shrink-0" />}
+              {row.from !== undefined && (
+                <span className="flex basis-full">
+                  <span data-folder-from="" title={t("folderAccess.from", { department: row.from })} className="ui-chip">
+                    <span className="truncate">{t("folderAccess.from", { department: row.from })}</span>
+                  </span>
+                </span>
+              )}
             </li>
           ))}
         </ul>

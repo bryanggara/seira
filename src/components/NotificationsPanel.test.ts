@@ -1,6 +1,7 @@
 import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadLocale, setLocale } from "@/lib/i18n";
 import { initialState, StoreContext, type Bot } from "@/state/store";
 import { ALL_BOTS, filterNotifications, notificationBots, notificationBotForAvatar, notificationThreadName, NotificationsPanel, postNotificationRead } from "./NotificationsPanel";
 
@@ -46,6 +47,49 @@ describe("a row stored before notifications spoke plain text", () => {
     const html = renderToStaticMarkup(createElement(StoreContext.Provider, { value: { state, dispatch: vi.fn() } as never }, createElement(NotificationsPanel)));
     expect(html).toContain("Facture reçue — voir");
     expect(html).not.toContain("**");
+  });
+});
+
+describe("the header of the 300 px panel", () => {
+  const scout: Bot = { id: "scout", threadId: "main", name: "Scout", title: "", description: "", notifications: true, color: "green", unread: false, modelSelection: { instanceId: "fake", model: "m" }, messages: [], tasks: [] };
+  const unread = (id: string) => ({ id, at: 1, read: false, kind: "done" as const, botId: "scout", botName: "Scout", threadId: "main", title: "Scout finished", body: "Done" });
+  const state = { ...initialState, bots: [scout], notifications: [unread("n1"), unread("n2"), unread("n3")] };
+  const markup = (dispatch = vi.fn()) =>
+    renderToStaticMarkup(createElement(StoreContext.Provider, { value: { state, dispatch } as never }, createElement(NotificationsPanel)));
+  afterEach(() => { setLocale("en"); });
+
+  it("keeps the longest Mark all read words out of the row: a labelled icon button beside pin and close", async () => {
+    await loadLocale("pl");
+    const html = markup();
+    const markAll = /<button[^>]*data-notifications-mark-all[^>]*>([\s\S]*?)<\/button>/.exec(html);
+    expect(markAll, "the header has a Mark all read button").not.toBeNull();
+    expect(markAll![0]).toContain('aria-label="Oznacz wszystkie jako przeczytane"');
+    expect(markAll![0]).toContain('title="Oznacz wszystkie jako przeczytane"');
+    expect(markAll![1].replace(/<svg[\s\S]*?<\/svg>/g, ""), "only the icon shows").toBe("");
+    expect(markAll![0]).toContain("size-[26px] shrink-0");
+  });
+
+  it("lets the title give way with an ellipsis and keeps its words in a tooltip", async () => {
+    await loadLocale("pl");
+    const heading = /<span[^>]*data-notifications-heading[^>]*>/.exec(markup())![0];
+    expect(heading).toContain("min-w-0 flex-1 truncate");
+    expect(heading).toContain('title="Powiadomienia · Nieprzeczytane: 3"');
+  });
+
+  it("marks every line read from the icon button", () => {
+    const dispatch = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    let markAll: (() => void) | undefined;
+    const walk = (node: ReactNode) => Children.forEach(node, (child) => {
+      if (!isValidElement<{ children?: ReactNode; onClick?: () => void; "data-notifications-mark-all"?: boolean }>(child)) return;
+      if (child.props["data-notifications-mark-all"]) markAll = child.props.onClick;
+      walk(child.props.children);
+    });
+    function Capture() { walk(NotificationsPanel()); return null; }
+    renderToStaticMarkup(createElement(StoreContext.Provider, { value: { state, dispatch } as never }, createElement(Capture)));
+    markAll!();
+    expect(dispatch).toHaveBeenCalledWith({ type: "notificationsMarkAllRead" });
+    vi.unstubAllGlobals();
   });
 });
 

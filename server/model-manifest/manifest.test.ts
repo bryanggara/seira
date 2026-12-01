@@ -9,6 +9,7 @@ import {
   MANIFEST_ON_DEMAND_TTL_MS,
   MANIFEST_RETRY_MS,
   MANIFEST_TTL_MS,
+  MODEL_MANIFEST_URL,
   ModelManifestStore,
   modelManifestCachePath,
   withCliVersionGate,
@@ -58,10 +59,10 @@ function store(options: Partial<ConstructorParameters<typeof ModelManifestStore>
   };
 }
 
-function writeCache(dir: string, data: unknown, fetchedAtMs = NOW - 1000): void {
+function writeCache(dir: string, data: unknown, fetchedAtMs = NOW - 1000, source: string | null = MODEL_MANIFEST_URL): void {
   const path = modelManifestCachePath(dir);
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify({ fetchedAtMs, manifest: data }));
+  writeFileSync(path, JSON.stringify({ fetchedAtMs, ...(source === null ? {} : { source }), manifest: data }));
 }
 
 describe("reading the current list", () => {
@@ -84,6 +85,29 @@ describe("reading the current list", () => {
     expect(store({ dir }).manifest.current().engines.claude!.models[0]!.id).toBe("bundled-model");
     writeFileSync(modelManifestCachePath(dir), "{ corrupt");
     expect(store({ dir }).manifest.current().engines.claude!.models[0]!.id).toBe("bundled-model");
+  });
+
+  it("a cache downloaded from another address, or saved before caches named theirs, gives way to the bundled copy", () => {
+    for (const source of ["https://raw.githubusercontent.com/example/other/main/model-manifest.json", null]) {
+      const dir = dataDir();
+      writeCache(dir, manifest("2026-11-08T00:00:00Z", ["other-source-model"]), NOW - 1000, source);
+      const subject = store({ dir });
+      expect(subject.manifest.current().engines.claude!.models[0]!.id).toBe("bundled-model");
+      expect(subject.log).toHaveBeenCalledWith(expect.stringMatching(/another address/));
+    }
+  });
+
+  it("after the address changes, a download older than the other address's cache still replaces it", async () => {
+    const dir = dataDir();
+    writeCache(dir, manifest("2026-11-08T00:00:00Z", ["other-source-model"]), NOW - 1000, "https://raw.githubusercontent.com/example/other/main/model-manifest.json");
+    const fetchMock = vi.fn(async () => json(manifest("2026-11-05T00:00:00Z", ["remote-model"])));
+    const subject = store({ dir, fetch: fetchMock as unknown as typeof fetch });
+    await subject.manifest.refresh();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(subject.manifest.current().engines.claude!.models[0]!.id).toBe("remote-model");
+    const saved = JSON.parse(readFileSync(modelManifestCachePath(dir), "utf8")) as { source?: string; manifest: ModelManifestData };
+    expect(saved.source).toBe(MODEL_MANIFEST_URL);
+    expect(saved.manifest.updatedAt).toBe("2026-11-05T00:00:00Z");
   });
 });
 

@@ -299,14 +299,13 @@ export function PeopleSection({ simple = false, startOpen = false }: { simple?: 
   };
 
   if (!canPairDevices(session)) return null;
-  const full = plan?.applies === true && plan.full;
   const portal = membership?.authority === "portal" ? <PortalPeople peopleUrl={membership.peopleUrl} people={people} /> : null;
   const content = (
     <>
       {emailOffered === false && (!simple || tried) && <p className="mb-3 rounded-lg border border-warning/25 bg-warning/5 px-3 py-2 text-[13px] text-ink-secondary">{t(membership?.pairingCodes === false ? "people.portalSignIn" : "people.notHosted")}</p>}
       <PeoplePlanSummary plan={plan} />
       <div data-people-actions className="flex flex-wrap items-center gap-2">
-        <button type="button" disabled={busy || full} aria-describedby={full ? "people-plan-full" : undefined} onClick={() => { setTried(true); setDialog({}); }} className="ui-button ui-button-primary">
+        <button type="button" disabled={busy} onClick={() => { setTried(true); setDialog({}); }} className="ui-button ui-button-primary">
           <Plus size={13} />{t("people.invite")}
         </button>
         <button type="button" onClick={() => void load()} disabled={loading || busy} aria-label={t("people.refresh")} title={t("people.refresh")} className="rounded-md p-1.5 text-ink-secondary hover:bg-control hover:text-ink disabled:opacity-50"><RefreshCw size={13} className={cn(loading && "animate-spin")} /></button>

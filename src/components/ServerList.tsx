@@ -111,6 +111,11 @@ export function ServerList({ saved, busy, sharingOffered, ownServers = [], appVe
         const share = ownServers.find((own) => own.id === entry.id);
         const showUpdate = status?.behind === true && appVersion !== null && !hidden.includes(`${entry.id}:${status.version}`);
         const renamer = renaming === entry.id ? onRename : undefined;
+        const canPair = byHand(entry) && status?.state !== "signedOut";
+        const canLend = entry.id !== "local" && !entry.home && !entry.cloud && !share && sharingOffered;
+        const canRename = Boolean(onRename) && byHand(entry);
+        const canRemove = entry.id !== "local" && !entry.home;
+        const hasActions = canPair || canLend || canRename || byHand(entry) || canRemove;
         return <div key={entry.id} data-server-row={entry.id} className="flex flex-col px-4 py-3">
           <div className="flex min-h-10 items-center gap-3">
             {/* A place shows the same mark as on the rail, in the nav and on Phone & devices: its 24 px badge. */}
@@ -124,14 +129,16 @@ export function ServerList({ saved, busy, sharingOffered, ownServers = [], appVe
             </div>
             {active ? <span className="shrink-0 text-[13px] leading-5 text-ink-secondary">{t("servers.current")}</span> :
               <button type="button" disabled={busy} aria-label={t("servers.switchTo", { name: entry.name })} onClick={() => onSwitch(entry.id)} className="ui-button shrink-0">{t("servers.switch")}</button>}
-            {byHand(entry) && status?.state !== "signedOut" && <button type="button" disabled={busy} onClick={() => pairAgain(entry)} className="settings-quiet shrink-0 cursor-pointer">{t("servers.pairAgain")}</button>}
-            {entry.id !== "local" && !entry.home && !entry.cloud && !share && sharingOffered && <button type="button" disabled={busy} aria-label={t("servers.computerAccessFor", { name: entry.name })} onClick={() => onComputerAccess(entry.id)} className="settings-quiet shrink-0 cursor-pointer">{t("servers.computerAccess")}</button>}
-            {onRename && byHand(entry) && <button type="button" disabled={busy} data-server-rename={entry.id} aria-label={t("servers.renameName", { name: entry.name })} onClick={() => setRenaming(entry.id)} className="settings-quiet shrink-0 cursor-pointer">{t("rail.rename")}</button>}
-            {byHand(entry) && <CopyAddress origin={entry.origin!} name={entry.name} />}
-            {entry.id !== "local" && !entry.home && <button type="button" disabled={busy} data-danger="" aria-label={t("servers.removeName", { name: entry.name })} title={t("servers.removeName", { name: entry.name })}
-              onClick={() => onForget(entry.id)} className="settings-quiet shrink-0 cursor-pointer">{t("remote.devices.removeShort")}</button>}
           </div>
-          {(renamer || share || showUpdate) && <div className="pl-11">
+          {(hasActions || renamer || share || showUpdate) && <div className="pl-11">
+            {hasActions && <div data-server-actions className="-ml-1.5 mt-1 flex flex-wrap items-center gap-x-1 gap-y-0.5">
+              {canPair && <button type="button" disabled={busy} onClick={() => pairAgain(entry)} className="settings-quiet cursor-pointer">{t("servers.pairAgain")}</button>}
+              {canLend && <button type="button" disabled={busy} aria-label={t("servers.computerAccessFor", { name: entry.name })} onClick={() => onComputerAccess(entry.id)} className="settings-quiet cursor-pointer">{t("servers.computerAccess")}</button>}
+              {canRename && <button type="button" disabled={busy} data-server-rename={entry.id} aria-label={t("servers.renameName", { name: entry.name })} onClick={() => setRenaming(entry.id)} className="settings-quiet cursor-pointer">{t("rail.rename")}</button>}
+              {byHand(entry) && <CopyAddress origin={entry.origin!} name={entry.name} />}
+              {canRemove && <button type="button" disabled={busy} data-danger="" aria-label={t("servers.removeName", { name: entry.name })} title={t("servers.removeName", { name: entry.name })}
+                onClick={() => onForget(entry.id)} className="settings-quiet cursor-pointer">{t("remote.devices.removeShort")}</button>}
+            </div>}
             {renamer && <ServerRename id={entry.id} name={entry.name} onRename={renamer} onDone={() => setRenaming(null)} />}
             {share && <ShareRow name={entry.name} share={share} busy={busy} onShare={(on) => onShare(entry.id, on)} onOpen={() => onComputerAccess(entry.id)} />}
             {showUpdate && <UpdateNote name={entry.name} status={status!} appVersion={appVersion!} onHide={() => setHidden((list) => [...list, `${entry.id}:${status!.version}`])} />}

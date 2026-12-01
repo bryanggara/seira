@@ -7,7 +7,7 @@ import type { NetworkInterfaceInfo } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { LinkOpened } from "../../../electron/device-link-protocol.mjs";
-import { gateChromeFlags, openGate, resolveTarget, type EgressGate, type GateTarget } from "./gate.ts";
+import { CONNECT_ATTEMPT_MS, gateChromeFlags, LOOKUP_TIMEOUT_MS, openGate, resolveTarget, sharedLookup, type EgressGate, type GateTarget, type Unresolved } from "./gate.ts";
 import { ownAddresses, refusalFor, type EgressRules, type Refusal } from "./policy.ts";
 
 // A public IPv4 address this machine holds, which no private range covers.
@@ -462,6 +462,104 @@ describe("egress gate", () => {
     await opened.close();
     if (!client.closed) await new Promise<void>((resolve) => client.once("close", () => resolve()));
     expect(client.closed).toBe(true);
+  });
+
+  it("limits one connection attempt to 10 seconds and a lookup to 5", () => {
+    expect(CONNECT_ATTEMPT_MS).toBe(10_000);
+    expect(LOOKUP_TIMEOUT_MS).toBe(5_000);
+  });
+
+  it("drops an attempt that does not connect in time and reaches the next address at once", async () => {
+    const reachable = NodeNet.createServer((socket) => socket.once("data", () => socket.end("reached")));
+    await new Promise<void>((resolve) => reachable.listen(0, "127.0.0.1", resolve));
+    const reachablePort = (reachable.address() as NodeNet.AddressInfo).port;
+    const dialed: string[] = [];
+    const opened = await openGate({
+      decide: async () => null,
+      resolve: async () => [{ address: "192.0.2.1", family: 4 }, { address: "127.0.0.1", family: 4 }],
+      connectAttemptMs: 50,
+      dial: ({ address }, to) => {
+        dialed.push(address);
+        return address === "192.0.2.1" ? new NodeNet.Socket() : NodeNet.connect({ host: address, port: to });
+      },
+    });
+    gates.push(opened);
+    const { code, socket } = await connectThrough(opened.port, domainTarget("slow-first.test", reachablePort));
+    socket.write("hello");
+    const answer = await new Promise<Buffer>((resolveAnswer, decline) => {
+      socket.once("data", resolveAnswer);
+      socket.once("close", () => decline(new Error("closed before an answer")));
+    }).catch(() => Buffer.alloc(0));
+    socket.destroy();
+    await new Promise<void>((resolve) => reachable.close(() => resolve()));
+    expect(code).toBe(0);
+    expect(dialed).toEqual(["192.0.2.1", "127.0.0.1"]);
+    expect(answer.toString()).toBe("reached");
+  });
+
+  it("answers host-unreachable, not refused, when every attempt times out", async () => {
+    const refusals: Array<[GateTarget, string]> = [];
+    const opened = await openGate({
+      decide: async () => null,
+      onRefusal: (target, reason) => refusals.push([target, reason]),
+      resolve: async () => [{ address: "192.0.2.1", family: 4 }, { address: "192.0.2.2", family: 4 }],
+      connectAttemptMs: 30,
+      dial: () => new NodeNet.Socket(),
+    });
+    gates.push(opened);
+    const { code, socket } = await connectThrough(opened.port, domainTarget("blackhole.test", 443));
+    socket.destroy();
+    expect(code).toBe(4);
+    expect(refusals).toEqual([]);
+  });
+
+  it("tells its owner why a name gave no addresses, and still answers host-unreachable", async () => {
+    const unresolved: Array<[GateTarget, Unresolved]> = [];
+    const refusals: Array<[GateTarget, string]> = [];
+    const answers = new Map<string, () => Promise<never[]>>([
+      ["gone.test", async () => []],
+      ["broken.test", async () => { throw new Error("ESERVFAIL"); }],
+      ["silent.test", () => new Promise<never[]>(() => {})],
+    ]);
+    const opened = await openGate({
+      decide: async () => null,
+      onRefusal: (target, reason) => refusals.push([target, reason]),
+      onUnresolved: (target, why) => unresolved.push([target, why]),
+      resolve: (host) => answers.get(host)!(),
+      lookupTimeoutMs: 40,
+    });
+    gates.push(opened);
+    for (const host of ["gone.test", "broken.test", "silent.test"]) {
+      const { code, socket } = await connectThrough(opened.port, domainTarget(host, 443));
+      socket.destroy();
+      expect(code, host).toBe(4);
+    }
+    expect(unresolved).toEqual([
+      [{ host: "gone.test", port: 443 }, "not-found"],
+      [{ host: "broken.test", port: 443 }, "not-found"],
+      [{ host: "silent.test", port: 443 }, "timed-out"],
+    ]);
+    expect(refusals).toEqual([]);
+  });
+
+  it("stops waiting for a lookup that never answers, and shares one lookup between concurrent requests for a name", async () => {
+    const asked: string[] = [];
+    const never = sharedLookup((host) => { asked.push(host); return new Promise(() => {}); }, 30);
+    const started = Date.now();
+    const [first, second] = await Promise.all([never("Hang.test"), never("hang.TEST")]);
+    expect(first).toEqual({ addresses: [], unresolved: "timed-out" });
+    expect(second).toBe(first);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(asked).toEqual(["Hang.test"]);
+
+    let calls = 0;
+    const quick = sharedLookup(async () => { calls++; return [{ address: "203.0.113.5", family: 4 }]; }, 1_000);
+    const [a, b] = await Promise.all([quick("a.test"), quick("A.test")]);
+    expect(a.addresses).toEqual([{ address: "203.0.113.5", family: 4 }]);
+    expect(b).toBe(a);
+    expect(calls).toBe(1);
+    await quick("a.test");
+    expect(calls, "an answer is not cached").toBe(2);
   });
 
   it("resolves localhost names as Chrome does, and literals as themselves", async () => {

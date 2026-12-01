@@ -49,9 +49,20 @@ export function openBot(
   const shared = teamThreadToOpen(bot, teamChats());
   if (shared) return openBotThread(dispatch, bot, shared, threadsShown);
   if (openOwnTeamChat(dispatch, bot, (threadId) => openBotThread(dispatch, bot, threadId, threadsShown))) return;
+  if (!bot.threadId) return openOwnChat(dispatch, bot, threadsShown);
   const opened = botOpensTo(bot, threadsShown);
   if (opened === bot.threadId) dispatch({ type: "select", id: bot.id });
   else openBotThread(dispatch, bot, opened, threadsShown);
+}
+
+/** A bot the server sends with no selected conversation, as on a shared computer to a member when it is someone else's:
+ * the person's newest open conversation with it, else a new one of their own. */
+function openOwnChat(dispatch: (action: Action) => void, bot: Pick<NotificationThreadOwner, "id" | "threadId" | "tasks"> & { yourAccess?: string }, threadsShown: boolean) {
+  const stamp = (task: RowThread) => task.updatedAt ?? task.createdAt ?? 0;
+  const newest = (bot.tasks ?? []).filter((task) => !task.routineRunId && task.archivedAt === undefined).sort((a, b) => stamp(b) - stamp(a))[0];
+  if (newest) openBotThread(dispatch, bot, newest.threadId, threadsShown);
+  else if (bot.yourAccess === "view") dispatch({ type: "select", id: bot.id });
+  else dispatch({ type: "newTask", botId: bot.id });
 }
 
 const markRank = (task: RowThread): number | null => {

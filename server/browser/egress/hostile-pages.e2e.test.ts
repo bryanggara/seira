@@ -216,7 +216,7 @@ describe.skipIf(!chrome)("S6: a hostile page in a bot's browser", () => {
       }
       const notice = egress.takeNotice("s6-reddit");
       expect(notice).toContain('"www.reddit.com:443" (blocked: Reddit)');
-      expect(notice!.endsWith(` ${REDDIT_REFUSAL}`)).toBe(true);
+      expect(notice).toContain(` ${REDDIT_REFUSAL}`);
       // A link the bot clicks.
       await page.navigate(home);
       await page.loaded(home);

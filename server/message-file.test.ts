@@ -89,6 +89,14 @@ describe("message-linked files", () => {
     })[0]).toBe("/current/project");
   });
 
+  it("gives a member's conversation only its own folder: no bot folder, no attachment store, no folder the owner chose", () => {
+    const owner = { senderWorkspace: "/app/workspace", attachments: "/app/attachments", configuredCwd: "/home/owner", extraRoots: ["/home/owner/.ssh"] };
+    expect(messageFileRoots({ ...owner, pinnedCwd: undefined, memberFolder: "/app/tasks/b/t" })).toEqual(["/app/tasks/b/t"]);
+    expect(messageFileRoots({ ...owner, pinnedCwd: "/home/owner/project", memberFolder: "/app/tasks/b/t" })).toEqual(["/app/tasks/b/t"]);
+    expect(messageFileRoots({ ...owner, pinnedCwd: undefined, memberFolder: null })).toEqual([]);
+    expect(messageFileRoots({ ...owner, pinnedCwd: undefined })).toEqual(["/home/owner", "/app/workspace", "/app/attachments", "/home/owner/.ssh"]);
+  });
+
   it("adds the folders opened for a turn after the conversation's own roots, and nothing without them", () => {
     const base = { senderWorkspace: "/app/workspace", attachments: "/app/attachments", pinnedCwd: "/proj" };
     const plain = messageFileRoots(base);

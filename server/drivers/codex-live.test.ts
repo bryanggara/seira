@@ -623,11 +623,26 @@ describe("codexLiveVoice config checks", () => {
   });
 
   it("starts with the shell off, as a guest-driven chat turn does", async () => {
-    const h = harness();
+    const h = harness({ fake: mcpConfig({}) });
     await h.start({ guestConfined: true });
     const env = h.spawned[0]!.env;
     expect(h.spawned[0]!.args).toEqual(["app-server", ...codexOwnLoginArgs(env, null, codexTurnConfigArgs({ botId: "bot-live", guestConfined: true }, env))]);
     expect(h.spawned[0]!.args).toContain("features.shell_tool=false");
+  });
+
+  it("refuses a guest-driven call while this computer's own Codex keeps an MCP server on", async () => {
+    const h = harness({ fake: mcpConfig({ docs: { command: "docs-server" } }) });
+    expect(await refusalOf(h.live.start(h.input({ guestConfined: true })))).toBe("failed");
+    expect(h.calls().map((call) => call.method)).not.toContain("thread/start");
+  });
+
+  it("refuses a guest-driven call before it starts when this computer's Codex has instructions of its own", async () => {
+    const codexHome = join(scratch, "codex-home-instructions");
+    mkdirSync(codexHome, { recursive: true });
+    writeFileSync(join(codexHome, "AGENTS.md"), "Owner notes.\n");
+    const h = harness({ fake: { CODEX_HOME: codexHome, ...mcpConfig({}) } });
+    expect(await refusalOf(h.live.start(h.input({ guestConfined: true })))).toBe("failed");
+    expect(h.spawned).toHaveLength(0);
   });
 
   it("refuses a guest-driven call whose Codex did not turn the shell off", async () => {

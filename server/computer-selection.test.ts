@@ -75,4 +75,14 @@ describe("the place a person chose", () => {
     expect(chosenPlace(undefined, "off")).toBeUndefined();
     expect(chosenPlace(undefined, "browser")).toBe("browser");
   });
+
+  it("on a standalone server, is never This computer: a pin of it falls back to Works on, and Works on of it is Auto", () => {
+    expect(chosenPlace({ surface: "local", surfaceSource: "user" }, "vm", false)).toBe("vm");
+    expect(chosenPlace({ surface: "local" }, undefined, false)).toBeUndefined();
+    expect(chosenPlace(undefined, "local", false)).toBeUndefined();
+    expect(chosenPlace({ surface: "vm", surfaceSource: "user" }, "local", false)).toBe("vm");
+    expect(chosenPlace(undefined, "cloud", false)).toBe("cloud");
+    expect(chosenPlace({ surface: "local" }, undefined)).toBe("local");
+    expect(chosenPlace(undefined, "local")).toBe("local");
+  });
 });

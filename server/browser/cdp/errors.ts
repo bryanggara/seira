@@ -54,7 +54,7 @@ export const staleRefError = (ref: string) =>
 
 // Chrome's answers when the target, frame, node or world a command names no longer exists.
 const GONE =
-  /Target closed|Session closed|No session with given id|No target with given id|Cannot find context with specified id|Execution context was destroyed|Inspected target navigated or closed|Could not find node with given id|No node with given id found|Node with given id does not belong to the document|Frame with the given id was not found|No frame for given id found|Cannot find default execution context|Node is detached from document/i;
+  /Target closed|Session closed|No session with given id|No target with given id|Cannot find context with specified id|Execution context was destroyed|Inspected target navigated or closed|Could not find node with given id|No node with given id found|No node found for given backend id|No node with given backend id|Node with given id does not belong to the document|Frame with the given id was not found|No frame for given id found|Cannot find default execution context|Node is detached from document/i;
 
 export function isGone(error: unknown): boolean {
   if (error instanceof DriverError) return error.code === "closed";

@@ -109,10 +109,17 @@ export class DepartmentAccess {
 
   /** `null` gives the person the whole team again. */
   set(entry: string, grant: StoredGrant | null): void {
+    this.setMany([[entry, grant]]);
+  }
+
+  /** Changes several people in one write of the file: either every change is saved or none is. */
+  setMany(changes: ReadonlyArray<readonly [entry: string, grant: StoredGrant | null]>): void {
     if (this.damaged) throw new Error("department access cannot be read");
     const next = { ...this.people };
-    if (grant === null) delete next[entry];
-    else next[entry] = normal(grant);
+    for (const [entry, grant] of changes) {
+      if (grant === null) delete next[entry];
+      else next[entry] = normal(grant);
+    }
     this.save(next);
   }
 

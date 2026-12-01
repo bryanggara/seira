@@ -597,6 +597,13 @@ const bridge = {
     // Cancel trial / Cancel plan and Keep my plan: the survey's words only; main names the Cloud from the verified session.
     cancelPlan: survey => ipcRenderer.invoke("cloud-account:cancelPlan", survey ?? null),
     keepPlan: () => ipcRenderer.invoke("cloud-account:keepPlan"),
+    // A team's people: ids, addresses and a role only, each as a string; main checks them against the verified session.
+    team: {
+      get: teamId => ipcRenderer.invoke("cloud-team:get", String(teamId)),
+      invite: (teamId, emails, role) => ipcRenderer.invoke("cloud-team:invite", String(teamId), Array.isArray(emails) ? emails.slice(0, 51).map(String) : [], String(role)),
+      revoke: (teamId, inviteId) => ipcRenderer.invoke("cloud-team:revoke", String(teamId), String(inviteId)),
+      remove: (teamId, accountId) => ipcRenderer.invoke("cloud-team:remove", String(teamId), String(accountId)),
+    },
     onState: cb => {
       const handler = (_event, state) => cb(state);
       ipcRenderer.on("cloud-account:state-changed", handler);
@@ -832,8 +839,18 @@ const bridge = {
     },
   },
   // Glance, the visor at the top of the screen: the page tells main what its bots do and answers what the person picks there.
+  // Whether Glance is on is this desktop's choice for every page of its window; a server's page changes it only from the
+  // person's click.
   glance: {
     feed: (feed) => { try { ipcRenderer.send("glance:feed", feed); } catch {} },
+    state: () => ipcRenderer.invoke("glance:state"),
+    set: (on) => isLocalPage || navigator.userActivation?.isActive === true
+      ? ipcRenderer.invoke("glance:set", on === true) : Promise.reject(new Error("Choose to turn Glance on or off.")),
+    onChange: (cb) => {
+      const handler = (_event, state) => cb({ on: state?.on === true });
+      ipcRenderer.on("glance:changed", handler);
+      return () => ipcRenderer.removeListener("glance:changed", handler);
+    },
     onAct: (handler) => {
       const listener = async (_event, message) => {
         const id = message && typeof message.id === "string" ? message.id : null;

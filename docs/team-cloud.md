@@ -5,6 +5,23 @@ A **Team Cloud** is one Cloud machine several people use: the shared home of a t
 machine's side: what the `team` role changes against a My Cloud ([cloud-pro.md](cloud-pro.md)), and the one rule that
 keeps people apart on it. The bot box ([bot-box.md](bot-box.md)) is what makes that rule hold against a bot with a shell.
 
+## Inviting from the desktop app
+
+A signed-in account sees its Seira Cloud teams in Settings → Plan & billing on the desktop app's own computer, without
+opening the website.
+
+- An Owner or Admin sees the team's people, waiting invites and seats, and cancels an invite or removes a person
+  (never the Owner). **Invite to <team>** takes many addresses at once (up to 50), a role (Admin or User) and sends them in
+  one request. The dialog shows the cost of an extra seat (monthly, and for the days left in the period) in rupiah and
+  marks addresses that are invalid, listed twice, already in the team or already invited. The result names who was
+  invited and who was refused, with a plain reason.
+- A plain member sees the team name and their role: no price, no invite.
+- An account with no team sees **Start a team**, which opens the team page on the website.
+- The account token stays in the Electron main process (`electron/cloud-team.mjs`). The page passes a team id, a person
+  or invite id, the addresses and a role; main checks each against the verified session (the team must list the account as
+  Owner or Admin) and sends the request to the configured Cloud only. An older Cloud lists owned teams without a role: the
+  app reads that as Owner.
+
 ## What a team sees
 
 - **Signing in.** Each person pairs from the app with a link the Admin signs for them; the machine shows the team's name

@@ -22,6 +22,7 @@ export const BOT_PROFILE_PATCH_FIELDS = [
   "title",
   "description",
   "soul",
+  "memberInstructions",
   "notifications",
   "avatarUrl",
   "avatarCrop",
@@ -58,6 +59,12 @@ export const profilePatchSchema = z.object({
       error: "standing instructions must be at most 24000 bytes",
     })
     .optional(),
+  memberInstructions: z
+    .string({ error: "memberInstructions must be a string" })
+    .refine((value) => Buffer.byteLength(value, "utf8") <= BOT_PROFILE_LIMITS.memberInstructions, {
+      error: "instructions for members must be at most 24000 bytes",
+    })
+    .optional(),
   notifications: z.boolean({ error: "notifications must be true or false" }).optional(),
   avatarUrl: z
     .union([botAvatarUrlSchema, z.literal(""), z.null()], {
@@ -88,6 +95,7 @@ export type BotProfilePatch = Partial<
     | "title"
     | "description"
     | "soul"
+    | "memberInstructions"
     | "notifications"
     | "avatarUrl"
     | "avatarCrop"

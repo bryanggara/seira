@@ -4,6 +4,17 @@ import { useEffect, useRef, useState } from "react";
 
 import { api, useStore, type ConfigStatus } from "@/state/store";
 import { t } from "@/lib/i18n";
+import type { MachineCapacityStatus } from "../../shared/machine-capacity-status";
+
+const capacityLine = (capacity: MachineCapacityStatus): string => {
+  const parts = [
+    capacity.memoryGb === undefined ? null : t("settings.capacity.memory", { gb: capacity.memoryGb }),
+    capacity.cpus === undefined ? null : t(capacity.cpus === 1 ? "settings.capacity.cpusOne" : "settings.capacity.cpus", { count: capacity.cpus }),
+    capacity.diskFreeGb === undefined ? null : t("settings.capacity.disk", { gb: capacity.diskFreeGb }),
+  ].filter((part): part is string => part !== null);
+  const atOnce = capacity.botsAtOnce === undefined ? null : t(capacity.botsAtOnce === 1 ? "settings.capacity.atOnceOne" : "settings.capacity.atOnce", { count: capacity.botsAtOnce });
+  return [parts.length ? t("settings.capacity.machine", { parts: parts.join(", ") }) : null, atOnce].filter(Boolean).join(" ");
+};
 
 const gbText = (gb: number | null | undefined) => (gb == null ? "" : String(gb));
 
@@ -21,7 +32,10 @@ export function BotMemorySettings() {
     if (!dirty) setValue(gbText(confirmed));
   }, [confirmed, dirty]);
 
-  if (!memory) return null;
+  const capacity = state.config?.machineCapacity;
+  const capacityText = capacity ? capacityLine(capacity) : "";
+  const capacityRow = capacityText ? <SettingRow title={t("settings.capacity.title")} subtitle={<span data-machine-capacity="">{capacityText}</span>}>{null}</SettingRow> : null;
+  if (!memory) return capacityRow;
   const fixed = memory.envGb !== null;
 
   const save = async () => {
@@ -61,6 +75,7 @@ export function BotMemorySettings() {
       : undefined;
 
   return (
+    <>
     <SettingRow title={t("settings.botMemory.title")} subtitle={t("settings.botMemory.subtitle")} message={note}>
       <span className="flex w-[160px] items-center gap-2 text-[13px] leading-5 text-ink-secondary">
         <input
@@ -91,5 +106,7 @@ export function BotMemorySettings() {
         {t("settings.botMemory.gb")}
       </span>
     </SettingRow>
+    {capacityRow}
+    </>
   );
 }

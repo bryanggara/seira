@@ -105,7 +105,12 @@ export class ModelManifestStore {
     this.diskChecked = true;
     try {
       if (!existsSync(this.cachePath) || statSync(this.cachePath).size > this.maxBytes * 2) return;
-      const raw = JSON.parse(readFileSync(this.cachePath, "utf8")) as { fetchedAtMs?: unknown; manifest?: unknown };
+      const raw = JSON.parse(readFileSync(this.cachePath, "utf8")) as { fetchedAtMs?: unknown; source?: unknown; manifest?: unknown };
+      // A list from another address can carry a later date than this address's own, and would then refuse every download.
+      if (raw.source !== MODEL_MANIFEST_URL) {
+        this.log("ignoring the cached manifest (downloaded from another address)");
+        return;
+      }
       const parsed = parseModelManifest(raw.manifest, { nowMs: this.now });
       if (!parsed.ok) {
         this.log(`ignoring the cached manifest (${parsed.error})`);
@@ -151,7 +156,7 @@ export class ModelManifestStore {
     this.lastAttemptMs = null;
     try {
       mkdirSync(dirname(this.cachePath), { recursive: true });
-      writeFileAtomic(this.cachePath, JSON.stringify({ fetchedAtMs: now, manifest: fetched }));
+      writeFileAtomic(this.cachePath, JSON.stringify({ fetchedAtMs: now, source: MODEL_MANIFEST_URL, manifest: fetched }));
     } catch (error) {
       this.log(`could not save the downloaded model list (${message(error)})`);
     }

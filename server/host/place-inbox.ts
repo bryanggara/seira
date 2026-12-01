@@ -68,8 +68,9 @@ export interface OpenCardRow { threadId: string; id: string; at: number; card: s
 export type InboxViewer = { kind: "owner" } | { kind: "guest"; key: string } | { kind: "nobody" };
 
 /** Who is asking on this server. Security: on someone's Cloud loopback is a bot's shell, never its owner, and a session that
- * isn't the owner's is a guest; a local service is nobody's either. */
-export function placeInboxViewer(auth: RequestAuth, cloud: { personal: boolean; owner(auth: RequestAuth): boolean; personOf(session: Extract<RequestAuth, { kind: "session" }>["session"]): string }): InboxViewer {
+ * isn't the owner's is a guest; a local service is nobody's either. A member of a shared desktop is a guest too. */
+export function placeInboxViewer(auth: RequestAuth, cloud: { personal: boolean; owner(auth: RequestAuth): boolean; personOf(session: Extract<RequestAuth, { kind: "session" }>["session"]): string; member?(auth: RequestAuth): boolean }): InboxViewer {
+  if (auth.kind === "session" && cloud.member?.(auth)) return { kind: "guest", key: cloud.personOf(auth.session) };
   if (cloud.personal && !cloud.owner(auth)) return auth.kind === "session" ? { kind: "guest", key: cloud.personOf(auth.session) } : { kind: "nobody" };
   return auth.kind === "loopback" && auth.trust === "service" ? { kind: "nobody" } : { kind: "owner" };
 }

@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { removeTempDir } from "../testing/cleanup.ts";
 import { LocalBackend } from "./backends.ts";
-import type { ChromeProcess } from "./chrome/launch.ts";
+import { FIRST_START_MS, type ChromeProcess, type LaunchOptions } from "./chrome/launch.ts";
 import { ProcessRegistry } from "./chrome/processes.ts";
 import { browserRoot, ensureProfile, profileDir } from "./chrome/profile.ts";
 import { SourceStillOpen } from "./chrome/seed.ts";
@@ -220,5 +220,47 @@ describe("a local browser's first open of a profile", () => {
     await expect(fx.open("bot:scout")).rejects.toBeInstanceOf(SourceStillOpen);
     expect(existsSync(join(profileDir(fx.dataDir, "bot:scout"), "Default"))).toBe(false);
     expect(readFileSync(join(earlier, "Default", "Cookies"), "utf8")).toBe("saved sign-in");
+  });
+});
+
+describe("how long a local browser's Chrome gets to answer", () => {
+  function launching(handshakeTimeoutMs?: number) {
+    const dataDir = mkdtempSync(join(tmpdir(), "seira-backends-test-"));
+    folders.push(dataDir);
+    const launched: LaunchOptions[] = [];
+    const local = new LocalBackend({
+      dataDir,
+      host: "desktop",
+      binary: async () => ({ path: "/fake/chrome", identity: { ...FAKE_IDENTITY } }),
+      screen: async () => ({ width: 1920, height: 1080, deviceScaleFactor: 1 }),
+      egressPort: async () => null,
+      ...(handshakeTimeoutMs === undefined ? {} : { handshakeTimeoutMs }),
+      launch: async (options) => {
+        launched.push(options);
+        const chrome = new FakeChrome();
+        const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => chrome.onClose(() => resolve({ code: 0, signal: null })));
+        const process: ChromeProcess = {
+          pid: 1, argv: [], transport: chrome, version: { product: "Chrome/153.0.8010.12", userAgent: "", protocolVersion: "1.3", revision: "" },
+          exited, output: () => "", close: async () => { chrome.exit(); return exited; }, kill: async () => { chrome.exit(); return exited; },
+        };
+        return process;
+      },
+    });
+    const open = async (key: string) => (await local.open({ key, mode: "headless", fresh: false, viewport: { width: 1280, height: 800 }, downloadDir: join(dataDir, "downloads") })).close();
+    return { launched, open };
+  }
+
+  it("gives a profile's first start the long handshake, and a later start the default", async () => {
+    const { launched, open } = launching();
+    await open("temp:first");
+    await open("temp:first");
+    expect(launched[0]!.handshakeTimeoutMs).toBe(FIRST_START_MS);
+    expect(launched[1]!.handshakeTimeoutMs).toBeUndefined();
+  });
+
+  it("keeps an explicit handshake time, also on a first start", async () => {
+    const { launched, open } = launching(7_000);
+    await open("temp:first");
+    expect(launched[0]!.handshakeTimeoutMs).toBe(7_000);
   });
 });

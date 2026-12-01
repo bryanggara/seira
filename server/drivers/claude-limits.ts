@@ -12,8 +12,29 @@ export interface ClaudeLimit {
   /** epoch seconds */
   resetsAt: number | null;
   /** The plan still had room: this model runs on extra usage and its credits are used up, so `resetsAt` is the
-   * billing period's reset and other models on the same account keep working. */
+   * billing period's reset and other models on the same account keep working. Never set while a window every model
+   * shares refuses the account. */
   credits?: true;
+}
+
+/** The plan windows every model on a Claude account draws on. */
+const SHARED_WINDOWS = ["five_hour", "seven_day"] as const;
+
+const epochSeconds = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+
+/** A window every model shares that refuses the account, the latest to reset when two do: the one the CLI names as
+ * limiting, or one its per-window state (`unifiedWindows`, 2.1.332) marks "rejected". Extra usage carries an account
+ * past such a window only while it has credits, so with none left every model is refused until that reset. */
+function sharedWindowRefusal(named: string | null, resetsAt: number | null, windows: unknown): { window: string; resetsAt: number | null } | null {
+  let refused: { window: string; resetsAt: number | null } | null = null;
+  for (const window of SHARED_WINDOWS) {
+    const raw = windows && typeof windows === "object" ? (windows as Record<string, unknown>)[window] : undefined;
+    const state = raw && typeof raw === "object" ? raw as Record<string, unknown> : undefined;
+    if (window !== named && state?.status !== "rejected") continue;
+    const one = { window, resetsAt: (window === named ? resetsAt : null) ?? epochSeconds(state?.resetsAt) };
+    if (!refused || (one.resetsAt ?? 0) > (refused.resetsAt ?? 0)) refused = one;
+  }
+  return refused;
 }
 
 /** The window refusing this account per the CLI's `rate_limit_info` ("allowed", "allowed_warning",
@@ -21,11 +42,14 @@ export interface ClaudeLimit {
  * 2.1.295), or null. A rejected window with extra usage in use still runs the turn on credits. */
 export function claudeLimitRefusal(info: unknown): ClaudeLimit | null {
   if (!info || typeof info !== "object") return null;
-  const { status, rateLimitType, resetsAt, isUsingOverage, errorCode, overageDisabledReason } = info as Record<string, unknown>;
+  const { status, rateLimitType, resetsAt, isUsingOverage, errorCode, overageDisabledReason, unifiedWindows } = info as Record<string, unknown>;
   if (status !== "rejected" || isUsingOverage === true) return null;
+  const window = typeof rateLimitType === "string" ? rateLimitType : null;
+  const shared = sharedWindowRefusal(window, epochSeconds(resetsAt), unifiedWindows);
+  if (shared) return shared;
   return {
-    window: typeof rateLimitType === "string" ? rateLimitType : null,
-    resetsAt: typeof resetsAt === "number" && Number.isFinite(resetsAt) && resetsAt > 0 ? resetsAt : null,
+    window,
+    resetsAt: epochSeconds(resetsAt),
     ...(errorCode === "credits_required" || overageDisabledReason === "out_of_credits" ? { credits: true as const } : {}),
   };
 }

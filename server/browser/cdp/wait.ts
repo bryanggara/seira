@@ -3,12 +3,13 @@
 // Copyright 2026 T3 Tools Inc., used under the MIT License
 // (third_party/t3-code/LICENSE).
 
+import { sanitizeUrl } from "../../browser-tool-shape.ts";
 import type { CdpSession, Params } from "./connection.ts";
 import { DriverError } from "./errors.ts";
 import { callOnNode, valueInWorld } from "./evaluate.ts";
 import type { FrameTree } from "./frames.ts";
 import { parseRef, type RefTable } from "./refs.ts";
-import { countSelector } from "./selectors.ts";
+import { countVisibleSelector } from "./selectors.ts";
 
 export type LoadState = "load" | "domcontentloaded" | "networkidle";
 
@@ -133,50 +134,90 @@ export interface WaitContext {
 
 const CONNECTED = "function () { return this.isConnected && (!this.checkVisibility || this.checkVisibility()); }";
 
-async function elementPresent(context: WaitContext, target: { ref?: string; selector?: string }): Promise<boolean> {
+const TEXT_ON_PAGE = (text: string) => `(() => {
+  const normal = (value) => String(value ?? "").replace(/\\s+/g, " ").trim().toLowerCase();
+  const body = document.body;
+  return body !== null && normal(body.innerText ?? body.textContent).includes(${JSON.stringify(text.replace(/\s+/g, " ").trim().toLowerCase())});
+})()`;
+
+const MESSAGE_PART_CHARS = 120;
+const cut = (value: string) => (value.length > MESSAGE_PART_CHARS ? `${value.slice(0, MESSAGE_PART_CHARS - 1)}…` : value);
+
+const FRAME_CHECK_MS = 2_000;
+
+/** False when the frame has not answered in time, so one stuck iframe cannot hold the poll past its timeout. */
+function frameAnswer(check: Promise<boolean>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), FRAME_CHECK_MS); });
+  return Promise.race([check, late]).finally(() => clearTimeout(timer));
+}
+
+/** Checks every frame; a frame whose last check is still open gets no second one. */
+function textOnPage(context: WaitContext, text: string): () => Promise<boolean> {
+  const expression = TEXT_ON_PAGE(text);
+  const open = new Map<string, Promise<boolean>>();
+  const check = (frameId: string): Promise<boolean> => {
+    const running = open.get(frameId);
+    if (running) return running;
+    const started = valueInWorld<boolean>(context.frames, frameId, expression).then((value) => value === true, () => false);
+    open.set(frameId, started);
+    void started.then(() => open.delete(frameId));
+    return started;
+  };
+  return async () => (await Promise.all(context.frames.all().map((frame) => frameAnswer(check(frame.id))))).some(Boolean);
+}
+
+async function elementVisible(context: WaitContext, target: { ref?: string; selector?: string }, wantGone: boolean): Promise<boolean> {
   const ref = target.ref ?? (target.selector !== undefined ? parseRef(target.selector) : null);
   if (ref) {
     try {
       return await callOnNode<boolean>(context.frames, context.refs.resolve(ref), CONNECTED);
     } catch (error) {
-      if (error instanceof DriverError && error.code === "stale-ref") throw error;
+      if (error instanceof DriverError && error.code === "stale-ref") {
+        if (wantGone) return false;
+        throw error;
+      }
       return false;
     }
   }
   if (target.selector === undefined) throw new DriverError("invalid-selector", "Name the element with a ref or a selector.");
   try {
-    return (await countSelector(context.frames, target.selector)) > 0;
+    return (await countVisibleSelector(context.frames, target.selector)) > 0;
   } catch (error) {
     if (error instanceof DriverError && error.code === "invalid-selector") throw error;
     return false;
   }
 }
 
+interface Condition {
+  holds(): Promise<boolean>;
+  unmet: string;
+}
+
 /** Every condition at once, checked every 100 ms; a navigation in between counts as not yet. */
 export async function waitFor(context: WaitContext, conditions: WaitConditions): Promise<void> {
   const timeoutMs = Math.min(Math.max(0, conditions.timeoutMs ?? DEFAULT_WAIT_MS), MAX_WAIT_MS);
-  const started = Date.now();
-  const checks: Array<() => Promise<boolean>> = [];
+  const checks: Condition[] = [];
   const { text, target, urlIncludes, load } = conditions;
-  if (text !== undefined) {
-    checks.push(() => valueInWorld<boolean>(context.frames, context.frames.mainFrameId, `(document.body ? document.body.innerText : "").includes(${JSON.stringify(text)})`).then((found) => found === true, () => false));
-  }
+  if (text !== undefined) checks.push({ holds: textOnPage(context, text), unmet: `text "${cut(text)}" is not on the page` });
   if (target !== undefined) {
     const wantGone = conditions.gone === true;
-    checks.push(async () => (await elementPresent(context, target)) !== wantGone);
+    const label = cut(target.ref ?? target.selector ?? "the element");
+    checks.push({ holds: async () => (await elementVisible(context, target, wantGone)) !== wantGone, unmet: wantGone ? `${label} is still visible` : `${label} is not visible` });
   }
-  if (urlIncludes !== undefined) checks.push(async () => context.url().includes(urlIncludes));
-  if (load !== undefined) checks.push(async () => context.lifecycle.reached(load));
-  if (conditions.ms !== undefined) {
-    const ms = Math.min(Math.max(0, conditions.ms), MAX_WAIT_MS);
-    if (ms > timeoutMs && checks.length) throw new DriverError("refused", `The wait of ${ms} ms is longer than its ${timeoutMs} ms timeout.`);
-    await sleep(ms);
-  }
+  if (urlIncludes !== undefined) checks.push({ holds: async () => context.url().includes(urlIncludes), unmet: `the address does not contain "${cut(urlIncludes)}"` });
+  if (load !== undefined) checks.push({ holds: async () => context.lifecycle.reached(load), unmet: `the page has not reached ${load}` });
+  if (conditions.ms !== undefined) await sleep(Math.min(Math.max(0, conditions.ms), MAX_WAIT_MS));
   if (!checks.length) return;
+  const started = Date.now();
   for (;;) {
-    const results = await Promise.all(checks.map((check) => check()));
+    const results = await Promise.all(checks.map((check) => check.holds()));
     if (results.every(Boolean)) return;
-    if (Date.now() - started >= timeoutMs) throw new DriverError("timeout", `Waited ${timeoutMs}ms without every condition holding.`);
+    if (Date.now() - started >= timeoutMs) {
+      const unmet = checks.filter((_, index) => !results[index]).map((check) => check.unmet).join("; ");
+      const address = sanitizeUrl(context.url());
+      throw new DriverError("timeout", `Waited ${timeoutMs} ms. Still not true: ${unmet}.${address ? ` The page is at ${cut(address)}.` : ""} Take a snapshot to see what the page shows.`);
+    }
     await sleep(POLL_MS);
   }
 }

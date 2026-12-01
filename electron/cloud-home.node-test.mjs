@@ -506,6 +506,8 @@ test("the session's teams are read with their role and their Cloud as the machin
   assert.deepEqual(parseCloudTeams([{ ...team, machine: { state: "what" } }])[0].machine, null, "a malformed machine is no machine, never the team's loss");
   assert.deepEqual(parseCloudTeams([{ ...team, name: "  Acme   Inc  " }])[0].name, "Acme Inc");
   assert.deepEqual(parseCloudTeams([team, { ...team, name: "Again" }]).length, 1, "the same id twice");
+  const { role: _role, ...older } = team;
+  assert.equal(parseCloudTeams([older])[0].role, "owner", "an older Cloud lists owned teams without a role");
   for (const bad of [{ ...team, role: "god" }, { ...team, name: "" }, { ...team, id: "" }, { ...team, id: "../x" }, { ...team, id: 7 }, { ...team, name: 7 }, null, "team", []]) {
     assert.deepEqual(parseCloudTeams([bad]), [], JSON.stringify(bad));
   }

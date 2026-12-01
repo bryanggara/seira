@@ -308,6 +308,43 @@ describe("augmentedPath", () => {
       rmSync(programFiles, { recursive: true, force: true });
     }
   });
+
+  it("runs an npm shim with the Node.js that was installed after launch on Windows", () => {
+    const realPlatform = process.platform;
+    const previous = { ProgramFiles: process.env.ProgramFiles, APPDATA: process.env.APPDATA, PATHEXT: process.env.PATHEXT };
+    const programFiles = mkdtempSync(join(tmpdir(), "seira-programfiles-"));
+    const appData = mkdtempSync(join(tmpdir(), "seira-appdata-"));
+    try {
+      Object.defineProperty(process, "platform", { value: "win32" });
+      process.env.ProgramFiles = programFiles;
+      process.env.APPDATA = appData;
+      process.env.PATHEXT = ".com;.exe;.bat;.cmd";
+      const npmDir = join(appData, "npm");
+      const nodeDir = join(programFiles, "nodejs");
+      mkdirSync(npmDir, { recursive: true });
+      writeFileSync(join(npmDir, "seirafake.cmd"), JS_SHIM.replace("node_modules\\pkg\\bin\\", ""));
+      writeFileSync(join(npmDir, "seirafake.js"), "");
+      resetPathCacheForTests();
+      expect(augmentedPath().split(delimiter)).not.toContain(nodeDir);
+      mkdirSync(nodeDir, { recursive: true });
+      writeFileSync(join(nodeDir, "node.exe"), "");
+      resetPathCache();
+      expect(augmentedPath().split(delimiter)).toContain(nodeDir);
+      expect(resolveCli("seirafake", ["--version"])).toEqual({
+        command: join(nodeDir, "node.exe"),
+        args: [join(npmDir, "seirafake.js"), "--version"],
+      });
+    } finally {
+      Object.defineProperty(process, "platform", { value: realPlatform });
+      for (const [name, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      resetPathCacheForTests();
+      rmSync(programFiles, { recursive: true, force: true });
+      rmSync(appData, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("userHome / harnessHome", () => {

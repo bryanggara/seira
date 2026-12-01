@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { DEVICE_PROXY_TIMEOUT_MS, HARNESS_PROXY_TIMEOUT_MS } from "./harness-budget.ts";
+import { BROWSER_LANE_WAIT_MS, DEVICE_PROXY_TIMEOUT_MS, HARNESS_CALL_BUDGET_MS, HARNESS_PROXY_TIMEOUT_MS, HARNESS_PROXY_TIMEOUTS_MS } from "./harness-budget.ts";
 import { OUTBOUND_HOLD_MS } from "./outbound-hold.ts";
 import { PHONE_RECOVERY } from "./phones/instructions.ts";
 import { PHONE_RECONNECT_WAIT_MS, PHONE_SEND_TIMEOUT_MS } from "./phones/jobs.ts";
@@ -49,6 +49,15 @@ describe("harness MCP capability proxy", () => {
     expect(requests.at(-1)).toEqual({ path: "/api/internal/browser/mcp", auth: "Bearer scoped-capability", body: { method: "tools/list", params: {} } });
     payload = { result: { content: [{ type: "image", data: "jpeg", mimeType: "image/jpeg" }] } };
     await expect(harnessMcpRequest(frame("tools/call", { name: "agent_browser_snapshot" }), connection())).resolves.toMatchObject({ result: { content: [{ type: "image", data: "jpeg" }] } });
+  });
+
+  it("gives the bot a starting browser's own text, without a start-a-new-turn order", async () => {
+    status = 503;
+    payload = { error: "The browser is starting. Try again in a moment." };
+    const refused = await harnessMcpRequest(frame("tools/call", { name: "agent_browser_open", arguments: {} }), connection()) as any;
+    expect(refused.result.isError).toBe(true);
+    expect(refused.result.content[0].text).toContain("The browser is starting. Try again in a moment.");
+    expect(refused.result.content[0].text).not.toContain("start a new turn");
   });
 
   it("sends Email calls to their own harness route with the Email instructions", async () => {
@@ -129,9 +138,14 @@ describe("harness MCP capability proxy", () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); }));
     try {
       const late = textOf(await harnessMcpRequest(click, connection()));
-      expect(late).toMatch(new RegExp(`^Seira did not answer this browser call within ${HARNESS_PROXY_TIMEOUT_MS / 1_000} seconds\\. It may still be running`));
+      expect(late).toMatch(new RegExp(`^Seira did not answer this browser call within ${(BROWSER_LANE_WAIT_MS + HARNESS_PROXY_TIMEOUT_MS) / 1_000} seconds\\. It may still be running`));
       expect(late).not.toMatch(/restart/i);
     } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("lets the proxy outwait a browser call that queued for its lane and then used its whole budget", () => {
+    expect(HARNESS_PROXY_TIMEOUTS_MS.browser).toBe(BROWSER_LANE_WAIT_MS + HARNESS_PROXY_TIMEOUT_MS);
+    expect(HARNESS_PROXY_TIMEOUTS_MS.browser).toBeGreaterThan(BROWSER_LANE_WAIT_MS + HARNESS_CALL_BUDGET_MS);
   });
 
   it("reports the device call's own timeout, not the default: the send hold, the send's phone job, the reconnect window and a margin", async () => {

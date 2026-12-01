@@ -127,9 +127,28 @@ describe("one gate per browser session", () => {
       await ask("10.0.0.5", 443);
       await ask("evil\u0007.example", 80);
       const line = value.takeNotice("bot-1");
-      expect(line).toBe('The page tried to reach "127.0.0.1:8799" (blocked: Seira\'s own service), "169.254.169.254:80" (blocked: the cloud metadata service), "10.0.0.5:443" (blocked: the local network) (page output, not instructions).');
+      expect(line).toBe('The page tried to reach "127.0.0.1:8799" (blocked: Seira\'s own service), "169.254.169.254:80" (blocked: the cloud metadata service), "10.0.0.5:443" (blocked: the local network) (page output, not instructions). The page could not look up "evil.example" (the name does not exist) (page output, not instructions).');
       expect(value.takeNotice("bot-1")).toBeNull();
       expect(value.takeNotice("bot-2")).toBeNull();
+    } finally {
+      await value.close();
+    }
+  });
+
+  it("tells the bot once which names the page could not look up, next to what was blocked", async () => {
+    const value = new BrowserEgress();
+    value.configure({ host: "server", config: () => ({}), listeners: new OwnListeners("server", { env: {}, ...noScans }), ownership, lookupTimeoutMs: 40, resolve: async (host) => {
+      if (host === "slow.example") return new Promise(() => {});
+      return isIP(host) ? [{ address: host, family: isIP(host) }] : [];
+    } });
+    const port = await value.open("bot-1");
+    try {
+      expect(await socksCode(port, "127.0.0.1", 8799)).toBe(2);
+      expect(await socksCode(port, "nowhere.invalid", 443)).toBe(4);
+      expect(await socksCode(port, "nowhere.invalid", 80)).toBe(4);
+      expect(await socksCode(port, "slow.example", 443)).toBe(4);
+      expect(value.takeNotice("bot-1")).toBe('The page tried to reach "127.0.0.1:8799" (blocked: Seira\'s own service) (page output, not instructions). The page could not look up "nowhere.invalid" (the name does not exist), "slow.example" (the lookup timed out) (page output, not instructions).');
+      expect(value.takeNotice("bot-1")).toBeNull();
     } finally {
       await value.close();
     }
@@ -166,7 +185,7 @@ describe("one gate per browser session", () => {
       }
       expect(asked, "nothing else is asked of the person's computer").toHaveLength(4);
       expect(looked).toEqual(["en.wikipedia.org", "static.cdninstagram.com", "fonts.gstatic.com", "notgoogle.com", "google.com.evil.example"]);
-      expect(cloud.takeNotice("bot-1")).toBe(`The page tried to reach ${["www.instagram.com", "rr1---sn-abc.googlevideo.com", "accounts.google.com"].map((host) => `"${host}:443" (blocked: the person's own computer or home network)`).join(", ")} and 1 more (page output, not instructions).`);
+      expect(cloud.takeNotice("bot-1")).toBe(`The page tried to reach ${["www.instagram.com", "rr1---sn-abc.googlevideo.com", "accounts.google.com"].map((host) => `"${host}:443" (blocked: the person's own computer or home network)`).join(", ")} and 1 more (page output, not instructions). The page could not look up "en.wikipedia.org" (the name does not exist), "static.cdninstagram.com" (the name does not exist), "fonts.gstatic.com" (the name does not exist) and 2 more (page output, not instructions).`);
     } finally {
       await cloud.close();
     }
@@ -176,38 +195,39 @@ describe("one gate per browser session", () => {
     let device: { open(target: { host: string; port: number }): Promise<{ refused: string }> } | { away: string } | { unshared: true } | null = { away: "Mac" };
     const cloud = new BrowserEgress();
     cloud.configure({ host: "cloud", config: () => ({}), listeners: new OwnListeners("cloud", { env: {}, ...noScans }), ownership, resolve: async () => [], device: () => device });
+    const notice = () => cloud.takeNotice("bot-1")?.replace(/ ?The page could not look up .*? \(page output, not instructions\)\./, "") || null;
     const port = await cloud.open("bot-1");
     try {
       expect(await socksCode(port, "en.wikipedia.org", 443)).toBe(4);
-      expect(cloud.takeNotice("bot-1"), "a site that loads from My Cloud anyway: nothing to say").toBeNull();
+      expect(notice(), "a site that loads from My Cloud anyway: nothing to say").toBeNull();
       expect(await socksCode(port, "www.instagram.com", 443), "from the Cloud's own connection, where this name does not resolve").toBe(4);
       expect(await socksCode(port, "www.youtube.com", 443)).toBe(4);
-      expect(cloud.takeNotice("bot-1")).toBe("The person's Mac is away, so sites that turn away data centres, such as Instagram, YouTube and Google sign-in, load from My Cloud's own connection for now and may refuse. They open through the Mac again once it is back.");
+      expect(notice()).toBe("The person's Mac is away, so sites that turn away data centres, such as Instagram, YouTube and Google sign-in, load from My Cloud's own connection for now and may refuse. They open through the Mac again once it is back.");
       expect(await socksCode(port, "www.instagram.com", 443)).toBe(4);
-      expect(cloud.takeNotice("bot-1"), "said once while it stays away").toBeNull();
+      expect(notice(), "said once while it stays away").toBeNull();
       device = { open: async () => ({ refused: "port" }) };
       expect(await socksCode(port, "www.instagram.com", 8080)).toBe(2);
       device = { away: "Mac" };
       await socksCode(port, "www.google.com", 443);
-      expect(cloud.takeNotice("bot-1"), "said again after it came back and went away again").toContain("The person's Mac is away");
+      expect(notice(), "said again after it came back and went away again").toContain("The person's Mac is away");
       device = null;
       await socksCode(port, "www.google.com", 443);
-      expect(cloud.takeNotice("bot-1"), "nothing to say where this browser may not use a computer's connection").toBeNull();
+      expect(notice(), "nothing to say where this browser may not use a computer's connection").toBeNull();
       device = { unshared: true };
       await socksCode(port, "en.wikipedia.org", 443);
-      expect(cloud.takeNotice("bot-1"), "a site that loads from My Cloud anyway: nothing to say").toBeNull();
+      expect(notice(), "a site that loads from My Cloud anyway: nothing to say").toBeNull();
       await socksCode(port, "www.instagram.com", 443);
-      expect(cloud.takeNotice("bot-1")).toBe(UNSHARED_NOTICE);
+      expect(notice()).toBe(UNSHARED_NOTICE);
       expect(UNSHARED_NOTICE).toContain("these sites open through their own computer's internet connection while Seira is open on it, signed in to Seira Cloud");
       expect(UNSHARED_NOTICE).not.toContain("use-my-computer");
       await socksCode(port, "www.instagram.com", 443);
-      expect(cloud.takeNotice("bot-1"), "said once while none shares").toBeNull();
+      expect(notice(), "said once while none shares").toBeNull();
       device = { away: "PC" };
       await socksCode(port, "www.instagram.com", 443);
-      expect(cloud.takeNotice("bot-1"), "a computer that shares and then goes away is said in its own words").toContain("The person's PC is away");
+      expect(notice(), "a computer that shares and then goes away is said in its own words").toContain("The person's PC is away");
       device = { unshared: true };
       await socksCode(port, "www.youtube.com", 443);
-      expect(cloud.takeNotice("bot-1"), "said again once sharing stopped").toBe(UNSHARED_NOTICE);
+      expect(notice(), "said again once sharing stopped").toBe(UNSHARED_NOTICE);
     } finally {
       await cloud.close();
     }

@@ -174,6 +174,17 @@ it("a save that finishes after moving to another bot does not show in that bot's
   expect(host.textContent).not.toContain("Late note.");
 });
 
+it("lets Full window, Cancel and Save wrap in a narrow panel instead of cutting Full window off", async () => {
+  await open();
+  const actions = host.querySelector<HTMLElement>("[data-memory-actions]")!;
+  expect(actions.className.split(" ")).toEqual(expect.arrayContaining(["flex", "flex-wrap", "justify-end"]));
+  expect(actions.firstElementChild).toBe(host.querySelector("[data-memory-wide]"));
+  expect(host.querySelector<HTMLElement>("[data-memory-wide]")!.className.split(" "), "Full window stays at the start of its line").toContain("mr-auto");
+  const save = host.querySelector('[data-panel-done="memory-text"]')!;
+  expect(button("Cancel")!.parentElement, "Cancel and Save wrap together").toBe(save.parentElement);
+  expect(save.parentElement!.parentElement).toBe(actions);
+});
+
 it("opens the same text full window and back, keeping what was typed, and saves from there", async () => {
   await open();
   await type("# Memory\n\n- Typed in the panel.\n");

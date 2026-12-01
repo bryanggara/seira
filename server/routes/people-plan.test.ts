@@ -3,8 +3,9 @@ import { once } from "node:events";
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { PremiumPrice } from "../../shared/people-plan.ts";
 import { json, readBody } from "../harness/http.ts";
 import { createPeopleLimit, type PeopleSession } from "../people-limit.ts";
 import { TEAM_KEY_ENV, TEAM_KEY_FILE } from "../plan-key.ts";
@@ -25,7 +26,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await removeTempDir(dir);
 });
 
-async function fixture(env: NodeJS.ProcessEnv = {}) {
+async function fixture(env: NodeJS.ProcessEnv = {}, premiumPrice?: () => Promise<PremiumPrice | null>) {
   const dataDir = mkdtempSync(join(tmpdir(), "seira-people-route-"));
   dirs.push(dataDir);
   const state = { sessions: [] as PeopleSession[], revoked: [] as string[] };
@@ -36,7 +37,7 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
   });
   people.admit("boss@corp.test");
   const audits: unknown[] = [];
-  const route = createPeoplePlanRoutes({ people, audit: (_auth, _req, row) => audits.push(row) });
+  const route = createPeoplePlanRoutes({ people, premiumPrice, audit: (_auth, _req, row) => audits.push(row) });
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? "/", "http://host").pathname;
     void route({ req, res, url: new URL(req.url ?? "/", "http://host"), path, method: req.method ?? "GET", auth: {} as never, json, readBody }).then((out) => {
@@ -60,6 +61,39 @@ describe("people plan routes", () => {
     const { call } = await fixture();
     const reply = await call("GET", "/api/people/plan");
     expect(reply).toMatchObject({ status: 200, body: { applies: true, plan: "free", limit: 5, people: 1 } });
+  });
+
+  const PRICE: PremiumPrice = { amount: 12345, currency: "IDR", interval: "month" };
+
+  it("adds the Premium price on the free plan", async () => {
+    const { call } = await fixture({}, async () => PRICE);
+    expect((await call("GET", "/api/people/plan")).body).toMatchObject({ plan: "free", premiumPrice: PRICE });
+  });
+
+  it("leaves the price out when it is unknown", async () => {
+    const { call } = await fixture({}, async () => null);
+    expect((await call("GET", "/api/people/plan")).body).not.toHaveProperty("premiumPrice");
+  });
+
+  it("does not ask for the price on Premium", async () => {
+    const asked = vi.fn(async () => PRICE);
+    const { call } = await fixture({ [TEAM_KEY_ENV]: pair.mint({ issuedAt: NOW, expiresAt: NOW + 90 * DAY }) }, asked);
+    const reply = await call("GET", "/api/people/plan");
+    expect(reply.body).toMatchObject({ plan: "premium" });
+    expect(reply.body).not.toHaveProperty("premiumPrice");
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("does not ask for the price where the plan does not apply", async () => {
+    const asked = vi.fn(async () => PRICE);
+    const dataDir = mkdtempSync(join(tmpdir(), "seira-people-route-"));
+    dirs.push(dataDir);
+    const people = createPeopleLimit({ dataDir, env: {}, publicKeys: [pair.publicKey], lists: () => ({ admins: [], members: [] }), sessions: () => [], revoke: () => {}, applies: false, enterpriseUnlimited: () => false });
+    const route = createPeoplePlanRoutes({ people, premiumPrice: asked });
+    const out = { status: 0, body: null as unknown };
+    await route({ req: {} as never, res: {} as never, url: new URL("http://h/api/people/plan"), path: "/api/people/plan", method: "GET", auth: {} as never, json: (_res: unknown, status: number, body: unknown) => { out.status = status; out.body = body; }, readBody } as never);
+    expect(out.body).toMatchObject({ applies: false });
+    expect(asked).not.toHaveBeenCalled();
   });
 
   it("AC-09 saves a valid key to team-key with owner-only mode and records customer and end date only", async () => {

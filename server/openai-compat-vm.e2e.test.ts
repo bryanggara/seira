@@ -150,6 +150,7 @@ beforeAll(async () => {
   child = spawn(process.execPath, [
     "--experimental-strip-types",
     "--import", pathToFileURL(join(ROOT, "server/testing/group-local-vm-hooks.mjs")).href,
+    "--import", pathToFileURL(join(ROOT, "server/testing/desktop-parent.mjs")).href,
     join(ROOT, "server/index.ts"),
   ], {
     cwd: ROOT,
@@ -161,7 +162,7 @@ beforeAll(async () => {
       TEMP: fixtureHome, TMP: fixtureHome, TMPDIR: fixtureHome,
       SEIRA_PORT: String(port), SEIRA_WEBHOOK_PORT: String(port + 1), SEIRA_STATIC_DIR: ui,
       SEIRA_TEST_VM_STATE: stateFile, SEIRA_EXTRA_PATH: fakebin,
-      SEIRA_USER_DATA: join(fixtureHome, "user-data"),
+      SEIRA_USER_DATA: join(fixtureHome, "user-data"), SEIRA_TEST_DESKTOP_CUA_CONNECTION: join(fixtureHome, "user-data", "cua-connection.json"),
       ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
     },
     stdio: ["ignore", "pipe", "pipe"],

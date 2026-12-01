@@ -592,9 +592,16 @@ export function execCli(
     clearTimeout(deadline);
     cb(err ?? (timedOut ? cutOffError(cli, opts.timeout) : null), stdout, stderr);
   };
-  const child = hosted
-    ? execHosted(hosted, opts, done)
-    : execFile(resolved.command, resolved.args, { ...opts, env, windowsHide: true, encoding: "utf8" }, done);
+  let child: ChildProcess;
+  try {
+    child = hosted
+      ? execHosted(hosted, opts, done)
+      : execFile(resolved.command, resolved.args, { ...opts, env, windowsHide: true, encoding: "utf8" }, done);
+  } catch (error) {
+    // Node throws some spawn refusals (EINVAL for a .cmd on Windows) instead of reporting them on the child.
+    queueMicrotask(() => cb(error instanceof Error ? error : new Error(String(error)), "", ""));
+    return;
+  }
   // Node (24) calls back only once the child exits, and a CLI wrapper that traps SIGTERM outlives the timeout's signal.
   // Only the child is stopped: execFile starts no process group, so a grandchild that ignores SIGTERM can outlive it.
   // When its timeout fires after the child exited but before Node saw the exit, Node (24) drops the output and still
@@ -630,6 +637,10 @@ export function cliVersionReader(cli: string): (err: Error | null, stdout: strin
       last = null;
       return { reason: `\`${cli}\` could not run --version. Check its file permissions.` };
     }
+    if (failure?.code === "EINVAL") {
+      last = null;
+      return { reason: `Seira could not start \`${cli}\`. If you just installed Node.js or \`${cli}\`, quit Seira and open it again, then check again.` };
+    }
     if (last && (timedOut || !err || typeof failure?.code === "number")) return { version: last };
     return { reason: timedOut
       ? `\`${cli}\` took longer than ${CLI_VERSION_TIMEOUT_MS / 1000} seconds to answer --version. The machine may be busy; check again.`
@@ -650,6 +661,8 @@ export function describeSpawnFailure(err: NodeJS.ErrnoException, cli: string, cw
   }
   if (err.code === "EACCES" || err.code === "EPERM")
     return { message: `\`${cli}\` isn't executable — check its file permissions`, setup: true };
+  if (err.code === "EINVAL")
+    return { message: `Seira could not start \`${cli}\`. If you just installed Node.js or \`${cli}\`, quit Seira and open it again.`, setup: true };
   if (err.code === "ENAMETOOLONG")
     return {
       message: `\`${cli}\` received too much launch data for Windows; update this provider or pass its prompt through stdin/a file`,

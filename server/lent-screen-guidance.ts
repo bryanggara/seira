@@ -11,26 +11,26 @@ export const LENT_SCREEN_BROWSING =
 
 /** The person may be using the computer while a bot does: background actions run, foreground ones wait for them to step away. */
 export const LENT_SCREEN_BACKGROUND =
-  "The person may be using this computer while you work. Act in the background so you never take their mouse or keyboard: give the app's pid and window_id (from launch_app or list_windows) and act on elements from get_window_state. A call with delivery_mode \"foreground\", scope \"desktop\", drag, bring_to_front or no window waits until they have stepped away.";
+  "The person may be using their computer while you work. Act in the background so you never take their mouse or keyboard: give the app's pid and window_id (from launch_app or list_windows) and act on elements from get_window_state. A call with delivery_mode \"foreground\", scope \"desktop\", drag, bring_to_front or no window waits until they have stepped away.";
 
 export const LENT_BROWSER_NO_ENDPOINT =
-  "This computer's browser has no DevTools endpoint, and setting one up is not part of a lent screen, so get_browser_state and the browser_* tools cannot drive it: do not retry them. Use the screen instead: launch_app with urls opens the page in the person's own browser; read it with get_window_state and act with click, type_text and press_key.";
+  "Their computer's browser has no DevTools endpoint, and setting one up is not part of a lent screen, so get_browser_state and the browser_* tools cannot drive it: do not retry them. Use the screen instead: launch_app with urls opens the page in the person's own browser; read it with get_window_state and act with click, type_text and press_key.";
 
 /** cua-driver 0.12.6 and 0.28.2 name a browser that needs browser_prepare with these codes. */
 const NEEDS_SETUP = /\bbrowser_(?:requires_setup|route_unavailable)\b/u;
 
 const RAW_FAILURES: ReadonlyArray<[RegExp, string]> = [
   [/\bspawn\b.*\bcua-driver(?:\.exe)?\b.*\b(?:ENOENT|EPERM|EACCES|EBUSY|UNKNOWN)\b|\bcua-driver binary not found\b/iu,
-    "Computer control could not start on this computer: its helper, cua-driver, is missing or blocked. Tell the person in one sentence: Windows Security may have quarantined it, so on that PC open Windows Security → Virus & threat protection → Protection history, restore or allow cua-driver.exe (or reinstall Seira), then restart Seira. Do not retry until they say it is fixed."],
+    "Computer control could not start on their computer: its helper, cua-driver, is missing or blocked. Tell the person in one sentence: Windows Security may have quarantined it, so on that PC open Windows Security → Virus & threat protection → Protection history, restore or allow cua-driver.exe (or reinstall Seira), then restart Seira. Do not retry until they say it is fixed."],
   [/^Computer-control transport closed$/u,
-    "Computer control stopped on this computer because its helper exited and Seira is restarting it by itself, so try the action once more in a few seconds, and if it fails the same way, tell the person to quit and reopen Seira on that computer (on Windows, after restoring cua-driver.exe from Windows Security's Protection history if it was quarantined)."],
+    "Computer control stopped on their computer because its helper exited and Seira is restarting it by itself, so try the action once more in a few seconds, and if it fails the same way, tell the person to quit and reopen Seira on that computer (on Windows, after restoring cua-driver.exe from Windows Security's Protection history if it was quarantined)."],
   [/^Computer control is unavailable\. Enable it in the local app and grant OS permissions first\.$/u,
-    "Computer control is not running on this computer. Tell the person in one sentence to open Seira on it: on Windows, restore cua-driver.exe if Windows Security quarantined it (Protection history) or reinstall; on a Mac, allow Accessibility and Screen Recording for Seira. Then try again."],
+    "Computer control is not running on their computer. Tell the person in one sentence to open Seira on it: on Windows, restore cua-driver.exe if Windows Security quarantined it (Protection history) or reinstall; on a Mac, allow Accessibility and Screen Recording for Seira. Then try again."],
   // Older desktops say this for any failed screen check, though it is rarely a person.
   [/^This computer is in use locally or held by a person\. Wait, then observe it again before acting\.$/u,
-    "This computer did not let this call use its screen, so it was not performed. Another bot on it may be using the screen, or Seira on it could not check; it is not necessarily a person. Try again in a minute; if it keeps saying this, tell the person to update Seira on that computer, or quit and reopen it."],
+    "Their computer did not let this call use its screen, so it was not performed. Another bot on it may be using the screen, or Seira on it could not check; it is not necessarily a person. Try again in a minute; if it keeps saying this, tell the person to update Seira on that computer, or quit and reopen it."],
   [/^fetch failed$/u,
-    "Seira on this computer is not answering its own screen-control check. Tell the person to restart Seira on that computer, then try again."],
+    "Seira on their computer is not answering its own screen-control check. Tell the person to restart Seira on that computer, then try again."],
 ];
 
 function textOf(result: ToolResult): string {

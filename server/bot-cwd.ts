@@ -32,6 +32,13 @@ export function folderToFollow(bot: { id: string; cwd?: string }, threadId: stri
   return isOwnThreadFolder(threadCwd, bot.id, threadId) ? bot.cwd : undefined;
 }
 
+/** Whether a conversation lets go of the folder it holds on this turn: a member's conversation on a shared computer works
+ * only in its own folder, so any other folder it holds is given up. */
+export function folderToLeave(botId: string, threadId: string, threadCwd: string | null | undefined,
+  opts: { worksInFolders: boolean; ownFolderOnly: boolean }): boolean {
+  return opts.ownFolderOnly && opts.worksInFolders && threadCwd !== undefined && !isOwnThreadFolder(threadCwd, botId, threadId);
+}
+
 /** A conversation's folder a teammate may be sent to: one that still exists, outside Seira's own data (a bot's private workspace).
  * The path as given and where it really leads are both checked against the data root as it really resolves too, and a
  * link is shared as the folder it resolved to at check time, so retargeting it afterwards cannot move a shared task. */

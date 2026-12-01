@@ -206,3 +206,11 @@ it("asks the admins when nobody on the team owns the bot", () => {
   render(createElement(AskToChat, { bot: bot({ id: "orphan", createdBy: "gone@acme.test" }) }));
   expect(host.querySelector("[data-ask-to-chat]")!.textContent).toBe("Ask an admin to chat");
 });
+
+it("lets a long Ask to chat wrap inside the bar on a phone", () => {
+  render(createElement(AskToChat, { bot: bot({ id: "orphan", createdBy: "gone@acme.test" }) }));
+  const classes = host.querySelector<HTMLElement>("[data-ask-to-chat]")!.className.split(" ");
+  expect(classes).toEqual(expect.arrayContaining(["max-w-full", "text-center"]));
+  expect(classes).not.toContain("shrink-0");
+  expect(classes).not.toContain("whitespace-nowrap");
+});

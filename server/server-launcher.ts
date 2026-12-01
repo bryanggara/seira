@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { boxMemory, heapSizeArgs, type BoxMemory } from "./box-memory.ts";
+import { dropRootIfAsked } from "./container-user.ts";
 import { containerInit, execUnderInit, UNDER_IMAGE_INIT } from "./container-init.ts";
 import { createContainerTunnel } from "./container-tunnel.ts";
 import { clearRecordsFromEarlierRunOfThisContainer } from "./data-dir-lease.ts";
@@ -83,6 +84,7 @@ if (isEntry()) {
   if (init.line) console.warn(init.line);
   if (init.exec) execUnderInit(init.exec);
   delete process.env[UNDER_IMAGE_INIT];
+  dropRootIfAsked();
   const dataDir = process.env.SEIRA_DATA_DIR || join(homedir(), ".seira");
   try {
     // A container starts with nothing of its own running: a lease its earlier run left is a dead server's.

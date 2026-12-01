@@ -53,7 +53,7 @@ Seira ships a recent Chrome for the bot browser. A website can still refuse it a
 3. Start Seira with `SEIRA_CHROME_PATH` set to that path.
 
 ```bash
-SEIRA_CHROME_PATH=/usr/bin/chromium ./Seira-<version>-x86_64.AppImage
+SEIRA_CHROME_PATH="$(command -v chromium)" ./Seira.AppImage
 ```
 
 Quit Seira completely before you start it again. The bot browser uses the browser that you named until you start Seira without `SEIRA_CHROME_PATH`. Use a full Chrome or Chromium. A headless shell is not accepted. If the path does not exist, Seira ignores it and uses its own browser.

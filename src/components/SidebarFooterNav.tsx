@@ -10,6 +10,7 @@ import { ui } from "@/lib/ui-anchor";
 import type { UiPlaceId } from "../../shared/ui-places";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { useWebPanels } from "@/lib/web-panel-preferences";
+import { useSharedDesktopMember } from "@/lib/shared-desktop-member";
 import { useSidebarToolsLayout, type SidebarDensity } from "@/lib/sidebar-preferences";
 import { useStore } from "@/state/store";
 
@@ -155,7 +156,8 @@ export function SidebarFooterNav({
     icon={(active) => <Zap size={iconSize} className={tone(active)} />}
     onClick={() => dispatch({ type: "showRoutines", view: "list" })}
   />;
-  const boardRow = advanced && !iconsOnly ? null : <NavRow
+  const sharedMember = useSharedDesktopMember();
+  const boardRow = (advanced && !iconsOnly) || sharedMember ? null : <NavRow
     id="board"
     ui={ui("sidebar.board")}
     label={t("sidebar.nav.board")}

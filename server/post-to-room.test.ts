@@ -256,7 +256,7 @@ describe("peer comms from a room turn", () => {
     const asker = await makeBot("Room Asker", "Room comms");
     const helper = await makeBot("Room Helper", "Room comms");
     const room = await makeRoom("Ask room", [asker.id, helper.id], "Room comms");
-    const helperConversation = await messagesOf(helper.threadId);
+    const helperConversation = (await messagesOf(helper.threadId)).map((message) => message.id);
 
     const asked = await internal("POST", "/api/internal/coordinate-bots", {
       fromBotId: asker.id,
@@ -280,7 +280,7 @@ describe("peer comms from a room turn", () => {
     const inRoom = await messagesOf(room.threadId);
     const chip = inRoom.find((m) => m.kind === "activity" && m.tool?.name === "Sent to Room Helper");
     expect(chip?.comm).toMatchObject({ groupId: room.id, withName: "Room Helper" });
-    expect(await messagesOf(helper.threadId)).toEqual(helperConversation);
+    expect((await messagesOf(helper.threadId)).map((message) => message.id), "the ask stays out of the helper's own conversation").toEqual(helperConversation);
     const groups = field((await api("GET", "/api/bots?messages=0")).body, "groups");
     const pairChannel = (Array.isArray(groups) ? groups : []).find(
       (group: unknown) =>

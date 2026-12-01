@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import type { AdminActionRow } from "../admin-activity.ts";
-import { VisibleSet, type Viewer } from "../bot-visibility.ts";
+import { MAX_VISIBILITY_PEOPLE, VisibleSet, type Viewer } from "../bot-visibility.ts";
 import type { BotVisibility } from "../../shared/wire.ts";
 import { DepartmentAccess } from "../department-access.ts";
 import type { RequestAuth } from "../request-auth.ts";
@@ -15,6 +15,8 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 let counter = 0;
 
 function fixture(options: { elsewhere?: boolean; content?: string } = {}) {
+  // Like the production setter: the bot changes in memory first, then the save runs. `failOn` says which calls (1, 2, ...) have a save that throws.
+  const store = { calls: 0, failOn: (_call: number) => false, saved: new Map<string, unknown>() };
   const path = join(root, `grants-${counter++}.json`);
   if (options.content !== undefined) writeFileSync(path, options.content);
   const access = new DepartmentAccess(path);
@@ -25,6 +27,7 @@ function fixture(options: { elsewhere?: boolean; content?: string } = {}) {
   const bots: Array<{ id: string; name: string; threadId: string; section?: string; visibility?: unknown }> = [{ id: "s", name: "Sam", threadId: "t-s", section: "Sales" }, { id: "f", name: "Fin", threadId: "t-f", section: "Finance" }, { id: "g", name: "Gus", threadId: "t-g" }];
   const rows: Array<Omit<AdminActionRow, "at" | "actor">> = [];
   const admitted: Array<{ id: string; visibility: BotVisibility }> = [];
+  const announced: string[][] = [];
   const host = createDepartmentAccessHost({
     access,
     sections: () => state.sections,
@@ -36,9 +39,17 @@ function fixture(options: { elsewhere?: boolean; content?: string } = {}) {
     closeStreams: (matches) => closed.push(emails.filter(matches)),
     bots: () => bots,
     record: (written) => { rows.push(...written); },
-    setAudience: (id, visibility) => { admitted.push({ id, visibility }); const bot = bots.find((one) => one.id === id); if (bot) bot.visibility = visibility; },
+    setAudience: (id, visibility) => {
+      admitted.push({ id, visibility });
+      const bot = bots.find((one) => one.id === id);
+      if (bot) bot.visibility = visibility;
+      store.calls += 1;
+      if (store.failOn(store.calls)) throw new Error("disk full");
+      store.saved.set(id, visibility);
+    },
+    announceAudiences: (ids) => { announced.push([...ids]); },
   });
-  return { host, access, state, forget, closed, path, bots, admitted, rows };
+  return { host, access, state, forget, closed, path, bots, admitted, announced, rows, store };
 }
 const names = (host: ReturnType<typeof fixture>["host"], email: string | undefined) => { const grant = host.grantFor(email); return grant && [...grant.departments.keys()].sort(); };
 const member = (email: string) => ({ kind: "session", scopes: ["client"], session: { email } }) as unknown as RequestAuth;
@@ -46,6 +57,16 @@ const member = (email: string) => ({ kind: "session", scopes: ["client"], sessio
 describe("who sees which departments", () => {
   it("gives a person with no grant the whole team", () => {
     expect(fixture().host.grantFor("ada@acme.test")).toBeNull();
+  });
+
+  it("says whether limits are set, so a member with no address can be held back", () => {
+    const { host } = fixture();
+    expect(host.limited()).toBe(false);
+    host.change({ entry: "ada@acme.test", departments: ["Sales"] });
+    expect(host.limited()).toBe(true);
+    // Nothing limits a server where the grants live elsewhere; a grant file that cannot be read counts as set.
+    expect(fixture({ elsewhere: true }).host.limited()).toBe(false);
+    expect(fixture({ content: "{ not json" }).host.limited()).toBe(true);
   });
 
   it("maps a grant's ids to the departments' current names, General as an empty name", () => {
@@ -507,5 +528,227 @@ describe("relaying a message for a limited person", () => {
   it("refuses when the grants cannot be read", () => {
     const { host } = fixture({ content: "{ broken" });
     expect(host.relayRefusal(sales(), ADA, false)).toBe(refusal);
+  });
+});
+
+describe("changing the access of several people at once", () => {
+  const sales = { departments: [{ name: "Sales", level: "chat" }], bots: [] };
+
+  it("writes every grant in one write and runs the commit after them", () => {
+    const { host, access, rows } = fixture();
+    const order: string[] = [];
+    const write = vi.spyOn(access, "setMany");
+    const result = host.changeMany({ entries: ["ada@acme.test", "bob@acme.test"], access: sales }, () => { order.push(`commit with ${Object.keys(access.all()).length} grants`); });
+    expect(result).toEqual({ ok: true });
+    expect(order).toEqual(["commit with 2 grants"]);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(rows.filter((row) => row.action === "people.update").map((row) => row.target)).toEqual([{ kind: "person", name: "ada@acme.test" }, { kind: "person", name: "bob@acme.test" }]);
+  });
+
+  it("changes nothing and does not commit when one entry is refused", () => {
+    const { host, access } = fixture();
+    const commit = vi.fn();
+    const result = host.changeMany({ entries: ["ada@acme.test", "bob@acme.test"], access: { departments: [{ name: "Nowhere", level: "chat" }], bots: [] } }, commit);
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    expect(access.all()).toEqual({});
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("puts the grants and the bot audiences back when the commit throws", () => {
+    const { host, access, bots, admitted } = fixture();
+    access.set("old@acme.test", { departments: [{ id: "team:sales", level: "view" }], bots: [] });
+    bots[0]!.visibility = { people: ["x@acme.test"] };
+    const result = host.changeMany({ entries: ["ada@acme.test", "bob@acme.test"], access: { departments: [], bots: [{ id: "s", level: "chat" }] }, admitBots: true }, () => { throw new Error("disk full"); });
+    expect(result).toEqual({ ok: false, status: 500, error: "Nothing was saved. Try again." });
+    expect(Object.keys(access.all())).toEqual(["old@acme.test"]);
+    expect(bots[0]!.visibility).toEqual({ people: ["x@acme.test"] });
+    // Widened for each entry in turn, then put back once.
+    expect(admitted.map((one) => one.visibility)).toEqual([{ people: ["x@acme.test", "ada@acme.test"] }, { people: ["x@acme.test", "ada@acme.test", "bob@acme.test"] }, { people: ["x@acme.test"] }]);
+  });
+
+  it("adds up the audiences of the entries that join one bot, and refuses when the bot is full", () => {
+    const { host, bots } = fixture();
+    bots[0]!.visibility = { people: Array.from({ length: MAX_VISIBILITY_PEOPLE - 1 }, (_, index) => `p${index}@acme.test`) };
+    const commit = vi.fn();
+    const bot = { departments: [], bots: [{ id: "s", level: "chat" }] };
+    expect(host.changeMany({ entries: ["ada@acme.test", "bob@acme.test"], access: bot, admitBots: true }, commit)).toEqual({ ok: false, status: 400, error: "That bot is shared with too many people already." });
+    expect(commit).not.toHaveBeenCalled();
+    expect(host.changeMany({ entries: ["ada@acme.test"], access: bot, admitBots: true }, commit)).toEqual({ ok: true });
+    expect(commit).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the whole team back to an entry that had a grant, and skips one that had none", () => {
+    const { host, access } = fixture();
+    access.set("ada@acme.test", { departments: [{ id: "team:sales", level: "chat" }], bots: [] });
+    expect(host.changeMany({ entries: ["ada@acme.test", "bob@acme.test"], access: null }, () => {})).toEqual({ ok: true });
+    expect(access.all()).toEqual({});
+  });
+
+  it("only runs the commit where grants live elsewhere, and refuses a grant there", () => {
+    const { host, access } = fixture({ elsewhere: true });
+    const commit = vi.fn();
+    expect(host.changeMany({ entries: ["ada@acme.test"], access: sales }, commit)).toMatchObject({ ok: false, status: 409 });
+    expect(commit).not.toHaveBeenCalled();
+    expect(host.changeMany({ entries: ["ada@acme.test"], access: null }, commit)).toEqual({ ok: true });
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(access.all()).toEqual({});
+  });
+
+  it("refuses with a grant file it cannot read, and does not commit", () => {
+    const { host } = fixture({ content: "{ broken" });
+    const commit = vi.fn();
+    expect(host.changeMany({ entries: ["ada@acme.test"], access: sales }, commit)).toMatchObject({ ok: false, status: 409 });
+    expect(commit).not.toHaveBeenCalled();
+  });
+});
+
+describe("a failed invite and the state it leaves", () => {
+  const sales = { departments: [{ name: "Sales", level: "chat" }], bots: [] };
+  const twoBots = { departments: [], bots: [{ id: "s", level: "chat" }, { id: "g", level: "chat" }] };
+  const saved = (path: string) => new DepartmentAccess(path).all();
+  const MAY_REMAIN = "The invite failed and some of it may still be saved. Check the audience of each bot and the access of each person you invited, then try again.";
+
+  it("puts back a bot whose setter changed it and then threw, in memory and in the saved copy", () => {
+    const { host, access, path, bots, store, rows, closed, announced } = fixture();
+    bots[0]!.visibility = { people: ["x@acme.test"] };
+    store.saved.set("s", bots[0]!.visibility);
+    store.failOn = (call) => call === 1; // The first call assigns, then its save throws.
+    const commit = vi.fn();
+    const result = host.changeMany({ entries: ["ada@acme.test"], access: { departments: [], bots: [{ id: "s", level: "chat" }] }, admitBots: true }, commit);
+    expect(result).toEqual({ ok: false, status: 500, error: "Nothing was saved. Try again." });
+    expect(bots[0]!.visibility).toEqual({ people: ["x@acme.test"] });
+    expect(store.saved.get("s")).toEqual({ people: ["x@acme.test"] });
+    expect(access.all()).toEqual({});
+    expect(saved(path)).toEqual({});
+    expect(commit).not.toHaveBeenCalled();
+    // Nothing is logged or announced for a change that did not last.
+    expect(rows).toEqual([]);
+    expect(closed).toEqual([]);
+    expect(announced).toEqual([]);
+  });
+
+  it("announces the new audiences one time, after the commit, and not when the commit fails", () => {
+    const { host, bots, announced, store } = fixture();
+    bots[0]!.visibility = { people: ["x@acme.test"] };
+    bots[2]!.visibility = { people: ["x@acme.test"] };
+    const order: string[] = [];
+    const first = host.changeMany({ entries: ["ada@acme.test", "bob@acme.test"], access: twoBots, admitBots: true }, () => { order.push(`commit after ${store.calls} setters, ${announced.length} announced`); });
+    expect(first).toEqual({ ok: true });
+    expect(order).toEqual(["commit after 4 setters, 0 announced"]);
+    expect(announced).toEqual([["s", "g"]]);
+
+    const second = fixture();
+    second.bots[0]!.visibility = { people: ["x@acme.test"] };
+    expect(second.host.changeMany({ entries: ["ada@acme.test"], access: twoBots, admitBots: true }, () => { throw new Error("disk full"); })).toMatchObject({ ok: false, status: 500 });
+    expect(second.announced).toEqual([]);
+  });
+
+  it("keeps the invite when the announcement itself fails", () => {
+    const f = fixture();
+    f.bots[0]!.visibility = { people: ["x@acme.test"] };
+    const failing = createDepartmentAccessHost({
+      access: f.access, sections: () => f.state.sections, keyOf: (name) => name, ensureKey: (name) => name, elsewhere: () => false,
+      visible: () => { throw new Error("not used"); }, forgetVisibility() {}, closeStreams() {}, bots: () => f.bots, record() {},
+      setAudience: (id, visibility) => { f.bots.find((one) => one.id === id)!.visibility = visibility; },
+      announceAudiences: () => { throw new Error("stream closed"); },
+    });
+    const commit = vi.fn();
+    expect(failing.changeMany({ entries: ["ada@acme.test"], access: { departments: [], bots: [{ id: "s", level: "chat" }] }, admitBots: true }, commit)).toEqual({ ok: true });
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(f.access.all()["ada@acme.test"]).toBeDefined();
+    expect(f.bots[0]!.visibility).toEqual({ people: ["x@acme.test", "ada@acme.test"] });
+  });
+
+  it("puts back every bot it reached when a later setter fails", () => {
+    const { host, bots, store, path } = fixture();
+    bots[0]!.visibility = { people: ["x@acme.test"] };
+    bots[2]!.visibility = { people: ["y@acme.test"] };
+    store.saved.set("s", bots[0]!.visibility);
+    store.saved.set("g", bots[2]!.visibility);
+    store.failOn = (call) => call === 2; // "s" is widened and saved; "g" is widened, then its save throws.
+    const result = host.changeMany({ entries: ["ada@acme.test"], access: twoBots, admitBots: true }, () => {});
+    expect(result).toEqual({ ok: false, status: 500, error: "Nothing was saved. Try again." });
+    expect(bots.map((bot) => bot.visibility)).toEqual([{ people: ["x@acme.test"] }, undefined, { people: ["y@acme.test"] }]);
+    expect(store.saved.get("s")).toEqual({ people: ["x@acme.test"] });
+    expect(store.saved.get("g")).toEqual({ people: ["y@acme.test"] });
+    expect(saved(path)).toEqual({});
+  });
+
+  it("does not say nothing was saved when a bot cannot be put back, and keeps the grants that limit the person", () => {
+    const { host, bots, store, path, rows, closed, forget } = fixture();
+    bots[0]!.visibility = { people: ["x@acme.test"] };
+    store.failOn = () => true; // The setter keeps changing the bot and keeps failing to save.
+    const commit = vi.fn();
+    const result = host.changeMany({ entries: ["ada@acme.test"], access: { departments: [], bots: [{ id: "s", level: "chat" }] }, admitBots: true }, commit);
+    expect(result).toEqual({ ok: false, status: 500, error: MAY_REMAIN });
+    expect(commit).not.toHaveBeenCalled();
+    // The sign-in entry was never written (the commit did not run), and the grant that limits the person is still there.
+    expect(Object.keys(saved(path))).toEqual(["ada@acme.test"]);
+    expect(rows).toEqual([]);
+    // The person the change names reads the access again when they connect.
+    expect(closed).toEqual([["ada@acme.test"]]);
+    expect(forget).toHaveBeenCalled();
+  });
+
+  describe("a change of one entry", () => {
+    const one = { entry: "ada@acme.test", access: { departments: [], bots: [{ id: "s", level: "chat" }, { id: "g", level: "chat" }] }, admitBots: true };
+
+    it("puts back the grant and the first bot when the second setter changes a bot and throws", () => {
+      const { host, access, path, bots, store, rows, closed, announced, forget } = fixture();
+      for (const bot of bots) { bot.visibility = { people: ["x@acme.test"] }; store.saved.set(bot.id, bot.visibility); }
+      store.failOn = (call) => call === 2;
+      expect(host.change(one)).toEqual({ ok: false, status: 500, error: "Nothing was saved. Try again." });
+      expect(bots.map((bot) => bot.visibility)).toEqual(bots.map(() => ({ people: ["x@acme.test"] })));
+      expect([...store.saved.values()]).toEqual(bots.map(() => ({ people: ["x@acme.test"] })));
+      expect(access.all()).toEqual({});
+      expect(saved(path)).toEqual({});
+      expect(rows).toEqual([]);
+      expect(closed).toEqual([]);
+      expect(announced).toEqual([]);
+      expect(forget).toHaveBeenCalled();
+    });
+
+    it("never answers ok when a bot cannot be put back, keeps the limiting grant, and closes the person's streams", () => {
+      const { host, path, bots, store, rows, closed, announced, forget } = fixture();
+      bots[0]!.visibility = { people: ["x@acme.test"] };
+      store.failOn = () => true;
+      expect(host.change(one)).toEqual({ ok: false, status: 500, error: MAY_REMAIN });
+      expect(Object.keys(saved(path))).toEqual(["ada@acme.test"]);
+      expect(rows).toEqual([]);
+      expect(announced).toEqual([]);
+      expect(closed).toEqual([["ada@acme.test"]]);
+      expect(forget).toHaveBeenCalled();
+    });
+
+    it("announces one time after a good change, and keeps the 409 refusal first", () => {
+      const { host, bots, announced, forget } = fixture();
+      bots[0]!.visibility = { people: ["x@acme.test"] };
+      bots[2]!.visibility = { people: ["x@acme.test"] };
+      expect(host.change(one)).toEqual({ ok: true });
+      expect(announced).toEqual([["s", "g"]]);
+      expect(forget).toHaveBeenCalled();
+      const elsewhere = fixture({ elsewhere: true });
+      expect(elsewhere.host.change(one)).toMatchObject({ ok: false, status: 409 });
+      expect(elsewhere.admitted).toEqual([]);
+    });
+  });
+
+  it("says so when the grants cannot be put back, after it put the bots back", () => {
+    const { host, access, bots, store } = fixture();
+    bots[0]!.visibility = { people: ["x@acme.test"] };
+    const real = access.setMany.bind(access);
+    vi.spyOn(access, "setMany").mockImplementationOnce(real).mockImplementationOnce(() => { throw new Error("disk full"); });
+    const result = host.changeMany({ entries: ["ada@acme.test"], access: { departments: [], bots: [{ id: "s", level: "chat" }] }, admitBots: true }, () => { throw new Error("list not saved"); });
+    expect(result).toEqual({ ok: false, status: 500, error: MAY_REMAIN });
+    expect(bots[0]!.visibility).toEqual({ people: ["x@acme.test"] });
+    expect(store.saved.get("s")).toEqual({ people: ["x@acme.test"] });
+  });
+
+  it("puts back a plain grant change when the commit fails and no bot was touched", () => {
+    const { host, access, path } = fixture();
+    const result = host.changeMany({ entries: ["ada@acme.test"], access: sales }, () => { throw new Error("list not saved"); });
+    expect(result).toEqual({ ok: false, status: 500, error: "Nothing was saved. Try again." });
+    expect(access.all()).toEqual({});
+    expect(saved(path)).toEqual({});
   });
 });

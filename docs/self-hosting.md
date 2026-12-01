@@ -626,6 +626,9 @@ and the small helper programs that give it its tools:
 | Each bot that is working | 6 or more | about 45, more while it runs commands | about 700 MB |
 | Each open browser | about 13 | about 165 | about 400 MB |
 
+These memory values are budgets. On a 2 vCPU server with small tasks, the
+measured memory was lower: see [Benchmarks](benchmarks.md#results-real-models-on-a-small-vps).
+[Capacity and limits](capacity.md) has the CPU of one job and the jobs that fit on a small server.
 An engine stays loaded for ten minutes after its bot's last turn, so count
 the bots that work within the same ten minutes, not only in the same second.
 Leave room for the commands bots run: budget about 80 per working bot.
@@ -680,12 +683,15 @@ engine would not fit, and starts it by itself when there is room:
 
 | Value | What it does |
 | --- | --- |
-| unset | In a container with a memory or process limit: a number worked out from those limits (below). Anywhere else: no limit, as before. |
-| `auto` | The worked-out number on any self-hosted server, with or without a container limit. |
+| unset | On a Linux server, in a container or not: a number worked out from the memory and the process limit (below). On Windows and macOS: no limit. |
+| `auto` | The worked-out number on any self-hosted server. |
 | a number | That many turns at once. The live checks on memory and processes still apply. |
 | `off` or `0` | No waiting at all. |
 
-The worked-out number is the smaller of two: the memory limit less a tenth
+At start the server logs one line that names `SEIRA_TURNS_MAX_RUNNING=off`, the way to turn the waiting off. A server
+with a lot of memory and many bots can see turns wait where they did not wait before: set a larger number, or `off`.
+
+The worked-out number is the smaller of two: the memory (the container's limit, or the machine's) less a tenth
 (at least 320 MB), divided by 700 MB for an engine; and the process limit
 less a tenth (at least 32) and 40 for the server, divided by 60. A 4 GB
 container runs 5 turns at once, an 8 GB one 10; a process limit of 512 allows
@@ -770,6 +776,69 @@ under one kernel limit, as the desktop app does
 provider that hosts it, not in this container, so its desktop and browser
 use none of the container's processes or memory. Only the built-in browser
 described above runs here.
+
+### Railway
+
+Railway runs the published image as a service. You do not need a terminal.
+
+1. Create a service from the image `ghcr.io/seira-bot/seira:v<version>`.
+   Use a release tag, not `latest`, so that a redeploy keeps the version.
+2. Attach a volume at `/data`.
+3. Set these variables:
+
+   | Variable | Value | Why |
+   | --- | --- | --- |
+   | `SEIRA_SETUP_CODE` | 12 random symbols from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` | The code for the first admin sign-in. |
+   | `SEIRA_LAN` | `1` | Railway's proxy reaches the container from a private address (100.64/10). |
+   | `PORT` | `8799` | Railway sends the public domain's traffic to this port. |
+   | `RAILWAY_RUN_UID` | `0` | Railway mounts the volume as root, so the container starts as root. |
+   | `SEIRA_DROP_ROOT` | `1` | The server gives `/data` to the `seira` user and continues as that user. |
+   | `SEIRA_PUBLIC_URL` | `https://${{RAILWAY_PUBLIC_DOMAIN}}` | The links that the server prints use the public address. |
+
+4. Generate a public domain for the service. Set the health check path to
+   `/api/health`.
+5. Deploy. Open the domain in a browser and type the code from
+   `SEIRA_SETUP_CODE` on the sign-in page. This browser is now the first
+   admin.
+6. Install and sign in the engines from Settings → AI → Providers.
+
+**The setup code.** `SEIRA_SETUP_CODE` works on any self-hosted server,
+also with Docker or Podman, when you have no terminal for `seira pair`.
+Make the code on your own computer:
+
+```bash
+node -e "const a='23456789ABCDEFGHJKLMNPQRSTUVWXYZ';console.log(Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>a[b%32]).join(''))"
+```
+
+- The server refuses a code that is easy to guess, such as an example from
+  these docs or a code with few different symbols.
+- It works once. The server keeps a hash of each used code in its data
+  folder, and does not open that code again after a restart or a redeploy.
+- It works only while the server has no admin. When an admin signs in in
+  any other way, the code stops working.
+- It expires 7 days after the server first opens it, also across restarts.
+  To use a setup code after that, set a new value and redeploy.
+- If the right code stops working before you use it, redeploy.
+- The server removes it from its environment at start, so the processes
+  that it starts do not inherit it. The log never shows it.
+- The desktop app, a hosted workspace and a Seira Cloud home ignore it.
+
+To sign in again after you lose the only admin browser, open a shell in the
+service (`railway ssh`) and run `seira pair`.
+
+**Starting as root.** `SEIRA_DROP_ROOT=1` has an effect only when the
+container starts as root. Then the server changes the owner of `/data` and
+of the data folder to `seira` when root owns them (not the files in them),
+and runs as `seira`. If it cannot become `seira`, it stops with one line
+that says why. Without the variable, nothing changes.
+
+**Limits on Railway.**
+
+- Bots run without the bubblewrap sandbox, as in every container install.
+  Use the service for yourself only.
+- Other services cannot send webhooks to it: the webhook receiver is not on
+  the public domain.
+- Per-bot Linux desktops (**Local VM**) are not available.
 
 ## From source
 
@@ -1248,6 +1317,33 @@ You can also start from the sidebar. Open the menu of a department and choose
 this bot**. The dialog opens with that department or bot already ticked. These
 two entries show only to an admin on a server that signs people in by email.
 
+Inviting also works in the desktop app, after you add the server with **Connect
+to a server**. On the desktop app's own computer, turn on **Share this computer**
+first (below). To work with a larger group, start a Team on Seira Cloud, or run
+Seira on a server of your own and invite them there.
+
+### Share this computer
+
+In the desktop app, Settings → People has a **Share this computer** card. It is
+off by default and nothing changes until you turn it on.
+
+1. Choose **Turn on**. The first time, sign in with your Seira account: enter your
+   email and the 8-digit code we send.
+2. Seira gives this computer a public https address. The card shows it.
+3. Choose **Invite**. Each invite link uses that address. People sign in with a
+   code that Seira sends to their email, with no mail setup on your side.
+4. Choose **Turn off** to stop the address and sign everyone out. The list of
+   people stays.
+
+Access stops while this computer sleeps or the app is closed. Phone access uses
+the same connection, so turn it off before you turn on sharing. The Free plan
+allows 5 people. A Premium key removes the limit.
+
+You can also ask a bot in your own chat, for example "invite name@company.com
+to Sales, can chat". The bot posts a card that names the person, the role and the
+access. Nothing changes until you tap **Apply**, in the desktop app or on a phone
+paired with full access. A bot of a person who is not an admin cannot invite.
+
 To change what a person can reach, choose **Change access** on their row.
 If you invite a person by address to a bot that is shared with only some people,
 Seira adds the person to those people, after you confirm.
@@ -1298,6 +1394,8 @@ SEIRA_TEAM_KEY="seira-team.…"
   If the server cannot save this removal, it says so and removes nobody. If it
   cannot read `sign-in-removed.json` in the data folder, an `@domain` entry
   alone lets nobody in until you fix or delete that file.
+  If the server stops while it removes a person, the next start finishes the
+  removal: the person loses the place and the open sessions.
 - An address that only `SEIRA_SIGNIN_EMAILS`, `SEIRA_SIGNIN_MEMBER_EMAILS`, a
   hand edit of `config.json` or `seira fleet users add` lists also counts from
   its first sign-in. An address that Settings or `seira access add` adds counts
@@ -1417,6 +1515,8 @@ When someone opens the app, the server downloads the project's public announceme
 plain GET with nothing of yours in it. Its pages may show one of the cards in the corner: product news, a tip, or a
 sponsor's offer, each once per person ([docs/announcements.md](announcements.md)). Set `SEIRA_DISABLE_ANNOUNCEMENTS=1`
 in the server's environment to never download them and never show those cards.
+Set `SEIRA_DISABLE_ANNOUNCEMENT_COUNTS=1` to keep the cards but never send the anonymous count of how many devices saw
+or used each card ([what it sends](announcements.md#counting)).
 
 ## Attachment storage
 
@@ -2114,9 +2214,11 @@ is newer than the one it reports), and asks before it puts back data from an
 update an earlier run left unfinished.
 [Every step, the rollback and the exit codes](deploy-vps.md#update).
 
-For the npm service there is no one-command updater yet:
-[do the same steps by hand](deploy-vps.md#paths-a-and-c-npm-with-the-service-above-the-same-steps-by-hand),
-as the service user while the server is stopped. For a foreground invocation,
+The npm service gets the same button, and the same steps with a way back, from
+`deploy/service-update-runner.sh --install`
+([how](deploy-vps.md#paths-a-and-c-npm-with-the-service-above-one-command-with-a-way-back)).
+A server with either runner also updates by itself when no bot is working, at
+most once in 6 hours; `SEIRA_AUTO_UPDATE=off` stops that. For a foreground invocation,
 `npx --yes @seira-bot/seira@X.Y.Z serve --public-url https://seira.example.com` selects a particular published
 release; replace `X.Y.Z` with that version.
 
@@ -2185,3 +2287,15 @@ computer and are not part of a workspace backup.
 As a server starts, the doctor reads `messages.db` through and copies it before
 a checkpoint only while it and its write-ahead log come to 256 MB or less, so an update never waits on a large database;
 `seira doctor --data` does both at any size.
+
+### A bots.json or groups.json that does not load
+
+When `bots.json` or `groups.json` is in the data folder and does not read as a
+list (cut short, empty, not JSON, or a file this user cannot read), the server does
+not start. It prints one line, exits with code 1, and does not change the file.
+The server never replaces `bots.json` with the default bot, and never replaces
+`groups.json` with an empty list of rooms. When it can read the file, it keeps a
+copy as `bots.json.damaged-<id>` or `groups.json.damaged-<id>` in the same folder
+(one copy for each content). Restore the file from a backup, fix its
+permissions, or move it away, then start the server again. A data folder with no
+`bots.json` or no `groups.json` starts as a new place.

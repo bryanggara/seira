@@ -1,6 +1,6 @@
 // No sudo, no shell, no terminal: the package name comes from the driver's own install descriptor, never a request, and
 // npm runs with a fixed argument list as this process's user into an app-owned prefix.
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statfsSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { EngineInstall, StandaloneRelease } from "./contracts.ts";
@@ -15,6 +15,28 @@ import { execCli, killCliTree, spawnCli } from "./procs.ts";
 const MAX_OUTPUT = 64 * 1024;
 export const NPM_INSTALL_TIMEOUT_MS = 10 * 60_000;
 export const PROBE_TIMEOUT_MS = 30_000;
+/** Claude Code's native build alone is over 200 MB, and npm unpacks it twice (cache, then package). */
+export const INSTALL_DISK_MARGIN_BYTES = 1024 ** 3;
+
+/** Free bytes for this user on the disk holding `dir`, null when the disk cannot be asked. */
+function diskFreeBytes(dir: string): number | null {
+  try {
+    const stats = statfsSync(dir);
+    const free = Number(stats.bavail) * Number(stats.bsize);
+    return Number.isFinite(free) ? free : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Stops an install or update before npm starts when the disk is too full: npm removes the old files before it writes
+ * the new ones, so a full disk leaves nothing behind. */
+export function assertDiskRoom(dir: string, pkg: string, freeBytes: () => number | null = () => diskFreeBytes(dir)): void {
+  const free = freeBytes();
+  if (free === null || free >= INSTALL_DISK_MARGIN_BYTES) return;
+  const mb = (bytes: number) => `${Math.max(0, Math.round(bytes / 1024 ** 2))} MB`;
+  throw new Error(`Not enough free disk space to update ${pkg}: ${mb(free)} is free and ${mb(INSTALL_DISK_MARGIN_BYTES)} is needed. The copy installed now stays in place. Free some space and try again.`);
+}
 
 export function enginesPrefix(baseDir = DATA_DIR): string {
   return npmEnginesPrefix(baseDir);
@@ -106,9 +128,20 @@ interface InstallOptions {
   timeoutMs?: number;
   env?: NodeJS.ProcessEnv;
   path?: string;
+  /** Tests only: free bytes on the install disk. */
+  freeBytes?: () => number | null;
 }
 
 const running = new Map<string, Promise<void>>();
+const sweeping = new Map<string, Promise<void>>();
+
+/** Runs a cleanup that no install of the same folder may overlap; it is skipped while an install runs, and installs wait for it. */
+export async function exclusiveSweep(baseDir: string, sweep: () => Promise<void>): Promise<void> {
+  if (npmRunningIn(baseDir) || sweeping.has(baseDir)) return;
+  const run = sweep().finally(() => sweeping.delete(baseDir));
+  sweeping.set(baseDir, run);
+  await run;
+}
 
 /** Install or update one npm engine. Concurrent clicks share one npm run. */
 export function installNpmEngine(pkg: string, options: InstallOptions = {}): Promise<void> {
@@ -120,9 +153,16 @@ export function oneNpmRunPer(pkg: string, baseDir: string | undefined, start: ()
   const key = `${baseDir ?? DATA_DIR} ${pkg}`;
   const existing = running.get(key);
   if (existing) return existing;
-  const run = start().finally(() => running.delete(key));
+  const run = (async () => {
+    await sweeping.get(baseDir ?? DATA_DIR);
+    return start();
+  })().finally(() => running.delete(key));
   running.set(key, run);
   return run;
+}
+
+export function npmRunningIn(baseDir = DATA_DIR): boolean {
+  return [...running.keys()].some((key) => key.startsWith(`${baseDir} `));
 }
 
 export function npmRunning(pkg: string, baseDir = DATA_DIR): boolean {
@@ -165,10 +205,10 @@ export function npmInstallArgs(prefix: string, pkg: string, version = "latest"):
 }
 
 /** The version npm's `latest` tag names for `pkg` now. */
-export async function npmLatestVersion(pkg: string, baseDir = DATA_DIR): Promise<string> {
+export async function npmLatestVersion(pkg: string, baseDir = DATA_DIR, caller: { env?: NodeJS.ProcessEnv; path?: string } = {}): Promise<string> {
   const prefix = enginesPrefix(baseDir);
   mkdirSync(prefix, { recursive: true });
-  const result = await runNpm(["view", `${pkg}@latest`, "version", "--loglevel=error"], npmEnvironment(process.env, augmentedPath(), botBox.enabled(), baseDir), prefix, PROBE_TIMEOUT_MS * 2);
+  const result = await runNpm(["view", `${pkg}@latest`, "version", "--loglevel=error"], npmEnvironment(caller.env ?? process.env, caller.path ?? augmentedPath(), botBox.enabled(), baseDir), prefix, PROBE_TIMEOUT_MS * 2);
   const version = stripVTControlCharacters(result.output).split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1);
   if (result.code !== 0 || !version || !/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(version)) {
     throw new Error(`npm could not look up the newest ${pkg}.${tail(result.output)}`);
@@ -176,9 +216,24 @@ export async function npmLatestVersion(pkg: string, baseDir = DATA_DIR): Promise
   return version;
 }
 
+/** When npm's registry says `pkg@version` was published, in milliseconds since the epoch. */
+export async function npmPublishedAt(pkg: string, version: string, baseDir = DATA_DIR, caller: { env?: NodeJS.ProcessEnv; path?: string } = {}): Promise<number> {
+  const prefix = enginesPrefix(baseDir);
+  mkdirSync(prefix, { recursive: true });
+  const result = await runNpm(["view", pkg, `time[${version}]`, "--loglevel=error"], npmEnvironment(caller.env ?? process.env, caller.path ?? augmentedPath(), botBox.enabled(), baseDir), prefix, PROBE_TIMEOUT_MS * 2);
+  const line = stripVTControlCharacters(result.output).split(/\r?\n/).map((entry) => entry.trim()).filter(Boolean).at(-1);
+  const at = line ? Date.parse(line) : Number.NaN;
+  if (result.code !== 0 || !Number.isFinite(at)) {
+    throw new Error(`npm could not look up when ${pkg} ${version} was published.${tail(result.output)}`);
+  }
+  return at;
+}
+
 async function installOnce(pkg: string, options: InstallOptions): Promise<void> {
   const prefix = enginesPrefix(options.baseDir);
   mkdirSync(prefix, { recursive: true });
+  assertDiskRoom(prefix, pkg, options.freeBytes);
+  if (existsSync(join(npmModulesIn(prefix), ...pkg.split("/")))) return replaceNpmCopy(pkg, options);
   const env = npmEnvironment(options.env, options.path, botBox.enabled(), options.baseDir);
   const args = npmInstallArgs(prefix, pkg, options.version);
   const timeoutMs = options.timeoutMs ?? NPM_INSTALL_TIMEOUT_MS;
@@ -198,6 +253,26 @@ async function installOnce(pkg: string, options: InstallOptions): Promise<void> 
   failure = await probeCli(installed, env);
   if (failure === null) return;
   throw new Error(`npm installed ${pkg}, but \`${options.cli}\` does not start: ${failure}\nnpm can leave out a platform package when its download fails, even after a retry. Check this server's network connection, then install again from Settings.`);
+}
+
+/** A copy is installed already: the new one is built beside it and takes its place only once it starts, so a failure
+ * (a full disk, a dropped platform package) leaves the old command running. */
+async function replaceNpmCopy(pkg: string, options: InstallOptions): Promise<void> {
+  const { stageAndSwitch, EngineInUse, RecoveryPending, versionFailure, commandPath } = await import("./engine-npm-update.ts");
+  const before = npmCopyVersion(pkg, options.baseDir);
+  const version = options.version ?? await npmLatestVersion(pkg, options.baseDir, { env: options.env, path: options.path });
+  try {
+    await stageAndSwitch({ pkg, version, baseDir: options.baseDir, cli: options.cli, requireCli: true, env: options.env, path: options.path, timeoutMs: options.timeoutMs, freeBytes: options.freeBytes });
+  } catch (error) {
+    if (error instanceof EngineInUse || error instanceof RecoveryPending) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    const old = options.cli && before ? await versionFailure(commandPath(enginesPrefix(options.baseDir), options.cli), before, npmEnvironment(options.env, options.path, botBox.enabled(), options.baseDir)) : "unchecked";
+    if (old === null) throw new Error(`${message}\nThe copy installed before (${before}) still starts.`);
+    throw new Error(`${message}\nThe copy installed before could not be confirmed to start${old === "unchecked" ? "" : `: ${old}`}. Install again from Settings.`);
+  } finally {
+    registerPathDir(enginesBinDir(options.baseDir));
+    resetPathCache();
+  }
 }
 
 async function runInstall(pkg: string, args: string[], env: NodeJS.ProcessEnv, prefix: string, timeoutMs: number): Promise<void> {

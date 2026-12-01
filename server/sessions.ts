@@ -19,6 +19,7 @@ import {
 } from "../shared/pairing-code.ts";
 import { userError, type UserError } from "./user-errors.ts";
 import { sentWireName } from "../electron/phone-wire-names.mjs";
+import { PublicError } from "./public-error.ts";
 
 export type Scope = "admin" | "client";
 export const SCOPES: readonly Scope[] = ["admin", "client"];
@@ -49,6 +50,7 @@ type Lockout = { readonly failures: number; readonly windowMs: number; readonly 
 export const PAIRING_LOCKOUT: Lockout = { failures: 5, windowMs: 5 * 60_000, lockMs: 5 * 60_000 };
 /** Everything else a source can get wrong here: an email sign-in, a Cloud home's request signature. */
 export const LOCKOUT: Lockout = { failures: 10, windowMs: 60_000, lockMs: 60_000 };
+/** windowStart and lockedUntil are on the elapsed-time clock of the store, not dates. */
 type Failures = Map<string, { count: number; windowStart: number; lockedUntil: number }>;
 /** Behind a proxy that names no client, every visitor arrives as loopback (or over IPC, "unknown"). Locking that address
  * would let a stranger lock the owner out, so their wrong codes burn the open codes instead and a new one is made. */
@@ -93,9 +95,12 @@ const sessionSchema = z.object({
   token: z.literal(true).optional(),
   /** A paired device's sign-in (see PairingCode.device): the paired-device limits apply to it whatever headers it sends. */
   pairedDevice: z.literal(true).optional(),
+  /** A sign-in to download one finished backup export and nothing else (server/workspace-backup-move-out.ts); the value is the export's id. */
+  moveOut: z.string().regex(/^[\w-]{36}$/).optional(),
 });
 
-const fileSchema = z.object({ version: z.literal(1), sessions: z.array(sessionSchema) });
+/** Each record is checked on its own with sessionSchema, so one bad record does not end the others. */
+const fileSchema = z.object({ version: z.literal(1), sessions: z.array(z.unknown()) });
 
 export type SessionRecord = z.infer<typeof sessionSchema>;
 
@@ -141,6 +146,8 @@ export interface PairingCode {
    * is. Absent: a session redeemed without a browser cookie is marked. Only a host that opens a code for a computer
    * alone may say "computer"; an access token's code is a computer's unless a phone opens it. */
   device?: PairingDevice;
+  /** Runs once, in memory only, after the code is spent and before any session exists. A throw leaves the code spent and issues no session. */
+  consumed?: () => void;
 }
 
 export type PairingDevice = "phone" | "computer";
@@ -158,6 +165,9 @@ export interface PublicPairing {
   expiresAt: number;
 }
 
+/** One saved label change: both labels are read in the same save, so a concurrent rename cannot sit between them. */
+export interface SessionRename { id: string; before: string; after: string }
+
 export type ExchangeResult =
   | { ok: true; token: string; session: PublicSession }
   | ({ ok: false; status: 400 | 401 | 403 | 429; code: PairingErrorCode } & UserError);
@@ -166,8 +176,30 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("hex
 /** The English fallback's clock; a client words `until` in its own time zone. */
 const utcClock = (at: number) => `${new Date(at).toISOString().slice(11, 16)} UTC`;
 
+const LABEL_MAX = 80;
+/** Controls, direction marks, invisible fillers and code points that are not valid text (lone surrogates, noncharacters).
+ * Joiners (U+200C, U+200D) and variation selectors stay inside a name: scripts and emoji need them. */
+const HIDDEN_IN_LABEL = /[\p{Cc}\p{Cs}\p{Noncharacter_Code_Point}\u00ad\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e007f}]|\u034f|[\u{e0100}-\u{e01ef}]/gu;
+const SHOWN_IN_LABEL = /[\p{L}\p{N}\p{P}\p{S}]/u;
+/** Nothing to attach to at the start (marks, joiners, variation selectors), and nothing to join at the end. */
+const LOOSE_AT_START = /^(?:\s|\p{M}|\u200c|\u200d)+/u;
+const LOOSE_AT_END = /(?:\s|\u200c|\u200d)+$/u;
+
+/** Every rule below runs on the text that is stored, so a cut or a trim cannot bring back what an earlier step removed. */
+const tidyLabel = (text: string) => text.replace(HIDDEN_IN_LABEL, "").normalize("NFC").replace(LOOSE_AT_START, "").replace(LOOSE_AT_END, "");
+
+/** A device label for display only: who the device belongs to comes from the session's email and id, never from this text.
+ * Empty when nothing a person can see is left. The cut is by whole characters, so it never splits an emoji.
+ * Running it on its own result changes nothing. */
 function deviceLabel(value: string | undefined): string {
-  return (value ?? "").replace(/[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, "").trim();
+  const clean = tidyLabel(value ?? "");
+  let cut = "";
+  for (const character of clean) {
+    if (cut.length + character.length > LABEL_MAX) break;
+    cut += character;
+  }
+  const label = tidyLabel(cut);
+  return SHOWN_IN_LABEL.test(label) ? label : "";
 }
 
 function sameDigest(a: string, b: string): boolean {
@@ -249,6 +281,9 @@ export type EmailScopesResolver = (email: string) => readonly Scope[] | null;
 export interface SessionStoreOptions {
   file: string;
   now?: () => number;
+  /** Elapsed time for the lockouts (failure windows and locks). Default: `performance.now()`, which a change of the system
+   * clock does not move. When only `now` is given (tests), the lockouts follow it. */
+  elapsed?: () => number;
   emailScopes?: EmailScopesResolver;
   emailScopesSnapshot?: () => EmailScopesResolver;
   portalMembership?: boolean;
@@ -265,9 +300,11 @@ export class SessionRegistry {
   private codeFailures: Failures = new Map();
   private replays: Array<{ codeHash: string; attemptId: string; browser: boolean; result: ExchangeResult; expiresAt: number }> = [];
   private readonly onRevoked = new Set<(sessionId: string) => void>();
+  private readonly onRenamed = new Set<(change: SessionRename) => void>();
   private readonly onIssued = new Set<(session: Pick<SessionRecord, "id" | "scopes" | "email" | "teamRole" | "membershipAuthority">) => void>();
   private lastSeenWrites = new Map<string, number>();
   private readonly now: () => number;
+  private readonly elapsed: () => number;
   private readonly options: SessionStoreOptions;
   private readonly openMarker: string;
   private closed = false;
@@ -278,6 +315,9 @@ export class SessionRegistry {
   constructor(options: SessionStoreOptions) {
     this.options = options;
     this.now = options.now ?? Date.now;
+    // The lockouts count elapsed time, so a clock set back does not stretch a lock and a clock set forward does not end it.
+    // Session expiry stays on the wall clock: it is a date a person can read.
+    this.elapsed = options.elapsed ?? (options.now ? options.now : () => performance.now());
     this.openMarker = `${options.file}.open`;
     const unclean = existsSync(this.openMarker);
     try {
@@ -294,14 +334,54 @@ export class SessionRegistry {
 
   private load(restoreAccounts: boolean): void {
     if (!existsSync(this.options.file)) return;
-    let raw: unknown;
+    let text: string;
     try {
-      raw = JSON.parse(readFileSync(this.options.file, "utf8"));
+      text = readFileSync(this.options.file, "utf8");
     } catch {
+      console.error("Could not read the session file. No saved session was restored.");
       return;
     }
-    const parsed = fileSchema.safeParse(raw);
-    if (parsed.success) this.sessions = parsed.data.sessions.filter(session => restoreAccounts || (session.email === undefined && session.userId === undefined));
+    let records: unknown[] | null = null;
+    try {
+      const raw: unknown = JSON.parse(text);
+      const shape = fileSchema.safeParse(raw);
+      if (shape.success) records = shape.data.sessions;
+    } catch {
+      // Not JSON: handled below, with the same keep-a-copy path as a wrong shape.
+    }
+    if (records === null) {
+      this.keepDamagedCopy(text);
+      console.error("The session file could not be read. No saved session was restored; a copy was kept next to it.");
+      return;
+    }
+    // Each record stands alone: one bad record must not end every other sign-in. A dropped record is never restored.
+    const valid: SessionRecord[] = [];
+    for (const record of records) {
+      const one = sessionSchema.safeParse(record);
+      if (one.success) valid.push(one.data);
+    }
+    const invalid = records.length - valid.length;
+    if (invalid > 0) {
+      this.keepDamagedCopy(text);
+      console.error(`The session file had ${invalid} invalid ${invalid === 1 ? "record" : "records"}. ${invalid === 1 ? "It was" : "They were"} dropped and ${valid.length} kept; a copy of the file was kept next to it.`);
+    }
+    // A move-out sign-in lives in memory only: a file that names one is not ours to honour.
+    const restorable = valid.filter(session => !session.moveOut);
+    const kept = restorable.filter(session => restoreAccounts || (session.email === undefined && session.userId === undefined));
+    this.sessions = kept;
+    const ended = restorable.length - kept.length;
+    if (ended > 0) {
+      console.warn(`The server did not stop cleanly last time. ${ended} email or account sign-in${ended === 1 ? " was" : "s were"} ended for safety; those people sign in again. Pairing sessions stay valid.`);
+    }
+  }
+
+  /** The next persist() writes over the file, so a file that was not read cleanly is kept first (owner-only). */
+  private keepDamagedCopy(text: string): void {
+    try {
+      writeFileAtomic(`${this.options.file}.damaged-${Date.now()}`, text, { mode: 0o600 });
+    } catch {
+      console.error("Could not keep a copy of the damaged session file.");
+    }
   }
 
   private syncDirectory(): void {
@@ -316,7 +396,7 @@ export class SessionRegistry {
     if (this.closed) throw new Error("Session registry is closed.");
     const dir = dirname(this.options.file);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileAtomic(this.options.file, JSON.stringify({ version: 1, sessions: this.sessions }, null, 2) + "\n", { mode: 0o600 });
+    writeFileAtomic(this.options.file, JSON.stringify({ version: 1, sessions: this.sessions.filter((session) => !session.moveOut) }, null, 2) + "\n", { mode: 0o600 });
     this.syncDirectory();
   }
 
@@ -335,13 +415,13 @@ export class SessionRegistry {
 
   private prune(): void {
     this.recheckMembership();
-    const now = this.now();
+    const now = this.now(), elapsed = this.elapsed();
     this.pairings = this.pairings.filter((p) => p.expiresAt > now);
     this.replays = this.replays.filter((r) => r.expiresAt > now);
     for (const [hash, ticket] of this.tickets) if (ticket.expiresAt <= now) this.tickets.delete(hash);
     for (const [failures, policy] of [[this.failures, LOCKOUT], [this.codeFailures, PAIRING_LOCKOUT]] as const) {
       for (const [source, entry] of failures) {
-        if (entry.lockedUntil <= now && now - entry.windowStart > policy.windowMs) failures.delete(source);
+        if (entry.lockedUntil <= elapsed && elapsed - entry.windowStart > policy.windowMs) failures.delete(source);
       }
     }
     const expired = this.sessions.filter((s) => s.expiresAt <= now);
@@ -368,6 +448,12 @@ export class SessionRegistry {
     return () => this.onRevoked.delete(listener);
   }
 
+  /** Called once for each label change that is saved, with the label it replaced and the label it saved. */
+  onSessionRenamed(listener: (change: SessionRename) => void): () => void {
+    this.onRenamed.add(listener);
+    return () => this.onRenamed.delete(listener);
+  }
+
   private forget(sessionId: string): void {
     this.lastSeenWrites.delete(sessionId);
     for (const [hash, ticket] of this.tickets) if (ticket.sessionId === sessionId) this.tickets.delete(hash);
@@ -386,14 +472,14 @@ export class SessionRegistry {
   private refusePersonal(scopes: readonly Scope[]): void {
     if (this.personal(scopes)) {
       const { error, ...fields } = this.adminOnly!;
-      throw Object.assign(new Error(error), { status: 403, code: "cloud_personal", ...fields });
+      throw Object.assign(new PublicError(error, 403), { code: "cloud_personal", ...fields });
     }
   }
 
-  openPairing(input: { scopes?: Scope[]; label?: string; ttlMs?: number; tokenTtlMs?: number; browser?: boolean; owner?: string; member?: TeamMember; memberCheckedAt?: number; device?: PairingDevice } = {}): { id: string; code: string; credential: string; expiresAt: number } {
+  openPairing(input: { scopes?: Scope[]; label?: string; ttlMs?: number; tokenTtlMs?: number; browser?: boolean; owner?: string; member?: TeamMember; memberCheckedAt?: number; device?: PairingDevice; code?: string; consumed?: () => void } = {}): { id: string; code: string; credential: string; expiresAt: number } {
     this.prune();
     const now = this.now();
-    const code = generatePairingCode();
+    const code = input.code ?? generatePairingCode();
     const credential = generatePairingCredential();
     const scopes = input.scopes?.length ? [...new Set(input.scopes)] : [...SCOPES];
     this.refusePersonal(scopes);
@@ -404,13 +490,14 @@ export class SessionRegistry {
       codeHash: sha256(code),
       credentialHash: sha256(credential),
       scopes,
-      label: (input.label ?? "").trim().slice(0, 80),
+      label: deviceLabel(input.label),
       createdAt: now,
       expiresAt: now + (input.ttlMs ?? PAIRING_CODE_TTL_MS),
       ...(input.browser ? { browser: true as const, ...(input.owner ? { owner: input.owner } : {}) } : {}),
       ...(input.member ? { member: input.member, ...(input.memberCheckedAt !== undefined ? { memberCheckedAt: input.memberCheckedAt } : {}) } : {}),
       ...(token ? { tokenTtlMs: input.tokenTtlMs } : {}),
       ...(device && !input.browser ? { device } : {}),
+      ...(input.consumed ? { consumed: input.consumed } : {}),
     };
     this.pairings.push(pairing);
     return { id: pairing.id, code, credential, expiresAt: pairing.expiresAt };
@@ -444,13 +531,13 @@ export class SessionRegistry {
   private lockState(failures: Failures, source: string): { locked: boolean; retryAfterMs: number } {
     const entry = failures.get(source);
     if (!entry) return { locked: false, retryAfterMs: 0 };
-    const now = this.now();
+    const now = this.elapsed();
     if (entry.lockedUntil > now) return { locked: true, retryAfterMs: entry.lockedUntil - now };
     return { locked: false, retryAfterMs: 0 };
   }
 
   private recordFailure(failures: Failures, policy: Lockout, source: string): void {
-    const now = this.now();
+    const now = this.elapsed();
     const entry = failures.get(source) ?? { count: 0, windowStart: now, lockedUntil: 0 };
     if (now - entry.windowStart > policy.windowMs) {
       entry.count = 0;
@@ -468,7 +555,7 @@ export class SessionRegistry {
   private wrongFromUnnamed(): void {
     this.recordFailure(this.codeFailures, PAIRING_LOCKOUT, UNNAMED_SOURCES);
     const entry = this.codeFailures.get(UNNAMED_SOURCES);
-    if (!entry || entry.lockedUntil <= this.now()) return;
+    if (!entry || entry.lockedUntil <= this.elapsed()) return;
     this.pairings = this.pairings.filter((p) => p.browser === true);
     this.codeFailures.delete(UNNAMED_SOURCES);
   }
@@ -501,12 +588,13 @@ export class SessionRegistry {
     const [pairing] = this.pairings.splice(index, 1);
     this.codeFailures.delete(input.source);
     if (this.personal(pairing.scopes)) return { ok: false, status: 403, code: "cloud_personal", ...this.adminOnly! };
+    pairing.consumed?.();
     const token = `${sentWireName("sessionTokenPrefix")}${randomBytes(32).toString("base64url")}`;
     const checkedAt = pairing.memberCheckedAt ?? now;
     const record: SessionRecord = {
       id: randomUUID(),
       tokenHash: sha256(token),
-      label: (deviceLabel(input.label) || deviceLabel(pairing.label) || deviceLabel(input.fallbackLabel) || "Unnamed device").slice(0, 80),
+      label: deviceLabel(input.label) || deviceLabel(pairing.label) || deviceLabel(input.fallbackLabel) || "Unnamed device",
       scopes: [...pairing.scopes],
       createdAt: now,
       lastSeenAt: now,
@@ -583,7 +671,7 @@ export class SessionRegistry {
     const now = this.now();
     const token = `${sentWireName("sessionTokenPrefix")}${randomBytes(32).toString("base64url")}`;
     const record: SessionRecord = {
-      id: randomUUID(), tokenHash: sha256(token), label: (deviceLabel(input.label) || "Moving a bot in").slice(0, 80), scopes: ["admin", "client"],
+      id: randomUUID(), tokenHash: sha256(token), label: deviceLabel(input.label) || "Moving a bot in", scopes: ["admin", "client"],
       createdAt: now, lastSeenAt: now, expiresAt: teamSessionExpiresAt(now, now + SESSION_TTL_MS),
       email: input.email, teamRole: input.teamRole, membershipAuthority: "team", moveIn: input.bot,
     };
@@ -592,6 +680,31 @@ export class SessionRegistry {
     this.persist();
     for (const listener of this.onIssued) listener(record);
     return { token, session: publicSession(record) };
+  }
+
+  /** A sign-in for reading one finished backup export, so a new server can pull it. It ends at `expiresAt`, never renews,
+   * reaches that export's download route only, and is never written to the sessions file: a restart ends it. */
+  issueMoveOut(input: { exportId: string; expiresAt: number }): { token: string; session: PublicSession } {
+    this.prune();
+    const now = this.now();
+    const token = `${sentWireName("sessionTokenPrefix")}${randomBytes(32).toString("base64url")}`;
+    const record: SessionRecord = {
+      id: randomUUID(), tokenHash: sha256(token), label: "Moving this server out", scopes: ["admin"],
+      createdAt: now, lastSeenAt: now, expiresAt: Math.min(input.expiresAt, now + SESSION_TTL_MS), token: true, moveOut: input.exportId,
+    };
+    this.sessions.push(record);
+    this.lastSeenWrites.set(record.id, now);
+    for (const listener of this.onIssued) listener(record);
+    return { token, session: publicSession(record) };
+  }
+
+  /** Ends every sign-in that reads backup export `exportId`. */
+  revokeMoveOuts(exportId: string): number {
+    const ended = this.sessions.filter((s) => s.moveOut === exportId);
+    if (!ended.length) return 0;
+    this.sessions = this.sessions.filter((s) => s.moveOut !== exportId);
+    for (const s of ended) this.forget(s.id);
+    return ended.length;
   }
 
   /** Ends every sign-in that moves `bot` in: the bot arrived. */
@@ -618,7 +731,7 @@ export class SessionRegistry {
     const record: SessionRecord = {
       id: randomUUID(),
       tokenHash: sha256(token),
-      label: (deviceLabel(input.label) || "Unnamed device").slice(0, 80),
+      label: deviceLabel(input.label) || "Unnamed device",
       scopes: [...new Set(input.scopes)],
       createdAt: now,
       lastSeenAt: now,
@@ -798,6 +911,24 @@ export class SessionRegistry {
     const ended = this.sessions.filter((session) => session.membershipAuthority === "team" && session.email?.toLowerCase() === address && (keepRole === undefined || session.teamRole !== keepRole));
     for (const session of ended) this.revoke(session.id);
     return ended.length;
+  }
+
+  rename(id: string, label: string): "renamed" | "invalid" | "missing" {
+    this.prune();
+    const record = this.record(id);
+    if (!record) return "missing";
+    const next = deviceLabel(label);
+    if (!next) return "invalid";
+    const previous = record.label;
+    record.label = next;
+    try {
+      this.persist();
+    } catch (error) {
+      record.label = previous;
+      throw error;
+    }
+    if (previous !== next) for (const listener of this.onRenamed) listener({ id: record.id, before: previous, after: next });
+    return "renamed";
   }
 
   revoke(id: string): boolean {

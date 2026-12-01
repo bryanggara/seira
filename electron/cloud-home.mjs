@@ -312,12 +312,13 @@ export function parseCloudTeams(input) {
   if (!Array.isArray(input)) return [];
   const teams = [], seen = new Set();
   for (const team of input.slice(0, MAX_TEAMS)) {
-    if (!record(team) || typeof team.id !== "string" || !TEAM_ID.test(team.id) || seen.has(team.id) || !CLOUD_TEAM_ROLES.includes(team.role)) continue;
+    const role = record(team) ? team.role ?? "owner" : null;
+    if (!record(team) || typeof team.id !== "string" || !TEAM_ID.test(team.id) || seen.has(team.id) || !CLOUD_TEAM_ROLES.includes(role)) continue;
     const name = typeof team.name === "string" ? team.name.replace(/\s+/g, " ").trim().slice(0, 80) : "";
     if (!name) continue;
     const machine = team.machine === null || team.machine === undefined ? null : parseCloudSummary(team.machine);
     seen.add(team.id);
-    teams.push({ id: team.id, name, role: team.role, machine });
+    teams.push({ id: team.id, name, role, machine });
   }
   return teams;
 }

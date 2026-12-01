@@ -1,5 +1,9 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { codexReleaseUpdate, codexUpdateCommand } from "./codex-update.ts";
+import { removeTempDir } from "../testing/cleanup.ts";
+import { appCodexPrefix, appCodexUpdateCommand, codexReleaseUpdate, codexUpdateCommand } from "./codex-update.ts";
 
 const releases = vi.hoisted(() => ({ latest: "0.169.0" as string | null, pinned: "0.167.0" as string | undefined }));
 vi.mock("./codex-release.ts", async (original) => ({
@@ -42,4 +46,34 @@ it("leaves an unpinned installer eligible and ignores an unavailable release loo
   expect((await codexReleaseUpdate("codex-cli 0.167.0", "codex", false))?.serverInstall).not.toBe(false);
   releases.latest = null;
   expect(await codexReleaseUpdate("codex-cli 0.167.0", "codex", false)).toBeUndefined();
+});
+
+it("updates the app's own copy in the app's npm folder, not through a terminal's codex", async () => {
+  releases.pinned = undefined;
+  const prefix = "/srv/seira data/tools/npm";
+  const update = await codexReleaseUpdate("codex-cli 0.167.0", "codex", false, prefix);
+  expect(update).toMatchObject({ title: "Update Codex to 0.169.0", command: appCodexUpdateCommand(prefix) });
+  expect(update?.serverInstall).not.toBe(false);
+  expect(appCodexUpdateCommand(prefix, "linux")).toBe("npm install -g --prefix '/srv/seira data/tools/npm' --include=optional @openai/codex@latest");
+  expect(appCodexUpdateCommand("C:\\Users\\o'neil\\.seira\\tools\\npm", "win32")).toBe("npm install -g --prefix 'C:\\Users\\o''neil\\.seira\\tools\\npm' --include=optional @openai/codex@latest");
+});
+
+it.skipIf(process.platform === "win32")("finds the app's copy only when the configured CLI runs it", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "seira-codex-update-"));
+  try {
+    const base = join(scratch, "data");
+    const appBin = join(base, "tools", "npm", "bin");
+    const ownBin = join(scratch, "own-bin");
+    for (const dir of [appBin, ownBin]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "codex"), "#!/bin/sh\n", { mode: 0o755 });
+    }
+    expect(appCodexPrefix("codex", base, [appBin, ownBin].join(delimiter))).toBe(join(base, "tools", "npm"));
+    expect(appCodexPrefix("codex", base, [ownBin, appBin].join(delimiter))).toBeNull();
+    expect(appCodexPrefix(join(appBin, "codex"), base, ownBin)).toBe(join(base, "tools", "npm"));
+    expect(appCodexPrefix(join(ownBin, "codex"), base, appBin)).toBeNull();
+    expect(appCodexPrefix("npx -y @openai/codex", base, appBin)).toBeNull();
+  } finally {
+    await removeTempDir(scratch);
+  }
 });

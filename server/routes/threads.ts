@@ -27,6 +27,7 @@ import type { BotRecord, GroupRecord, Message, Store } from "../store.ts";
 import { answerAsleep, backgroundWhileAsleep } from "../cloud-power.ts";
 import { createJobRoutes } from "./jobs.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./table.ts";
+import { PublicError } from "../public-error.ts";
 
 const UPLOADED_NAME = /^[A-Za-z0-9-]+\.[A-Za-z0-9]{1,10}$/;
 
@@ -59,6 +60,8 @@ export interface ThreadRouteDeps {
   wireBot(bot: BotRecord): WireBot;
   botComputerControlSnapshot(botId: string): ReturnType<ComputerControl["snapshot"]>;
   messageFileRootsForThread(senderId: string, threadId: string): string[];
+  /** Whether a stored file may go to this viewer: no conversation hidden from them uses it. */
+  attachmentShown?(name: string, visible: VisibleSet): boolean;
   viewerFor(auth: RequestAuth): Viewer;
   /** A room's unread mark as this person has read it (a Team Cloud); the room as it is anywhere else. */
   groupFor?(auth: RequestAuth, group: WireGroup): WireGroup;
@@ -198,11 +201,13 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       const threadId = m[1]!;
       const directBot = store.botByThread(threadId);
       const group = directBot ? undefined : store.groupByThread(threadId);
-      if (!directBot && !group) return json(res, 404, { error: "no such conversation" });
+      if ((!directBot && !group) || !visible.thread(threadId)) return json(res, 404, { error: "no such conversation" });
 
       const message = store.messagesFor(threadId).find((candidate) => candidate.id === m![2]);
       if (!message) return json(res, 404, { error: "no such message" });
-      if (message.kind !== "text" || (!message.text && !message.attachments?.length)) {
+      // A teammate's result row in a group chat is stored as an activity row; the files it returned are its attachments.
+      const carriesFiles = message.kind === "activity" && message.role === "bot" && Boolean(message.attachments?.length);
+      if ((message.kind !== "text" && !carriesFiles) || (!message.text && !message.attachments?.length)) {
         return json(res, 403, { error: "that message does not share this file" });
       }
       const messageText = message.text ?? "";
@@ -224,20 +229,24 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
 
       let roots: string[];
       let downloadName: string | undefined;
+      // Security invariant: a member of a shared desktop gets a stored file only when no conversation hidden from them uses it.
+      const storedFileShown = (path: string): boolean => !visible.ownChatsOnly || deps.attachmentShown?.(basename(path), visible) === true;
       const botAttachment = message.role === "bot"
         ? message.attachments?.find((attachment) => attachment.path === href)
         : undefined;
       if (message.role === "user") {
         downloadName = messageAttachmentName(messageText, href) ?? undefined;
-        if (!downloadName) {
+        if (!downloadName || !storedFileShown(href)) {
           return json(res, 403, { error: "that message does not share this file" });
         }
         roots = [ATTACHMENTS_DIR];
       } else if (botAttachment) {
+        if (!storedFileShown(href)) return json(res, 403, { error: "that message does not share this file" });
         downloadName = botAttachment.kind === "file" ? botAttachment.name : undefined;
         roots = [ATTACHMENTS_DIR];
       } else {
-        if (!messageReferencesFile(messageText, href)) {
+        // An activity row grants only the files it carries, never a path found in other text.
+        if (message.kind !== "text" || !messageReferencesFile(messageText, href)) {
           return json(res, 403, { error: "that bot message does not link to this file" });
         }
         const senderId = directBot?.id ?? message.from?.botId;
@@ -246,7 +255,7 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
           return json(res, 403, { error: "the file's bot author could not be verified" });
         }
         const runThread = message.automation?.executionThreadId;
-        const fromRun = runThread && store.botByThread(runThread)?.id === senderId ? messageFileRootsForThread(senderId, runThread) : [];
+        const fromRun = runThread && !visible.ownChatsOnly && store.botByThread(runThread)?.id === senderId ? messageFileRootsForThread(senderId, runThread) : [];
         roots = [...new Set([...messageFileRootsForThread(senderId, threadId), ...fromRun])];
       }
 
@@ -270,6 +279,7 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
           ? referencedFileName(href)
           : null;
         const copy = name ? deliveredCopy(store.messagesFor(threadId), message, name, href) : null;
+        if (copy && !storedFileShown(copy.path)) throw error;
         if (copy) {
           file = await openMessageFile(copy.path, [ATTACHMENTS_DIR], maxBytes);
           downloadName = copy.name;
@@ -372,7 +382,7 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
         const fail = (status: number, msg: string) => {
           if (settled) return;
           settled = true;
-          reject(Object.assign(new Error(msg), { status }));
+          reject(new PublicError(msg, status));
         };
         req.on("data", (chunk: Buffer) => {
           if (settled) return;

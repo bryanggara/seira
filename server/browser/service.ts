@@ -419,13 +419,18 @@ export class BrowserService {
     for (let stopping = profile.stopping; stopping; stopping = profile.stopping) await stopping;
     profile.calls++;
     const name = toolNameOf(params) ?? "browser";
-    const deadline = Date.now() + this.#options.callBudgetMs;
+    let admit: (deadline: number) => void = () => {};
+    const admitted = new Promise<number>((resolve) => { admit = resolve; });
     const started = performance.now();
     let result: ToolResult | null;
     try {
-      const work = () => this.#call(profile, params, deadline, beforeDispatch);
+      const work = () => {
+        const deadline = Date.now() + this.#options.callBudgetMs;
+        admit(deadline);
+        return this.#call(profile, params, deadline, beforeDispatch);
+      };
       const call = name === RESTART_TOOL || profile.control.uncertain ? work() : this.#lanes.run(profile.key, work, this.#options.laneWaitMs);
-      result = await this.#withinBudget(profile, name, call, deadline);
+      result = await this.#withinBudget(profile, name, call, admitted);
     } finally {
       profile.calls--;
       profile.lastUsed = Date.now();
@@ -440,12 +445,18 @@ export class BrowserService {
     return scrubBrowserResult(final, this.#scrub);
   }
 
-  /** Work that outlasts the budget goes on, so its outcome is unknown: the call counts as lost until a probe answers. */
-  async #withinBudget(profile: ProfileState, call: string, work: Promise<ToolResult | null>, deadline: number): Promise<ToolResult | null> {
+  /** Work that outlasts the budget goes on, so its outcome is unknown: the call counts as lost until a probe answers.
+   * The budget runs from `admitted`, the moment the lane lets the call start, so time spent queued does not count. */
+  async #withinBudget(profile: ProfileState, call: string, work: Promise<ToolResult | null>, admitted: Promise<number>): Promise<ToolResult | null> {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), Math.max(0, deadline - Date.now())); timer.unref?.(); });
+    let over = false;
+    const late = admitted.then((deadline) => new Promise<"late">((resolve) => {
+      if (over) return;
+      timer = setTimeout(() => resolve("late"), Math.max(0, deadline - Date.now()));
+      timer.unref?.();
+    }));
     let outcome: ToolResult | null | "late";
-    try { outcome = await Promise.race([work, late]); } finally { clearTimeout(timer); }
+    try { outcome = await Promise.race([work, late]); } finally { over = true; clearTimeout(timer); }
     if (outcome !== "late") return outcome;
     work.catch(() => undefined);
     profile.control.latch(call);
@@ -615,7 +626,7 @@ export class BrowserService {
   }
 
   /** fill_login's reads and typing, on the tab in front. */
-  loginDeps(target: BrowserTarget): Pick<FillLoginDeps, "engine" | "insertText" | "press" | "click"> {
+  loginDeps(target: BrowserTarget): Pick<FillLoginDeps, "engine" | "insertText" | "typeKeys" | "press" | "click"> {
     const profile = this.profile(target);
     const tab = () => {
       const active = profile.run ? profile.active() : null;
@@ -631,6 +642,7 @@ export class BrowserService {
         return null;
       },
       insertText: (text) => tab().page.keyboard.insertText(text),
+      typeKeys: (text) => tab().page.keyboard.type(text),
       press: async (key) => { await tab().page.press(key); },
       click: async (selector) => { await tab().page.click({ selector }); },
     };

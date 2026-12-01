@@ -36,8 +36,9 @@ export function helperSelection(cfg: HelperConfig, env: Record<string, string | 
 }
 
 /** "representative": a person's assistant answering a teammate's question for them, which must never get tools.
- * "inbox-summary": the summary of a person's Inbox news, which reads text bots wrote and so must never get tools. */
-export type SideJob = "compaction" | "memory" | "skill-review" | "setup-suggestions" | "representative" | "status-reply" | "inbox-summary";
+ * "inbox-summary": the summary of a person's Inbox news, which reads text bots wrote and so must never get tools.
+ * "theme-ideas": colour recipes for Settings → Appearance, written while the person waits; the bot's own engine, any kind. */
+export type SideJob = "compaction" | "memory" | "skill-review" | "setup-suggestions" | "representative" | "status-reply" | "inbox-summary" | "theme-ideas";
 
 export type SideJobInstance = Pick<ProviderInstance, "instanceId" | "driverKind" | "enabled" | "generateText" | "generateMemoryText" | "models" | "quickModelsUsable"> & {
   adapter: { capabilities: Pick<ProviderAdapter["capabilities"], "agentsMcp"> };
@@ -70,7 +71,8 @@ export interface SideJobsDeps {
   smallModels: { refused(instanceId: string): ReadonlySet<string>; remember(instanceId: string, model: string): void };
   /** Hosted workspaces only. */
   modelAllowed?: (selection: { instanceId: string; model: string }) => boolean;
-  assertWithinBudget: () => void;
+  /** Throws when a spending limit stops this bot's work: the server's own, or the bot's usage cap. */
+  assertWithinBudget: (botId: string) => void;
   book: (row: Omit<UsageRow, "at" | "costSource">, tokensReported: boolean, notificationThreadId: string) => void;
   log?: (line: string) => void;
   /** How many background jobs run at once, across bots. */
@@ -85,7 +87,8 @@ export interface SideJobs {
 type TextCall = (prompt: string, options?: TextGenerationOptions) => Promise<string>;
 
 /** Jobs someone is waiting on, and the representative, which must never get tools, run only on a one-off text call:
- * generateMemoryText starts a whole agent process. */
+ * generateMemoryText starts a whole agent process. theme-ideas is the exception: a person waits on it, but an engine
+ * without a one-off call (Codex, ACP) still makes themes through generateMemoryText, which gets no tools and no folder. */
 const ONE_OFF_ONLY: ReadonlySet<SideJob> = new Set(["compaction", "setup-suggestions", "representative", "status-reply", "inbox-summary"]);
 
 function ownCall(job: SideJob, instance: SideJobInstance): TextCall | undefined {
@@ -96,7 +99,7 @@ function ownCall(job: SideJob, instance: SideJobInstance): TextCall | undefined 
 /** A turn or a person is waiting on these, so they start at once. */
 const NEVER_QUEUED: ReadonlySet<SideJob> = new Set(["compaction", "representative", "status-reply"]);
 /** A person sees these soon (a new bot's suggestions card): they wait ahead of memory upkeep and skill review. */
-const SEEN_SOON: ReadonlySet<SideJob> = new Set(["setup-suggestions", "inbox-summary"]);
+const SEEN_SOON: ReadonlySet<SideJob> = new Set(["setup-suggestions", "inbox-summary", "theme-ideas"]);
 
 export function createSideJobs(deps: SideJobsDeps): SideJobs {
   // Logged once per change, not once per call.
@@ -138,7 +141,7 @@ export function createSideJobs(deps: SideJobsDeps): SideJobs {
   /** Every call checks the spend limit: one upkeep pass makes several in a row. */
   const booked = (job: SideJob, bot: SideJobBot, instance: SideJobInstance, call: TextCall, trigger: UsageTrigger, fixed: () => TextGenerationOptions): SideJobText["generateText"] =>
     async (prompt, options) => {
-      deps.assertWithinBudget();
+      deps.assertWithinBudget(bot.id);
       const threadId = `${job}-${randomUUID()}`;
       return call(prompt, {
         ...options,

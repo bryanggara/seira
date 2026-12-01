@@ -1,11 +1,11 @@
 import { killCliTree, spawnCli } from "./procs.ts";
 import { scrubHeldSecrets } from "../shared/redact.ts";
-import { DEFAULT_BROWSER_RESULT_BUDGET, describePageChange, OBSERVE_PAGE_SCRIPT, parsePageState, READ_OPEN_PAGE_ONLY, readsAroundBrowser, scrubBrowserResult, shapeBrowserToolResult, slimBrowserToolList, stripHarnessOwnedArguments, verifiedBrowserNavigation, type PageState } from "./browser-tool-shape.ts";
+import { DEFAULT_BROWSER_RESULT_BUDGET, describePageChange, OBSERVE_PAGE_SCRIPT, parsePageState, READ_OPEN_PAGE_ONLY, readsAroundBrowser, scrubBrowserResult, shapeBrowserToolResult, slimBrowserToolList, stripHarnessOwnedArguments, verifiedBrowserNavigation, withControlNote, type PageState } from "./browser-tool-shape.ts";
 import { BrowserLanes } from "./browser-lane.ts";
 import { PageSizes, type PageSize } from "./browser-page-size.ts";
 import { SECRET_ON_PAGE, SecretHolds, type SecretHold } from "./browser-secret-hold.ts";
 import type { BrowserSteps, StepCall, StepContext } from "./browser-steps.ts";
-import { HARNESS_CALL_BUDGET_MS } from "./harness-budget.ts";
+import { BROWSER_LANE_WAIT_MS, HARNESS_CALL_BUDGET_MS } from "./harness-budget.ts";
 import { launchSettingsKey } from "./browser-launch-key.ts";
 import { refusedSlot, SharedToolLists, slotRefusal, type BrowserRoom } from "./browser-room.ts";
 
@@ -52,8 +52,8 @@ const BROWSER_INTERRUPTED = `The browser engine is stuck. Press Restart in the B
 const idleClosedNote = (saves: boolean) => `Your browser sat unused and was closed to free memory; this call opened it again. Pages you had open are gone (${saves ? "saved sign-ins are kept" : "it is a temporary browser, so its sign-ins are gone too"}), so open the page you need again before using earlier @eN refs.`;
 const PERSON_RESTARTED = "The person restarted your browser from the Browser panel; this call ran in the fresh browser. Pages you had open are gone, so open the page you need again before using earlier @eN refs, and check whether an interrupted action already happened before repeating it.";
 const LANE_BUSY = "Your previous browser call is still running; wait for it to finish, then call again.";
-/** One bot call, lane wait included, answers within `callBudgetMs`; the engine's action keeps `followUpReserveMs` of it for the reads after. */
-export const BROWSER_CALL_DEFAULTS = { requestTimeoutMs: 120_000, laneWaitMs: 30_000, callBudgetMs: HARNESS_CALL_BUDGET_MS, followUpReserveMs: 15_000 } as const;
+/** One bot call answers within `laneWaitMs` + `callBudgetMs`; the engine's action keeps `followUpReserveMs` of it for the reads after. */
+export const BROWSER_CALL_DEFAULTS = { requestTimeoutMs: 120_000, laneWaitMs: BROWSER_LANE_WAIT_MS, callBudgetMs: HARNESS_CALL_BUDGET_MS, followUpReserveMs: 15_000 } as const;
 const RESTART_COST = "a restart closes every tab and loses page state such as form input";
 const LATE = Symbol("late");
 
@@ -403,8 +403,8 @@ export class BrowserRuntime {
     return this.agentAction(session, fn, true);
   }
 
-  /** `use`: a bot's own action restarts idle time; a preview frame holds off an idle close but never keeps the browser open. */
-  private async agentAction<T>(session: string, fn: () => Promise<T>, use: boolean): Promise<T> {
+  /** `use`: a bot's own action restarts idle time, a preview frame never does. `toldTaken`: the call already told the bot a person took control. */
+  private async agentAction<T>(session: string, fn: () => Promise<T>, use: boolean, toldTaken?: () => boolean): Promise<T> {
     const gate = this.gate(session);
     if (gate.owner !== null) throw new Error(BROWSER_CONTROL_REFUSAL);
     if (gate.uncertain) throw new Error(BROWSER_INTERRUPTED);
@@ -412,7 +412,7 @@ export class BrowserRuntime {
     gate.agents++;
     try {
       const result = await fn();
-      if (gate.owner !== null) throw new Error(BROWSER_CONTROL_REFUSAL);
+      if (gate.owner !== null && !toldTaken?.()) throw new Error(BROWSER_CONTROL_REFUSAL);
       return result;
     } finally {
       gate.agents--;
@@ -511,7 +511,7 @@ export class BrowserRuntime {
       return url === null ? stillBusyToolError(lostCall) : recoveredResult(lostCall, url);
     }
     const followUpMs = () => Math.min(this.options.requestTimeoutMs, deadline - Date.now());
-    const phases: Partial<BrowserTiming> = {};
+    const phases: Partial<BrowserTiming> = {}; let toldTaken = false;
     const invoke = async () => {
       const launchStarted = performance.now();
       let dispatched = false;
@@ -594,34 +594,34 @@ export class BrowserRuntime {
         if (toolName === "agent_browser_open" && result && typeof result === "object" &&
             (result as { isError?: boolean }).isError !== true) {
           beforeDispatch?.();
-          if (this.gate(session).owner !== null) throw new Error(BROWSER_CONTROL_REFUSAL);
-          let observation: unknown;
-          const observeStarted = performance.now();
-          try {
-            observation = followUpMs() <= 0 ? { isError: true, content: [] } : await entry.client.rpc("tools/call", {
-              name: "agent_browser_snapshot", arguments: { compact: true },
-            }, followUpMs());
-          } catch (error) {
-            if (error instanceof TransportError) throw error;
-            observation = { isError: true, content: [] };
-          } finally {
-            phases.observeMs = (phases.observeMs ?? 0) + performance.now() - observeStarted;
+          if (this.gate(session).owner !== null) { result = withControlNote(result); toldTaken = true; } else {
+            let observation: unknown; const observeStarted = performance.now();
+            try {
+              observation = followUpMs() <= 0 ? { isError: true, content: [] } : await entry.client.rpc("tools/call", {
+                name: "agent_browser_snapshot", arguments: { compact: true },
+              }, followUpMs());
+            } catch (error) {
+              if (error instanceof TransportError) throw error;
+              observation = { isError: true, content: [] };
+            } finally {
+              phases.observeMs = (phases.observeMs ?? 0) + performance.now() - observeStarted;
+            }
+            beforeDispatch?.();
+            const navigation = result as { content?: unknown[]; structuredContent?: unknown };
+            const page = observation as { content?: unknown[]; isError?: boolean } | null;
+            const observed = verifiedBrowserNavigation(args, observation);
+            result = {
+              content: [
+                ...(Array.isArray(navigation.content) ? navigation.content : []),
+                { type: "text", text: !observed
+                  ? "Navigation returned, but page verification failed. Do not claim the requested page loaded and do not blindly repeat navigation."
+                  : "Page observed after navigation. Its refs are current, so act on them without another snapshot. Check this result for redirects, sign-in requirements or page errors before reporting task success:" },
+                ...(Array.isArray(page?.content) ? page.content : []),
+              ],
+              ...(navigation.structuredContent !== undefined ? { structuredContent: navigation.structuredContent } : {}),
+              ...(!observed ? { isError: true } : {}),
+            };
           }
-          beforeDispatch?.();
-          const navigation = result as { content?: unknown[]; structuredContent?: unknown };
-          const page = observation as { content?: unknown[]; isError?: boolean } | null;
-          const observed = verifiedBrowserNavigation(args, observation);
-          result = {
-            content: [
-              ...(Array.isArray(navigation.content) ? navigation.content : []),
-              { type: "text", text: !observed
-                ? "Navigation returned, but page verification failed. Do not claim the requested page loaded and do not blindly repeat navigation."
-                : "Page observed after navigation. Its refs are current, so act on them without another snapshot. Check this result for redirects, sign-in requirements or page errors before reporting task success:" },
-              ...(Array.isArray(page?.content) ? page.content : []),
-            ],
-            ...(navigation.structuredContent !== undefined ? { structuredContent: navigation.structuredContent } : {}),
-            ...(!observed ? { isError: true } : {}),
-          };
         }
         const afterStarted = performance.now();
         const extra = call && stepState ? await this.steps!.after(call, result, stepState, phases.engineMs) : null;
@@ -644,7 +644,7 @@ export class BrowserRuntime {
     };
     if (method !== "tools/call") return this.listings.get(spec, invoke, () => this.sameLaunch(session, spec));
     try {
-      return await this.timed(session, toolName ?? "unknown", phases, () => this.withAgentAction(session, invoke));
+      return await this.timed(session, toolName ?? "unknown", phases, () => this.agentAction(session, invoke, true, () => toldTaken));
     } catch (error) {
       if (error instanceof Error && error.message === BROWSER_INTERRUPTED) return stuckBrowserToolError();
       if (error instanceof TransportError && gate.uncertain && gate.lostCall !== null) return lostCallToolError(toolName ?? gate.lostCall);

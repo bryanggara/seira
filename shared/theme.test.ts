@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { rehomeThemeCss, SAFE_LOOK_PARAM, themeCssProblem, themeFileSchema, themeGuide, THEME_HOOKS, themeValueLoads } from "./theme.ts";
+import { rehomeThemeCss, SAFE_LOOK_PARAM, sameTheme, themeCssProblem, themeFileSchema, themeGuide, THEME_HOOKS, themeValueLoads } from "./theme.ts";
 
 describe("themeValueLoads", () => {
   it.each([
@@ -77,4 +77,19 @@ it("tells a bot every hook, the rule against loading and both ways back", () => 
   expect(guide).toContain("Ctrl+Alt+Shift+R");
   expect(guide).toContain(`?${SAFE_LOOK_PARAM}`);
   expect(guide).toMatch(/cannot see the result/);
+});
+
+describe("sameTheme", () => {
+  it("ignores key order and empty parts", () => {
+    expect(sameTheme({ name: "A", canvas: "#111111", colors: { ink: "#fff", app: "#000" } }, { colors: { app: "#000", ink: "#fff" }, canvas: "#111111", name: "A", light: {} })).toBe(true);
+  });
+  it("tells a different font", () => {
+    expect(sameTheme({ name: "A", canvas: "#111111" }, { name: "A", canvas: "#111111", font: "serif" })).toBe(false);
+  });
+  it("tells different css", () => {
+    expect(sameTheme({ name: "A", canvas: "#111111" }, { name: "A", canvas: "#111111", css: "a{}" })).toBe(false);
+  });
+  it("sees one colour that differs", () => {
+    expect(sameTheme({ name: "A", dark: { accent: "#111111" } }, { name: "A", dark: { accent: "#222222" } })).toBe(false);
+  });
 });

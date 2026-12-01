@@ -389,7 +389,7 @@ export async function executeTool(context: ToolContext, call: ToolCall): Promise
           ...(ms !== undefined ? { ms } : {}), ...(text !== undefined ? { text } : {}),
           ...(ref !== undefined || selector !== undefined ? { target: { ...(ref !== undefined ? { ref } : {}), ...(selector !== undefined ? { selector } : {}) }, gone: gone === true } : {}),
           ...(urlIncludes !== undefined ? { urlIncludes } : {}), ...(load !== undefined ? { load } : {}),
-          timeoutMs: Math.min(timeoutMs ?? DEFAULT_ACTION_MS, Math.max(0, context.deadline - Date.now() - FOLLOW_UP_MS)),
+          timeoutMs: Math.min(timeoutMs ?? DEFAULT_ACTION_MS, Math.max(0, context.deadline - Date.now() - FOLLOW_UP_MS - (ms ?? 0))),
         });
         return textResult(`Done waiting; ${pageLabel(describe(tab))}.`);
       });

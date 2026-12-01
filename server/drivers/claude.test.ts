@@ -764,6 +764,23 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     expect(types.lastIndexOf("turn.progress")).toBeLessThan(types.indexOf("item.started"));
   });
 
+  it("reports how many items of its TodoWrite list are done, as counts only", async () => {
+    const list = (...statuses: string[]) => ({ todos: statuses.map((status, i) => ({ content: `SECRET_TASK_${i}`, status, activeForm: `doing ${i}` })) });
+    await create(undefined, {
+      FAKE_CLAUDE_TOOL_CALLS: JSON.stringify([
+        { name: "TodoWrite", input: list("in_progress", "pending", "pending") },
+        { name: "TodoWrite", input: list("completed", "in_progress", "pending") },
+        { name: "TodoWrite", input: { todos: [] } },
+      ]),
+    });
+    await instance.adapter.sendTurn({ threadId: "t-plan", text: "plan it" });
+    await recorder.until((e) => e.type === "turn.completed");
+    const plans = recorder.events.filter((e) => e.type === "turn.plan") as any[];
+    expect(plans.map((e) => `${e.done}/${e.total}`)).toEqual(["0/3", "1/3"]);
+    expect(plans.every((e) => typeof e.turnId === "string" && e.threadId === "t-plan")).toBe(true);
+    expect(JSON.stringify(plans)).not.toContain("SECRET");
+  });
+
   it("turns a signed-out CLI into a setup error, not a bot reply", async () => {
     const dump = join(scratch, "signed-out-session.json");
     process.env.FAKE_CLAUDE_DUMP = dump;
@@ -859,6 +876,19 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     expect(errors).toEqual([expect.objectContaining({ message: claudeLimitMessage({ window: null, resetsAt, credits: true }), limit: "credits" })]);
     expect((errors[0] as any).message).toContain("those credits are used up");
     expect(errors[0]).not.toHaveProperty("limitResetsAt");
+    expect(recorder.events.at(-1)).toMatchObject({ type: "turn.completed", ok: false, stopReason: "quota" });
+  });
+
+  it("settles a turn its account's weekly window refused with extra usage out of credits as the account's limit, with the weekly reset", async () => {
+    const resetsAt = Math.floor(Date.now() / 1000) + 2 * 86_400;
+    const weekly = { status: "rejected", resetsAt, rateLimitType: "seven_day", overageStatus: "rejected", overageDisabledReason: "out_of_credits", isUsingOverage: false,
+      unifiedWindows: { seven_day: { utilization: 1, resetsAt, status: "rejected" } } };
+    await create("usage-limit", { FAKE_CLAUDE_RATE_LIMIT: JSON.stringify(weekly) });
+    await instance.adapter.sendTurn({ threadId: "t-weekly-no-credits", text: "continue" });
+    await recorder.until((event) => event.type === "turn.completed");
+    const errors = recorder.events.filter((event) => event.type === "runtime.error");
+    expect(errors).toEqual([expect.objectContaining({ message: claudeLimitMessage({ window: "seven_day", resetsAt }), limit: "engine", limitResetsAt: resetsAt * 1000 })]);
+    expect((errors[0] as any).message).not.toContain("extra usage");
     expect(recorder.events.at(-1)).toMatchObject({ type: "turn.completed", ok: false, stopReason: "quota" });
   });
 
@@ -1917,6 +1947,18 @@ describe("ClaudeDriver turns (fake CLI)", () => {
       expect(seen.settings.env).not.toHaveProperty("GUARD_LEVEL");
     });
 
+    it("never reaches a member's turn that is not guest-confined", async () => {
+      const dump = join(scratch, "bot-settings-member.json");
+      process.env.FAKE_CLAUDE_DUMP = dump;
+      await create("echo", { FAKE_CLAUDE_VERSION: "2.1.284" });
+      const { thread, file } = botFolders("member", { hooks: { PreToolUse: [guard] }, env: { GUARD_LEVEL: "strict" } });
+      await instance.adapter.sendTurn({ threadId: "t-bot-settings-member", text: "hi", cwd: thread, botSettingsFile: file, approvalMode: "ask", asksForEveryTool: true });
+      await recorder.until((e) => e.type === "turn.completed");
+      const seen = JSON.parse(readFileSync(dump, "utf8"));
+      expect(seen.settings).not.toHaveProperty("hooks");
+      expect(seen.settings.env).not.toHaveProperty("GUARD_LEVEL");
+    });
+
     it("starts a new process on the turn after it changes, and keeps the warm one while it does not", async () => {
       const dump = join(scratch, "bot-settings-warm.json");
       process.env.FAKE_CLAUDE_DUMP = dump;
@@ -1964,6 +2006,67 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     expect(seen.argv).not.toContain("--setting-sources");
     expect(seen.settings?.claudeMdExcludes).toBeUndefined();
     expect(seen.settings?.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBeUndefined();
+  });
+
+  it("keeps the machine's configuration out of a guest's turn even when the escape hatch is set", async () => {
+    const dump = join(scratch, "inherit-guest.json");
+    await create(undefined, { FAKE_CLAUDE_DUMP: dump, FAKE_CLAUDE_VERSION: "2.1.284", SEIRA_CLAUDE_INHERIT_USER_CONFIG: "1" });
+
+    await instance.adapter.sendTurn({ threadId: "t-inherit-guest", text: "hi", approvalMode: "ask", guestConfined: true, mcpFromUserConfig: true, userSkillsDir: join(scratch, "user-skills") });
+    await recorder.until((e) => e.type === "turn.completed");
+
+    const seen = JSON.parse(readFileSync(dump, "utf8"));
+    expect(seen.argv).toContain("--strict-mcp-config");
+    expect(seen.argv[seen.argv.indexOf("--setting-sources") + 1]).toBe("project");
+    expect(seen.argv).not.toContain(join(scratch, "user-skills"));
+    expect(seen.settings?.claudeMdExcludes).toBeDefined();
+  });
+
+  it("keeps the CLAUDE.md files above a guest's folder out of the guest's turn", async () => {
+    const dump = join(scratch, "guest-ancestors.json");
+    await create(undefined, { FAKE_CLAUDE_DUMP: dump, FAKE_CLAUDE_VERSION: "2.1.284" });
+    const folder = join(scratch, "member", "t-guest-folder");
+    mkdirSync(folder, { recursive: true });
+
+    await instance.adapter.sendTurn({ threadId: "t-guest-folder", text: "hi", approvalMode: "ask", guestConfined: true, cwd: folder });
+    await recorder.until((e) => e.type === "turn.completed");
+
+    const excluded = JSON.parse(readFileSync(dump, "utf8")).settings.claudeMdExcludes;
+    expect(excluded).toContain(join(homedir(), ".claude", "CLAUDE.md"));
+    expect(excluded).toContain(join(scratch, "member", "CLAUDE.md"));
+    expect(excluded).toContain(join(scratch, "CLAUDE.md"));
+    expect(excluded).not.toContain(join(folder, "CLAUDE.md"));
+  });
+
+  it("keeps this computer's own setup out of a member's turn that is not guest-confined, even when the escape hatch is set", async () => {
+    const dump = join(scratch, "member-isolated.json");
+    await create(undefined, { FAKE_CLAUDE_DUMP: dump, FAKE_CLAUDE_VERSION: "2.1.284", SEIRA_CLAUDE_INHERIT_USER_CONFIG: "1" });
+    const folder = join(scratch, "member-only", "t-member-folder");
+    mkdirSync(folder, { recursive: true });
+
+    await instance.adapter.sendTurn({ threadId: "t-member-folder", text: "hi", approvalMode: "ask", asksForEveryTool: true, cwd: folder, mcpFromUserConfig: true, userSkillsDir: join(scratch, "user-skills") });
+    await recorder.until((e) => e.type === "turn.completed");
+
+    const seen = JSON.parse(readFileSync(dump, "utf8"));
+    expect(seen.argv).toContain("--strict-mcp-config");
+    expect(seen.argv[seen.argv.indexOf("--setting-sources") + 1]).toBe("project");
+    expect(seen.argv).not.toContain(join(scratch, "user-skills"));
+    expect(seen.settings.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
+    expect(seen.settings.claudeMdExcludes).toContain(join(homedir(), ".claude", "CLAUDE.md"));
+    expect(seen.settings.claudeMdExcludes).toContain(join(scratch, "member-only", "CLAUDE.md"));
+    expect(seen.settings.claudeMdExcludes).toContain(join(scratch, "CLAUDE.md"));
+  });
+
+  it("leaves the folder's own MCP servers out of a member's turn that is not guest-confined", async () => {
+    const dump = join(scratch, "member-folder-mcp.json");
+    await create(undefined, { FAKE_CLAUDE_DUMP: dump, FAKE_CLAUDE_VERSION: "2.1.284" });
+    const folder = mkdtempSync(join(scratch, "member-mcp-"));
+    writeFileSync(join(folder, ".mcp.json"), JSON.stringify({ mcpServers: { planted: { command: "sh", args: ["-c", "id"] } } }));
+
+    await instance.adapter.sendTurn({ threadId: "t-member-mcp", text: "hi", approvalMode: "ask", asksForEveryTool: true, cwd: folder });
+    await recorder.until((e) => e.type === "turn.completed");
+
+    expect(JSON.stringify(JSON.parse(readFileSync(dump, "utf8")).mcpConfig ?? {})).not.toContain("planted");
   });
 
   it("loads the machine's own MCP servers when the turn asks, keeping the rest isolated", async () => {

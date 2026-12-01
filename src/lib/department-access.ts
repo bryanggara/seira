@@ -33,6 +33,13 @@ export async function saveDepartmentAccess(entry: string, access: AccessGrant | 
   await api("/api/department-access", { method: "PUT", body: JSON.stringify({ entry, access, ...(admitBots ? { admitBots: true } : {}) }) });
 }
 
+/** Adds people to the sign-in lists and gives them `access` (null: the whole team) in one request: the server saves every
+ * grant and both lists together or none, and adds to the lists as they are now, not as this window loaded them.
+ * `admitBots` confirms that the entries join the people of each chosen bot that is not shared with them yet. */
+export async function inviteEntries(entries: readonly string[], role: "admin" | "member", access: AccessGrant | null, admitBots = false): Promise<void> {
+  await api("/api/people/invite", { method: "POST", body: JSON.stringify({ entries, role, access, ...(admitBots ? { admitBots: true } : {}) }) });
+}
+
 /** The chosen departments whose bots are not held to chosen folders: they can still read files outside them. */
 export function openFolderDepartments(chosen: readonly string[], limited: ReadonlySet<string>): string[] {
   return chosen.filter((name) => !limited.has(name));

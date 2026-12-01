@@ -152,6 +152,8 @@ fi
 need flatpak
 need ostree
 [ -n "$USE_BUILD" ] || need flatpak-builder
+# flatpak-builder strips the ELF files with eu-strip from elfutils, and fails late without it.
+[ -n "$USE_BUILD" ] || need eu-strip
 [ "$UPLOAD" = 0 ] || need rclone
 [ -d "$SIGN_HOME" ] || die "signing key folder not found: $SIGN_HOME (set SEIRA_FLATPAK_GNUPGHOME)"
 GNUPGHOME="$SIGN_HOME" gpg --batch --list-secret-keys "$SIGN_KEY" >/dev/null 2>&1 || die "signing key $SIGN_KEY is not in $SIGN_HOME"

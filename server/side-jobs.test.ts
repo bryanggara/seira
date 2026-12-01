@@ -79,6 +79,7 @@ function setup(options: { helper?: { instanceId: string; model?: string } | null
     bots: new Map<string, SideJobBot>(["claude", "openrouter", "grok", "codex", "pi", "muse"].map((id) => [id, bot(id, id)])),
     refused: new Set<string>(),
     overBudget: false,
+    cappedBots: new Set<string>(),
     booked: [] as Booked[],
     logs: [] as string[],
   };
@@ -89,8 +90,9 @@ function setup(options: { helper?: { instanceId: string; model?: string } | null
     helper: () => state.helper,
     ...(options.modelAllowed ? { modelAllowed: options.modelAllowed } : {}),
     smallModels: options.smallModels ?? { refused: () => new Set(), remember: () => {} },
-    assertWithinBudget: () => {
+    assertWithinBudget: (botId) => {
       if (state.overBudget) throw new Error("this workspace has reached its monthly spend limit");
+      if (state.cappedBots.has(botId)) throw new Error(`${botId} has reached its usage cap`);
     },
     book: (row, tokensReported, notificationThreadId) => state.booked.push({ row, tokensReported, notificationThreadId }),
     log: (line) => state.logs.push(line),
@@ -152,6 +154,23 @@ describe("the helper setting", () => {
     expect(parseStoredConfig({ helper: { instanceId: "claude" } })).toEqual({ helper: { instanceId: "claude" } });
     expect(parseStoredConfig({ helper: "claude", language: "en" })).toEqual({ language: "en" });
     expect(parseStoredConfig({ helper: { instanceId: 7 }, language: "en" })).toEqual({ language: "en" });
+  });
+});
+
+describe("theme ideas", () => {
+  it("run on the bot's own engine, one-off or background, and on no other when the bot has none", async () => {
+    const { jobs, claude, codex, openrouter } = setup({ helper: { instanceId: "openrouter" } });
+    expect(await jobs.text("theme-ideas", "claude")!.generateText("p")).toBe("claude wrote this");
+    expect(claude.calls).toHaveLength(1);
+    expect(await jobs.text("theme-ideas", "codex")!.generateText("p")).toBe("codex's own engine wrote this");
+    expect(codex.calls).toHaveLength(1);
+    expect(await jobs.text("theme-ideas", "pi")!.generateText("p")).toBe("openrouter wrote this");
+    expect(openrouter.calls).toHaveLength(1);
+  });
+
+  it("have no writer when the bot's engine and the helper both cannot write", () => {
+    const { jobs } = setup({ helper: null });
+    expect(jobs.text("theme-ideas", "pi")).toBeNull();
   });
 });
 
@@ -411,6 +430,17 @@ describe("what a helper call is booked as", () => {
     await expect(jobs.text("memory", "claude")!.generateText("p")).rejects.toThrow("monthly spend limit");
     expect(claude.calls).toEqual([]);
     expect(state.booked).toEqual([]);
+  });
+
+  it("checks the usage cap of the bot the job is for, on the helper as on the bot's own background calls", async () => {
+    const { jobs, state, claude } = setup();
+    state.cappedBots.add("pi");
+    state.cappedBots.add("codex");
+    await expect(jobs.text("memory", "pi")!.generateText("p")).rejects.toThrow("pi has reached its usage cap");
+    await expect(jobs.text("theme-ideas", "codex")!.generateText("p")).rejects.toThrow("codex has reached its usage cap");
+    expect(claude.calls).toEqual([]);
+    await jobs.text("memory", "claude")!.generateText("p");
+    expect(state.booked.map((entry) => entry.row.botId)).toEqual(["claude"]);
   });
 });
 

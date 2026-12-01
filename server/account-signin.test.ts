@@ -257,3 +257,27 @@ describe("emailed codes from Seira's account service, with no mail server", () =
     expect(await signIn.verify("milind@example.test", "12345678")).toMatchObject({ ok: false, status: 401 });
   });
 });
+
+describe("Seira's own account service while the desktop shares its computer", () => {
+  const allow = { admins: [], members: ["@team.test"] };
+  const bare = (): NodeJS.ProcessEnv => ({ PATH: process.env.PATH });
+
+  it("AC-14 stays closed without an operator-named account service while sharing is off", () => {
+    const signIn = createEmailSignIn({ allow, env: bare(), seiraAccounts: () => false });
+    expect(signIn.enabled()).toBe(false);
+    expect(signIn.ready?.()).toBe(false);
+  });
+
+  it("AC-06 uses the default account service while sharing is on, with no mail setup", () => {
+    let shared = false;
+    const signIn = createEmailSignIn({ allow, env: bare(), seiraAccounts: () => shared });
+    expect(signIn.ready?.()).toBe(false);
+    shared = true;
+    expect(signIn.ready?.()).toBe(true);
+  });
+
+  it("lets an operator's own account service win over the overlay", () => {
+    const signIn = createEmailSignIn({ allow, env: { ...bare(), SEIRA_CONTROL_PLANE_URL: "https://accounts.operator.test" }, seiraAccounts: () => true });
+    expect(signIn.enabled()).toBe(true);
+  });
+});

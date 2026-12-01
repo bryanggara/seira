@@ -18,7 +18,7 @@ export function AskToChat({ bot }: { bot: Pick<Bot, "id" | "createdBy" | "report
   const ownerEmail = botOwner(bot);
   const owner = team.people.find((person) => person.email === ownerEmail);
   const whom = (people: Asked) => (people.length === 1 ? people[0]!.name : t("botAccess.theAdmins"));
-  if (asked) return <span role="status" data-ask-to-chat="asked" className="shrink-0 text-[13px] text-ink-secondary">{t("botAccess.asked", { name: whom(asked) })}</span>;
+  if (asked) return <span role="status" data-ask-to-chat="asked" className="max-w-full text-[13px] text-ink-secondary">{t("botAccess.asked", { name: whom(asked) })}</span>;
   const ask = async () => {
     setBusy(true);
     setError("");
@@ -35,7 +35,7 @@ export function AskToChat({ bot }: { bot: Pick<Bot, "id" | "createdBy" | "report
     <>
       {error && <span role="alert" className="min-w-0 text-[12px] text-danger">{error}</span>}
       <button type="button" data-ask-to-chat disabled={busy} onClick={() => void ask()}
-        className="shrink-0 rounded-full bg-accent px-3 py-1 text-[13px] font-medium text-white hover:brightness-110 disabled:opacity-60">
+        className="max-w-full rounded-full bg-accent px-3 py-1 text-center text-[13px] font-medium text-white hover:brightness-110 disabled:opacity-60">
         {owner ? t("botAccess.ask", { name: owner.name }) : t("botAccess.askAdmins")}
       </button>
     </>

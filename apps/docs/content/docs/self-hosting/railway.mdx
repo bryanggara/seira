@@ -1,0 +1,59 @@
+---
+title: Railway
+description: Run the Seira server image on Railway without a terminal.
+icon: Rocket
+---
+
+Railway runs the published server image as a service. You do not need a terminal.
+
+## Create the service
+
+1. Create a service from the image `ghcr.io/seira-bot/seira:v<version>`. Use a release tag, not `latest`, so that a redeploy keeps the version.
+2. Attach a volume at `/data`.
+3. Set these variables:
+
+| Variable | Value | Why |
+|---|---|---|
+| `SEIRA_SETUP_CODE` | 12 random symbols from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` | The code for the first admin sign-in. |
+| `SEIRA_LAN` | `1` | Railway's proxy reaches the container from a private address (100.64/10). |
+| `PORT` | `8799` | Railway sends the public domain's traffic to this port. |
+| `RAILWAY_RUN_UID` | `0` | Railway mounts the volume as root, so the container starts as root. |
+| `SEIRA_DROP_ROOT` | `1` | The server gives `/data` to the `seira` user and continues as that user. |
+| `SEIRA_PUBLIC_URL` | `https://${{RAILWAY_PUBLIC_DOMAIN}}` | The links that the server prints use the public address. |
+
+4. Generate a public domain for the service. Set the health check path to `/api/health`.
+5. Deploy.
+
+## Sign in
+
+1. Open the service's domain in a browser.
+2. Type the code from `SEIRA_SETUP_CODE` on the sign-in page. This browser is now the first admin.
+3. Install and sign in the engines from Settings → AI → Providers.
+
+## The setup code
+
+`SEIRA_SETUP_CODE` works on any self-hosted server, also with Docker or Podman, when you have no terminal for `seira pair`. Make the code on your own computer:
+
+```bash
+node -e "const a='23456789ABCDEFGHJKLMNPQRSTUVWXYZ';console.log(Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>a[b%32]).join(''))"
+```
+
+- The server refuses a code that is easy to guess, such as an example from these docs or a code with few different symbols.
+- It works once. The server keeps a hash of each used code in its data folder, and does not open that code again after a restart or a redeploy.
+- It works only while the server has no admin. When an admin signs in in any other way, the code stops working.
+- It expires 7 days after the server first opens it, also across restarts. To use a setup code after that, set a new value and redeploy.
+- If the right code stops working before you use it, redeploy.
+- The server removes it from its environment at start, so the processes that it starts do not inherit it. The log never shows it.
+- The desktop app, a hosted workspace and a Seira Cloud home ignore it.
+
+To sign in again after you lose the only admin browser, open a shell in the service (`railway ssh`) and run `seira pair`.
+
+## Starting as root
+
+`SEIRA_DROP_ROOT=1` has an effect only when the container starts as root. Then the server changes the owner of `/data` and of the data folder to `seira` when root owns them (not the files in them), and runs as `seira`. If it cannot become `seira`, it stops with one line that says why. Without the variable, nothing changes.
+
+## Limits
+
+- Bots run without the bubblewrap sandbox, as in every container install. Use the service for yourself only.
+- Other services cannot send webhooks to it: the webhook receiver is not on the public domain.
+- Per-bot Linux desktops (**Local VM**) are not available.

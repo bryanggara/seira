@@ -11,7 +11,7 @@ import {
 } from "../contracts.ts";
 import { createLiveCodexApproval, fileChangeOf, type LiveCodexFileChange } from "../live-codex-approval.ts";
 import { decodeCodexSelection } from "./codex-catalog.ts";
-import { codexShellDisabled } from "./codex-guest.ts";
+import { codexGuestConfigClosed, codexHomeHasInstructions } from "./codex-guest.ts";
 import { codexLiveAppServerArgs } from "./codex-own-login-args.ts";
 
 /** `thread/realtime/start` with `version: "v3"` and WebRTC exists from Codex 0.170.0. */
@@ -128,8 +128,10 @@ export function codexLiveVoice(deps: CodexLiveDeps): CodexLiveVoice {
     let child: LiveCodexChild;
     try {
       const env = deps.env();
+      if (input.guestConfined && codexHomeHasInstructions(env)) return refuse("failed");
       child = deps.spawn(["app-server", ...codexLiveAppServerArgs(env, input)], { cwd: input.cwd, env });
-    } catch {
+    } catch (error) {
+      if (error instanceof EngineLiveVoiceError) throw error;
       return refuse(await tooOld() ? "too-old" : "failed");
     }
 
@@ -355,7 +357,7 @@ export function codexLiveVoice(deps: CodexLiveDeps): CodexLiveVoice {
           if ((entry as { enabled?: unknown } | null)?.enabled !== false) throw new EngineLiveVoiceError("failed");
         }
       }
-      if (input.guestConfined && !codexShellDisabled(effectiveConfig)) throw new EngineLiveVoiceError("failed");
+      if (input.guestConfined && !codexGuestConfigClosed(effectiveConfig, new Set())) throw new EngineLiveVoiceError("failed");
       endPhase("thread");
       let params = deps.approvalParams(input.approvalMode, effectiveConfig);
       const selection = decodeCodexSelection(input.model);

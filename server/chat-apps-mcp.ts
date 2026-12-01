@@ -37,6 +37,8 @@ function isRecord(value: unknown): value is Json {
 
 export type ChatAppsMcpStore = Pick<Store, "bot" | "botByThread" | "groupByThread" | "messagesFor" | "appendMessage" | "patchMessage" | "projectBotForTask">;
 
+const MEMBER_APP_REFUSAL = "Ask the owner of this computer to use this app.";
+
 export type ChatAppsMcpOAuth = Pick<McpOAuthManager, "authState" | "accessToken" | "requireSignIn">;
 
 export interface ChatAppsMcpDeps {
@@ -57,6 +59,9 @@ export interface ChatAppsMcpDeps {
   startupProbes?: boolean;
   log?(line: string): void;
   now?(): number;
+  /** Security invariant: a member's conversation on a shared desktop (shared-desktop.ts createMemberTurns `driven`). Its
+   * app cards reach no server and read no resource: each server runs with the owner's own sign-in. */
+  memberThread?(threadId: string): boolean;
 }
 
 export interface McpAppCallArgs {
@@ -197,6 +202,7 @@ export function createChatAppsMcp(deps: ChatAppsMcpDeps): ChatAppsMcp {
     }
     const resourceUri = toolUiResource(definition);
     if (!resourceUri) return { ok: false, status: 400, error: "That tool has no app." };
+    if (deps.memberThread?.(threadId)) return { ok: false, status: 403, error: MEMBER_APP_REFUSAL };
     const mounted = deps.mountedServers(bot);
     const server = Object.hasOwn(mounted, name) ? mounted[name] : undefined;
     if (!server || !canUseMcpServer(bot.toolScope, name)) return { ok: false, status: 404, error: "That server is not one of this bot's." };
@@ -264,6 +270,7 @@ export function createChatAppsMcp(deps: ChatAppsMcpDeps): ChatAppsMcp {
   }
 
   function access(row: Message & { app: AppPayload }, threadId: string): { can: AppCan; blocked?: AppDocument["blocked"] } {
+    if (deps.memberThread?.(threadId)) return { can: { ...CLOSED } };
     const ref = row.app.mcp;
     const reason = ref ? blockedReason(ref.server, threadId) : "server-removed";
     if (!reason) return { can: { ...OPEN } };
@@ -348,6 +355,7 @@ export function createChatAppsMcp(deps: ChatAppsMcpDeps): ChatAppsMcp {
       return answer;
     };
     if (!ref) return done({ status: 404, body: { error: "That app has no server to call." } });
+    if (deps.memberThread?.(threadId)) return done(rpcError(403, -32000, MEMBER_APP_REFUSAL));
     const reason = blockedReason(ref.server, threadId);
     const text = (why: AppBlockedReason) => appBlockedText(why, ref.serverTitle ?? ref.server);
     const signIn = () => rpcError(401, -32000, "Sign-in needed", { signIn: { server: ref.server } });

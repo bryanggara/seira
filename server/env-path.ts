@@ -60,6 +60,7 @@ function windowsKnownDirs(): string[] {
   const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
   return [
     join(appData, "npm"), // npm -g shims: claude, codex
+    join(programFiles, "nodejs"), // Node.js installer: node.exe, npm.cmd
     join(home, ".kimi-code", "bin"), // recover Kimi installs after a GUI launch too
     join(home, ".grok", "bin"), // x.ai installer
     join(localAppData, "agy", "bin"), // Antigravity installer

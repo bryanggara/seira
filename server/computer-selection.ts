@@ -9,10 +9,14 @@ export interface ComputerOption {
 }
 
 /** The place a person chose for this conversation: their own pin in it, else the bot's Works on. A pin a turn made on
- * its own is not a choice, and Auto or Off chooses no place. */
-export function chosenPlace(task: { surface?: Surface; surfaceSource?: "user" | "auto" } | undefined, worksOn: string | undefined): Surface | undefined {
-  if (task?.surface && task.surfaceSource !== "auto") return task.surface;
-  return worksOn === "cloud" || worksOn === "vm" || worksOn === "local" || worksOn === "browser" ? worksOn : undefined;
+ * its own is not a choice, and Auto or Off chooses no place. Without `thisComputer` (a standalone server), This computer
+ * is no place either. */
+export function chosenPlace(task: { surface?: Surface; surfaceSource?: "user" | "auto" } | undefined, worksOn: string | undefined, thisComputer = true): Surface | undefined {
+  const place = (value: string | undefined): value is Surface =>
+    value === "cloud" || value === "vm" || value === "browser" || (value === "local" && thisComputer);
+  const pin = task?.surfaceSource !== "auto" ? task?.surface : undefined;
+  if (place(pin)) return pin;
+  return place(worksOn) ? worksOn : undefined;
 }
 
 /** `startsOnFirstCall`: the turn's first computer call creates or wakes it, so it is this turn's before it is up, and

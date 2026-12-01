@@ -1,7 +1,7 @@
 // Email sign-in through the Seira control plane, or through the server's own mail server when SEIRA_SIGNIN_SMTP_URL is
 // set: the code exchange is server-side, so a browser only talks to this server, and a server with an empty allow-list
 // does not expose the routes. The result is an ordinary local session.
-import { cloudOriginOf } from "../electron/cloud-signin.mjs";
+import { cloudOriginFor, cloudOriginOf } from "../electron/cloud-signin.mjs";
 import { resolveServerControlPlaneURL } from "../electron/companion-account-service.mjs";
 import { ControlPlaneError, createControlPlaneClient, normalizeAccountEmail, type ControlPlaneClient } from "../electron/control-plane-client.mjs";
 import { createSeiraCloudSignIn } from "../electron/seira-cloud-sign-in.mjs";
@@ -40,6 +40,8 @@ export type SignInFailure = { ok: false; status: number } & UserError;
 
 export interface EmailSignIn {
   enabled(): boolean;
+  /** True when codes can be sent at all, even before the list names anybody. */
+  ready?(): boolean;
   /** `target`: the host the code signs in to, for the email's subject. `source`: who asked, for the limit on codes. */
   start(email: string, target?: string | null, source?: string): Promise<{ ok: true } | SignInFailure>;
   verify(email: string, code: string): Promise<{ ok: true; email: string; userId: string; scopes: Scope[] } | SignInFailure>;
@@ -62,6 +64,8 @@ export function createEmailSignIn(options: {
   mailTransport?: MailTransport;
   /** The server's release version, which Seira's sign-in names the device with. */
   version?: string;
+  /** While true, Seira's own account service and Cloud answer when the environment names none. An environment value still wins. */
+  seiraAccounts?: () => boolean;
 }): EmailSignIn {
   const env = options.env ?? process.env;
   const allow = () => (typeof options.allow === "function" ? options.allow() : options.allow);
@@ -71,13 +75,15 @@ export function createEmailSignIn(options: {
       ...(options.mailTransport ? { transport: options.mailTransport } : {}) }));
   }
   // An address reaches an account service only when the operator names one in SEIRA_CONTROL_PLANE_URL, and Seira Cloud's
-  // sign-in only when the operator also names its origin in SEIRA_CLOUD_ORIGIN. Otherwise the request fails closed.
-  const controlPlaneURL = (): string => (Object.hasOwn(env, "SEIRA_CONTROL_PLANE_URL") ? resolveServerControlPlaneURL({ environment: env }) : "");
+  // sign-in only when the operator also names its origin in SEIRA_CLOUD_ORIGIN. Otherwise the request fails closed, except
+  // while the desktop shares its computer: then Seira's own account service and Cloud answer.
+  const seiraAccounts = (): boolean => options.seiraAccounts?.() === true && !Object.hasOwn(env, "SEIRA_CONTROL_PLANE_URL");
+  const controlPlaneURL = (): string => (Object.hasOwn(env, "SEIRA_CONTROL_PLANE_URL") || seiraAccounts() ? resolveServerControlPlaneURL({ environment: env }) : "");
   const newClient = (): ControlPlaneClient => {
     if (options.client) return options.client;
     const baseURL = controlPlaneURL();
     if (!baseURL) throw new Error("this server has no account service for email sign-in");
-    const cloudOrigin = cloudOriginOf(env.SEIRA_CLOUD_ORIGIN);
+    const cloudOrigin = seiraAccounts() ? cloudOriginFor(env) : cloudOriginOf(env.SEIRA_CLOUD_ORIGIN);
     return createControlPlaneClient({
       baseURL,
       fetchImpl: options.fetchImpl,
@@ -103,6 +109,7 @@ export function createEmailSignIn(options: {
   };
   return {
     enabled: () => signInEnabled(allow()) && (options.client !== undefined || controlPlaneURL() !== ""),
+    ready: () => options.client !== undefined || controlPlaneURL() !== "",
     async start(rawEmail) {
       const email = normalizeAccountEmail(rawEmail);
       if (!email) return { ok: false, status: 400, ...userError("serverError.email.invalid") };
@@ -158,6 +165,7 @@ export function createEmailSignIn(options: {
 function mailedSignIn(allow: () => SignInAllowList, mail: SignInMail): EmailSignIn {
   return {
     enabled: () => signInEnabled(allow()),
+    ready: () => true,
     async start(rawEmail, target, source) {
       const email = normalizeAccountEmail(rawEmail);
       if (!email) return { ok: false, status: 400, ...userError("serverError.email.invalid") };

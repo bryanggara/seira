@@ -192,6 +192,8 @@ export interface SignedInSessionResponse {
   cloudGuest?: true;
   /** Whose reactions are this person's, where several people share the workspace. */
   reactor?: string;
+  /** A person without the admin scope on a desktop app its owner shares: no Board, no todos. */
+  sharedDesktopMember?: true;
 }
 
 /** GET /api/auth/session. */

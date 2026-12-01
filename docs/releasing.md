@@ -8,23 +8,29 @@ Seira ships three desktop packages:
 - macOS apps for Apple silicon (arm64) and Intel (x64), which the
   `Package macOS` workflow builds, signs, and notarizes on a GitHub-hosted
   macOS runner. This needs the [macOS signing secrets](#macos-signing-secrets).
-  Until a maintainer sets them, a release has no macOS assets.
+  Every release must have the macOS files.
 
-A maintainer creates the tag and the draft GitHub release, and attaches the
-Linux and Windows files by hand. For a signed `v*` tag, the `Package macOS`
-workflow attaches the macOS files to the draft release. No workflow creates a
-tag or publishes a release. The only package that a workflow publishes is the
-npm package (see [Publish to npm](#publish-to-npm)).
+The `Release` workflow makes a release by itself. It starts when a push to
+`main` changes `package.json`. It creates the tag and the draft release, builds
+every package, attaches the files, and publishes the release (see
+[Automatic release](#automatic-release)). The manual steps below stay as a
+fallback, and they show what the workflow does. The `npm publish` workflow
+(see [Publish to npm](#publish-to-npm)) and the desktop snap workflow (see
+[Publish to the Snap Store](#publish-to-the-snap-store)) start after the
+release is published.
 
 Only the maintainers can release:
 
 - The `main` branch ruleset needs a pull request and a review from the code
   owners. Squash merge is the only merge method. The `main CI must pass`
   ruleset needs a passing `CI` check and has no bypass.
-- The `release tags` ruleset blocks the creation, update, and deletion of `v*`
-  tags for everyone except the organization admins.
-- GitHub Actions has no bypass on any of these rulesets, and its token can only read
-  the repository (see [CI](ci.md)).
+- The `release tag creation` ruleset blocks the creation of `v*` tags for
+  everyone except the organization admins and the `seira-release` GitHub App.
+  Only the `Release` workflow holds the key of that App.
+- The `release tags (update, deletion)` ruleset blocks the update and the
+  deletion of `v*` tags for everyone except the organization admins.
+- The job token of GitHub Actions has no bypass on any of these rulesets, and it
+  can only read the repository (see [CI](ci.md)).
 - A newer push to `main` can replace a `main` CI run that still waits for a
   runner (see [CI](ci.md#runs-on-main-and-in-the-merge-queue)). A cancelled
   run proves nothing about the released tree. Step 4 runs a preflight that needs a successful `CI` run for
@@ -34,6 +40,53 @@ The server image `ghcr.io/seira-bot/seira:v<version>` comes from the
 `Server image` workflow after the release (step 8). The npm package
 `@seira-bot/seira` comes from the `npm publish` workflow (see
 [Publish to npm](#publish-to-npm)).
+
+## Automatic release
+
+Merge the `Release v<version>` pull request (step 1). The merge is the only
+manual action. The `Release` workflow (`.github/workflows/release.yml`) does the
+rest, on `main` only:
+
+| Job | What it does |
+| --- | --- |
+| `decide` | Reads the version on `main`. Finds the commit that last changed it. Stops when the release is already published. |
+| `ci-proof` | Waits up to 120 minutes for a successful `CI` run on that tree. |
+| `gate` | Runs the [release gate](ci.md#the-release-gate). A run that passes does not wait. |
+| `approval` | Runs only when the gate flags the run. It waits 6 hours in `release-approval`. |
+| `blockers` | Stops the release while a `P0` issue is open, or while a high or critical security advisory does not show that the release version is safe. |
+| `tag` | Creates the annotated tag on the release commit, then runs the preflight on the tag. |
+| `draft` | Creates the draft release, and lists the platforms that are already on it. |
+| `linux`, `flatpak`, `linux-attach` | Build the Linux packages and the Flatpak bundle, then attach them to the draft. |
+| `windows`, `macos` | Call `package-windows.yml` and `package-macos.yml`, which attach their files to the draft. |
+| `publish` | Checks the blockers again and that every platform is on the draft, then publishes the release. |
+| `server-image` | Starts the `Server image` workflow for the tag. |
+| `outcome` | Fails when a release was due and the run did not publish it. |
+
+- A flagged run waits 6 hours. A maintainer can cancel the run during the
+  wait. The run summary of the `gate` job shows why the gate flagged the run.
+- A blocker stops the release before the tag exists. Close the `P0` issue, or
+  set the patched version or the correct version range on the advisory. Then
+  start the workflow again.
+- An advisory stops the release when its version range covers the release
+  version, does not parse, or is missing, and no patched version covers the
+  release version. Write the range in the GitHub form, for example
+  `>= 0.1.170, <= 0.1.196`, or close the advisory.
+- The Actions log is public, so the `blockers` job prints only the number of
+  blocking advisories. To see which advisories block, run
+  `node scripts/release-blockers.mjs --version <x.y.z> --details` on your own
+  computer.
+- Every job is safe to run again. A job that finds its work already done does
+  nothing. A platform whose update feed is on the draft is not built again.
+- To continue a release that stopped, open **Actions → Release → Run workflow**
+  and choose `main`. The run continues the same release.
+- Do not use **Re-run failed jobs** after a flagged run. The re-run skips every
+  job after the wait, and the `outcome` job fails. Start a new run instead.
+- A published release cannot get new files. The workflow therefore publishes
+  only after every platform is on the draft.
+- The workflow never deletes a tag or a release, never rolls back, and never
+  force-pushes. An organization admin does these by hand.
+- The workflow reads the `release` and `flatpak` environments and the variable
+  `RELEASE_HUMAN_REVIEWERS` (see [CI](ci.md#the-release-environment)).
 
 ## Assets
 
@@ -295,10 +348,47 @@ certificate, or list the old and the new subject in `publisherName`.
 
 #### Microsoft Store (MSIX)
 
-The same workflow builds an MSIX package for the Microsoft Store. The file is
-`Seira-<version>-x64.appx`. It is in a separate artifact,
-`seira-<version>-windows-x64-store`, with `SHA256SUMS-windows-x64-store.txt`.
-Do not attach this package to the GitHub release.
+The `msstore publish` workflow (`.github/workflows/msstore-publish.yml`)
+submits each stable release to the Microsoft Store. It follows the pattern of
+the Snap workflow (see [Publish to the Snap Store](#publish-to-the-snap-store)).
+The manual path below stays as a fallback.
+
+```sh
+# Automatic: when a maintainer publishes the GitHub release (step 7), the
+# workflow starts itself again on main. A draft or a prerelease does not start it.
+# By hand, from main only:
+gh workflow run msstore-publish.yml --repo seira-bot/seira --ref main -f tag=v<version>
+gh run list --repo seira-bot/seira --workflow msstore-publish.yml --limit 1
+```
+
+- The `commit` job, the `gate` job and the `approval` job work like the ones of
+  the Snap workflow. Every later job uses the commit SHA, never the tag name.
+- The `build` job has no secret. It builds the package with `pnpm package:appx`
+  and runs the same package checks as the list below. It writes the What's new
+  text with `scripts/store-whats-new.mjs`: the English titles of the release
+  notes of the version, at most 1500 characters. It uses
+  `Bug fixes and improvements.` when the version has no release notes.
+- The `publish` job uses the `microsoft-store` environment and runs no code of
+  the repository. Only this job reads the four `MSSTORE_*` secrets.
+- The `publish` job stops, and uploads nothing, when a secret is missing. It
+  also stops when Partner Center already has a submission in progress,
+  because the upload tool deletes that submission. Finish or delete that
+  submission in Partner Center, then run the workflow again.
+- The `publish` job installs the `msstore` tool from the `microsoft/msstore-cli`
+  release `v0.4.4`. It checks the SHA-256 of the archive against a digest in the
+  workflow, and stops on a mismatch. This check runs before every step that
+  reads a `MSSTORE_*` credential, including the check of the credentials and of
+  Partner Center. A new tool version needs a new URL and a new digest from the
+  release.
+- The `publish` job uploads the package with the `msstore` tool, sets the
+  What's new text of each listing, commits the submission, and waits until the
+  commit ends. Microsoft then certifies the submission. This can take hours.
+
+The same Windows package workflow (`package-windows.yml`) also builds an MSIX
+package for the Microsoft Store. The file is `Seira-<version>-x64.appx`. It is
+in a separate artifact, `seira-<version>-windows-x64-store`, with
+`SHA256SUMS-windows-x64-store.txt`. Use it for a manual upload. Do not attach
+this package to the GitHub release.
 
 ```sh
 gh run download <run id> --repo seira-bot/seira --name seira-<version>-windows-x64-store
@@ -310,6 +400,10 @@ Before it uploads the package, the workflow extracts it and checks that:
 - the manifest names the display name and the publisher display name of Seira;
 - the manifest declares the `seira` protocol, the `runFullTrust`
   capability, and a start-up task that is off by default;
+- the manifest declares the app execution alias `seira-desktop.exe` for
+  the app. An agent engine is outside the package, and Windows lets it start
+  the app's executable only through this alias. Without it, Seira's built-in
+  tools fail with `EPERM`;
 - the package version is the mapped version (see below);
 - each logo in `build/appx/` is in the package with the same SHA-256, and no
   sample logo of electron-builder is in the package.
@@ -326,8 +420,9 @@ Rules for the package:
 - `appx.identityName` and `appx.publisher` in `electron-builder.yml` hold the
   values from the Product identity page of the product in Partner Center. The
   Store rejects a package with other values. `scripts/check-appx.mjs` checks them.
-- Upload the package to Partner Center by hand. Submit each release as a new
-  submission of the same product.
+- The `msstore publish` workflow submits each stable release as a new
+  submission of the same product (see below). A manual upload in Partner
+  Center stays possible as a fallback.
 - The app does not update itself in this package. The Store delivers updates.
 - The app does not write a Windows Run entry in this package, because Windows
   redirects that write. A person turns on Open at login in Startup apps in
@@ -337,8 +432,8 @@ Rules for the package:
 
 ### 6. Build and attach the macOS apps
 
-Do this step only when the [macOS signing secrets](#macos-signing-secrets)
-are set. The workflow attaches the files to the draft release.
+Do this step for every release. The [macOS signing secrets](#macos-signing-secrets)
+must be set. The workflow attaches the files to the draft release.
 
 The `Package macOS` workflow (`.github/workflows/package-macos.yml`) builds
 both apps from a tag on a GitHub-hosted macOS runner. It reads the Apple
@@ -429,6 +524,11 @@ feed file, so a gate checks that it is absent, and they never check for updates.
 When only some of the five secrets are set, the workflow stops before it
 builds, so a missing secret never gives an unsigned build by mistake.
 
+The Release workflow calls this workflow for a release. It passes the names of
+the five secrets, because GitHub gives a called workflow an environment secret
+only when the caller passes its name. A release run with none of the secrets
+stops before it builds.
+
 ### 7. Publish the release
 
 ```sh
@@ -439,10 +539,14 @@ The command makes the draft release public and marks it as the latest release.
 
 - It refuses when a Linux or Windows asset is missing. The release stays a draft.
 - The Linux assets include the Flatpak bundle `Seira-<version>-x86_64.flatpak`.
-- It refuses when the release has any macOS file and a macOS asset is missing.
+- It refuses when a macOS asset is missing. A release needs all twelve macOS files:
+  `latest-mac.yml`, `SHA256SUMS-mac.txt`, `Seira.dmg`, `Seira-intel.dmg`, and
+  `Seira-<version>-{arm64,x64}.{dmg,zip}` with a `.blockmap` for each.
 - It refuses when `check` finds a problem. The release stays a draft.
 - It runs `check` again after it publishes the release.
 - Publishing the release starts the `npm publish` workflow (see [Publish to npm](#publish-to-npm)).
+- It also starts the `snap publish` workflow (see [Publish to the Snap Store](#publish-to-the-snap-store)).
+- It also starts the `msstore publish` workflow (see [Microsoft Store (MSIX)](#microsoft-store-msix)).
 - A published release without the Windows assets makes installed Windows apps fail their update check.
 - It also breaks the `Seira-setup.exe` download link.
 - Do not publish with `gh release edit` or the GitHub web page.
@@ -557,6 +661,108 @@ later version comes from the workflow.
 
 If a run fails with an authentication error, check that the four fields above
 match the workflow file name and the environment name exactly.
+
+## Publish to the Snap Store
+
+The `snap publish` workflow (`.github/workflows/snap-publish.yml`) uploads the
+classic snap `seira` to the Snap Store. Nobody uploads a snap by hand. It
+follows the pattern of the npm workflow (see [Publish to npm](#publish-to-npm)).
+
+```sh
+# Automatic: when a maintainer publishes the GitHub release (step 7), the
+# workflow starts itself again on main and uploads to `stable`.
+# A draft or a prerelease does not start it.
+# By hand, from main only:
+gh workflow run snap-publish.yml --repo seira-bot/seira --ref main -f tag=v<version> -f channel=stable
+gh run list --repo seira-bot/seira --workflow snap-publish.yml --limit 1
+# A run that the gate flags waits 6 hours in "release-approval".
+# To stop it, cancel the run on its run page.
+gh run watch <run id> --repo seira-bot/seira --exit-status
+```
+
+- Start the run from `main`. A run from another branch or tag fails in the
+  `commit` job, before any job reads a credential. The `snap-store`
+  environment also refuses every ref except `main`.
+- The `commit` job resolves the tag once to a commit SHA. It stops when the
+  SHA is not in the history of `main`. Every later job uses the SHA, never the
+  tag name.
+- The `stable` channel needs a published GitHub release for the tag that is not
+  a draft and not a prerelease. The channels `candidate`, `beta` and `edge`
+  need only a commit in `main`.
+- The `gate` job runs the release gate on the SHA (see
+  [CI](ci.md#the-release-gate)). A run that passes uploads with no person. A
+  run that the gate flags waits in `release-approval`, and a re-run does not
+  reuse the wait of an earlier attempt. A run that the gate refuses builds nothing.
+- The `build` job has no secret. It builds the SHA with `pnpm package:snap`. It
+  stops when the tag does not match `package.json`. `scripts/check-snap.mjs`
+  checks the snap: the name, classic confinement, no sandbox-off switch, and no
+  setuid file.
+- The `publish` job uses the `snap-store` environment and uploads the file with
+  `snapcraft upload --release=<channel>`. Only this job reads the secret
+  `SNAPCRAFT_STORE_CREDENTIALS`. When the secret is missing, the job fails and
+  uploads nothing.
+- The store does not accept two builds with one version number, so a repeated
+  upload of the same version fails.
+- The store holds a classic snap until a reviewer grants classic confinement,
+  so the first `stable` release waits for that review (see
+  [Linux desktop](linux-desktop.md#snap)).
+
+### Check the first build
+
+The workflow has not built a snap yet. Before the credentials exist, prove the
+build with the `edge` channel. The `publish` job may fail for the missing secret.
+The `build` job must pass.
+
+```sh
+gh workflow run snap-publish.yml --repo seira-bot/seira --ref main -f tag=v<version> -f channel=edge
+```
+
+### One-time Snap Store setup
+
+An organization owner does this once. The workflow cannot do it. Do not add the
+credentials before the controls above are on `main`.
+
+1. Register the name `seira` on the Snap Store with the publisher account.
+   Request classic confinement for it on the Snapcraft forum.
+2. On a trusted computer, export store credentials that can only upload this
+   snap and expire:
+
+   ```sh
+   snapcraft export-login --snaps=seira --channels=stable,candidate,beta,edge \
+     --acls=package_access,package_push,package_release --expires=<ISO date> -
+   ```
+
+3. In the repository settings, create the environment `snap-store`. Limit its
+   deployment branches to `main` only. Do not allow tags or other branches.
+   Add required reviewers if a person must approve each upload.
+4. Add the exported text as the environment secret `SNAPCRAFT_STORE_CREDENTIALS`.
+   Do not put it in a repository secret, a variable, an issue, or a log.
+5. Renew the credentials before they expire.
+
+Until the secret exists, a run fails at the upload step with a clear error.
+
+### One-time Microsoft Store setup
+
+The owner of the Partner Center account does this once. The workflow cannot do
+it. Do not add the secrets before the `msstore publish` workflow is on `main`.
+
+1. In Partner Center, open Account settings, then User management, then
+   Microsoft Entra applications. Create an application. Give it the role
+   Manager and no other role.
+2. Choose Add new key. Copy the key at once, because Partner Center shows it
+   one time. Write down the expiry date of the key. Renew the key before that
+   date.
+3. Write down the Tenant ID, the Client ID and the Seller ID of the account.
+4. In the repository settings, create the environment `microsoft-store`. Limit
+   its deployment branches to `main` only. Do not allow tags or other branches.
+   Add required reviewers if a person must approve each submission.
+5. Add four environment secrets to `microsoft-store`: `MSSTORE_TENANT_ID`,
+   `MSSTORE_SELLER_ID`, `MSSTORE_CLIENT_ID` and `MSSTORE_CLIENT_SECRET`. Do not
+   put them in a repository secret, a variable, an issue, or a log.
+
+The workflow stops when Partner Center already has a submission in progress.
+Until the secrets exist, a run fails in the `publish` job with a message that
+names each missing secret.
 
 ## macOS signing secrets
 

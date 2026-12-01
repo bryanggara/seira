@@ -87,7 +87,11 @@ function encodeOpaquePng(width, height, rgba) {
   return Buffer.concat([PNG_SIGNATURE, chunk("IHDR", header), chunk("pHYs", density), chunk("IDAT", pixels), chunk("IEND", Buffer.alloc(0))]);
 }
 
-const svg = readFileSync(new URL("background.svg", import.meta.url), "utf8");
+const MIME = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png" };
+const svg = readFileSync(new URL("background.svg", import.meta.url), "utf8").replace(/href="([^":]+?(\.jpe?g|\.png))"/g, (_, file, ext) => {
+  const data = readFileSync(new URL(file, import.meta.url)).toString("base64");
+  return `href="data:${MIME[ext]};base64,${data}"`;
+});
 for (const [scale, name] of [
   [1, "background.png"],
   [2, "background@2x.png"],
