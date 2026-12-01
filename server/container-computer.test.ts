@@ -39,6 +39,7 @@ import {
   poolLocalVmTarget,
   SHARED_LOCAL_VM_TARGET,
   setupCommands,
+  sh,
   type CommandRunner,
   type LocalVmTarget,
   autoLocalVmAttachable,
@@ -1141,6 +1142,46 @@ describe("containerComputerAction", () => {
     expect(fake.calls.some((call) => call.startsWith("docker run "))).toBe(false);
   });
 
+  it.each(["docker", "podman"] as const)("hands %s the viewer password in its environment, never its arguments", async (runtime) => {
+    const root = mkdtempSync(join(tmpdir(), "seira-vm-run-"));
+    const target = { ...perBotLocalVmTarget("viewer-secret-fixture"), workspaceDir: join(root, "workspace") };
+    const responses: Record<string, string> = runtime === "docker"
+      ? { "/usr/bin/which docker": "docker\n", "docker info --format {{.ServerVersion}}": "29\n" }
+      : { "/usr/bin/which podman": "podman\n", "podman info --format json": '{"host":{"arch":"amd64"}}\n' };
+    const runs: Array<{ command: string; args: string[]; env?: Record<string, string> }> = [];
+    const run: CommandRunner = async (command, args, _timeout, env?: Record<string, string>) => {
+      if (args[0] === "run") {
+        runs.push({ command, args, env });
+        return { stdout: "container-id\n" };
+      }
+      const key = [command, ...args].join(" ");
+      if (key === `${runtime} image inspect ${IMAGE}`) return { stdout: preparedImageInspect() };
+      const response = responses[key];
+      if (response === undefined) throw new Error(`no such object: ${key}`);
+      return { stdout: response };
+    };
+    try {
+      await containerComputerAction("run", run, "linux", target);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+
+    expect(runs).toHaveLength(1);
+    const [{ command, args, env }] = runs;
+    expect(command).toBe(runtime);
+    expect(args.filter((arg) => arg.startsWith("VNC_PW=")), "argv is readable by every local user").toEqual([]);
+    const password = env?.VNC_PW ?? "";
+    expect(password).toMatch(/^[A-Za-z0-9_-]{8,}$/);
+    // Docker and Podman resolve a bare `-e NAME` from their own environment, so Config.Env still holds the value.
+    expect(args[args.indexOf("VNC_PW") - 1]).toBe("-e");
+    expect(args.some((arg) => arg.includes(password))).toBe(false);
+  });
+
+  it("passes a runner's extra environment to the command it starts", async () => {
+    const { stdout } = await sh(process.execPath, ["-e", "process.stdout.write(process.env.VNC_PW ?? 'unset')"], 8000, { VNC_PW: "from-env" });
+    expect(stdout).toBe("from-env");
+  });
+
   it("resumes a compatible stopped desktop without removing it", async () => {
     const fake = runner({
       "/usr/bin/which docker": "docker\n",
@@ -1179,7 +1220,7 @@ describe("setupCommands", () => {
 
   it("asks Docker for an ephemeral loopback viewer port for each per-bot VM", () => {
     const target = perBotLocalVmTarget("bot-a");
-    const args = containerRunArgs("docker", "secret", target);
+    const args = containerRunArgs("docker", target);
     const command = ["docker", ...args].join(" ");
 
     expect(command).toContain(`--name ${target.containerName}`);
@@ -1233,7 +1274,7 @@ describe("setupCommands", () => {
 
   it("bars every route to root only where the desktop's root is the host's root", () => {
     expect(setupCommands("docker", "linux").run).toContain("--security-opt no-new-privileges");
-    const rootPodman = containerRunArgs("podman", "secret", SHARED_LOCAL_VM_TARGET, {
+    const rootPodman = containerRunArgs("podman", SHARED_LOCAL_VM_TARGET, {
       platform: "linux",
       resources: { memoryGb: 4, cpus: 2 },
       hostUser: { uid: 0, gid: 0 },
@@ -1247,10 +1288,10 @@ describe("setupCommands", () => {
   it("takes the configured memory and CPU limits", () => {
     const resources = { memoryGb: 8, cpus: 4 };
     for (const runtime of ["docker", "podman"] as const) {
-      const command = containerRunArgs(runtime, "secret", SHARED_LOCAL_VM_TARGET, { platform: "linux", resources, hostUser: null }).join(" ");
+      const command = containerRunArgs(runtime, SHARED_LOCAL_VM_TARGET, { platform: "linux", resources, hostUser: null }).join(" ");
       expect(command).toContain("--memory 8g --memory-swap 8g --cpus 4");
     }
-    const apple = containerRunArgs("container", "secret", SHARED_LOCAL_VM_TARGET, { platform: "darwin", resources, hostUser: null }).join(" ");
+    const apple = containerRunArgs("container", SHARED_LOCAL_VM_TARGET, { platform: "darwin", resources, hostUser: null }).join(" ");
     expect(apple).toContain("--memory 8g --cpus 4 --cap-drop ALL");
     expect(apple).not.toContain("--memory-swap");
   });
@@ -1264,7 +1305,7 @@ describe("setupCommands", () => {
     ["docker", "darwin", { uid: 501, gid: 20 }, null],
     ["podman", "linux", { uid: 1001, gid: 1001 }, null],
   ] as const)("on %s/%s with host user %j gives cua the host ids: %j", (runtime, platform, hostUser, ids) => {
-    const args = containerRunArgs(runtime, "secret", SHARED_LOCAL_VM_TARGET, {
+    const args = containerRunArgs(runtime, SHARED_LOCAL_VM_TARGET, {
       platform,
       resources: { memoryGb: 4, cpus: 2 },
       hostUser,
@@ -1315,7 +1356,7 @@ describe("setupCommands", () => {
   it("keeps per-bot Podman workspaces separate without recursively changing their owner", () => {
     for (const id of ["podman-a", "podman-b"]) {
       const target = perBotLocalVmTarget(id);
-      const args = containerRunArgs("podman", "secret", target);
+      const args = containerRunArgs("podman", target);
       expect(args.slice(args.indexOf("--userns"), args.indexOf("--userns") + 4))
         .toEqual(["--userns", "keep-id:uid=1000,gid=1000", "--user", "0:0"]);
       expect(args[args.indexOf("--mount") + 1]).toBe(
@@ -1474,7 +1515,7 @@ describe("Local VM names after the Seira rename", () => {
     expect(perBotLocalVmTarget("bot-a").legacyContainerName).toBe(`openmausbot-computer-${perBotLocalVmTarget("bot-a").containerName.slice("seira-computer-".length)}`);
     expect(poolLocalVmTarget(3).legacyContainerName).toBe("openmausbot-computer-p3");
     for (const target of [SHARED_LOCAL_VM_TARGET, perBotLocalVmTarget("bot-a"), poolLocalVmTarget(3)]) {
-      const args = containerRunArgs("docker", "pw", target);
+      const args = containerRunArgs("docker", target);
       expect(args.slice(0, 4)).toEqual(["run", "-d", "--name", target.containerName]);
       expect(args.at(-1)).toBe(IMAGE);
     }

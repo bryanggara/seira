@@ -13,7 +13,7 @@ const output = resolve(process.env.SEIRA_VERIFY_OUTPUT || ".seira-scratch/japane
 mkdirSync(output, { recursive: true });
 writeFileSync(resolve(output, "receipt.json"), JSON.stringify({ capturesComplete: false, visualReview: "pending" }, null, 2));
 // Keep Podman's existing connection/SSH configuration, but isolate app imports.
-const podmanEnv = { ...process.env };
+const podmanEnv = { ...process.env, VNC_PW: randomUUID() };
 const runtime = mkdtempSync(resolve(output, "runtime-"));
 process.env.HOME = process.env.USERPROFILE = resolve(runtime, "home");
 process.env.SEIRA_DATA_DIR = resolve(runtime, "app-data");
@@ -39,7 +39,7 @@ async function capture() {
     const workspace = machineRun(["mktemp", "-d", "/tmp/seira-font-XXXXXXXX"]);
     assert.match(workspace, /^\/tmp\/seira-font-[A-Za-z0-9]+$/);
     const target = { ...perBotLocalVmTarget(randomUUID()), containerName: `seira-font-fixture-${randomUUID()}`, workspaceDir: workspace };
-    const args = containerRunArgs("podman", randomUUID(), target);
+    const args = containerRunArgs("podman", target);
     // Podman's default seccomp gates Firefox's sandbox chroot on SYS_CHROOT, a
     // problem apart from this font patch: supplied in this fixture only.
     args.splice(args.length - 1, 0, "--cap-add", "SYS_CHROOT");

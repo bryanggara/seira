@@ -710,15 +710,11 @@ export async function listManagedVpsComputers(
   return { configured: true, available: scans.every((scan) => scan.available), vpsAliases: scanning, problem, instances };
 }
 
-export function vpsContainerRunArgs(
-  containerName: string,
-  imageRef = VPS_IMAGE,
-  viewerSecret = randomBytes(18).toString("base64url"),
-): string[] {
+/** The viewer secret is not in these args: the local Docker CLI resolves `-e VNC_PW` from its own environment. */
+export function vpsContainerRunArgs(containerName: string, imageRef = VPS_IMAGE): string[] {
   if (!CONTAINER_NAME.test(containerName) || (imageRef !== VPS_IMAGE && !IMAGE_ID.test(imageRef))) {
     throw new Error("invalid managed VPS container or image reference");
   }
-  if (!/^[A-Za-z0-9_-]{8,128}$/.test(viewerSecret)) throw new Error("invalid managed VPS viewer secret");
   return [
     "run",
     "-d",
@@ -761,7 +757,7 @@ export function vpsContainerRunArgs(
     "--restart",
     "unless-stopped",
     "-e",
-    `VNC_PW=${viewerSecret}`,
+    "VNC_PW",
     imageRef,
   ];
 }
@@ -976,7 +972,10 @@ export async function vpsComputerAction(
             imageRef = (await computeVpsComputerStatus(cfg, botId, runner)).image_id;
           }
           if (!imageRef) throw new PublicError("The prepared VPS image could not be identified", 409);
-          await run(vpsContainerRunArgs(before.container_name, imageRef));
+          await runner(vpsDockerArgs(alias, vpsContainerRunArgs(before.container_name, imageRef)), {
+            timeoutMs: 2 * 60_000,
+            env: { VNC_PW: randomBytes(18).toString("base64url") },
+          });
         } else {
           assertUsableContainer(before);
           if (before.container === "stopped") await run(["start", containerRef]);

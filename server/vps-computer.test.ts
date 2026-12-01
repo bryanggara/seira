@@ -148,10 +148,11 @@ function fixture({
     if (index >= 0) return provisioningArgs[index + 1] ?? "";
     return provisioningArgs.find((arg) => arg.startsWith(`${flag}=`))?.slice(flag.length + 1) ?? "";
   };
-  const calls: Array<{ args: string[]; options?: { input?: string; timeoutMs?: number } }> = [];
-  const state = { image, container, running, imageLabelsMatch, inspectedImageId, containerImageId };
+  const calls: Array<{ args: string[]; options?: { input?: string; timeoutMs?: number; env?: Record<string, string> } }> = [];
+  const state = { image, container, running, imageLabelsMatch, inspectedImageId, containerImageId, env: ["VNC_PW=viewer-secret"] };
   const runner: VpsCommandRunner = async (args, options) => {
-    calls.push({ args, options });
+    const call: (typeof calls)[number] = { args, options };
+    calls.push(call);
     const command = args[2];
     if (command === "image") {
       // The real daemon phrases a clean absence this way; anything else reads as a transport failure.
@@ -176,7 +177,7 @@ function fixture({
         stdout: JSON.stringify([{
           Config: {
             Image: state.image ? (earlier ? LEGACY_IMAGE : VPS_IMAGE) : "old-image",
-            Env: [`VNC_PW=${argValue("VNC_PW") || "viewer-secret"}`],
+            Env: state.env,
             Labels: earlierLabels({
               [VPS_MANAGED_LABEL]: managed ? "1" : "0",
               [VPS_CONTAINER_LABEL]: managed ? containerName : "other-container",
@@ -255,6 +256,13 @@ function fixture({
       state.container = true;
       state.running = true;
       state.containerImageId = args.at(-1) ?? state.containerImageId;
+      // The Docker CLI resolves a bare `-e NAME` from its own environment before it calls the daemon.
+      state.env = args.flatMap((arg, index) => {
+        if (args[index - 1] !== "-e") return [];
+        if (arg.includes("=")) return [arg];
+        const value = call.options?.env?.[arg];
+        return value === undefined ? [] : [`${arg}=${value}`];
+      });
       return { stdout: `${name}\n`, stderr: "" };
     }
     if (command === "start") {
@@ -501,8 +509,13 @@ describe("VPS computer", () => {
     expect(run.join(" ")).toContain(`--label ${IMAGE_LAYER_LABEL}=${IMAGE_LAYER_VERSION}`);
     expect(run.join(" ")).toContain(`--label ${VPS_VIEWER_LABEL}=1`);
     expect(run.join(" ")).toContain("--restart unless-stopped");
-    expect(run).toContain("-e");
-    expect(run.some((arg) => /^VNC_PW=[A-Za-z0-9_-]{8,}$/.test(arg))).toBe(true);
+    expect(run.filter((arg) => arg.startsWith("VNC_PW=")), "argv is readable by every local user").toEqual([]);
+    expect(run[run.indexOf("VNC_PW") - 1]).toBe("-e");
+    const viewerSecret = provision.calls.find(({ args }) => args[2] === "run")?.options?.env?.VNC_PW ?? "";
+    expect(viewerSecret).toMatch(/^[A-Za-z0-9_-]{16,}$/);
+    expect(provision.calls.some(({ args }) => args.some((arg) => arg.includes(viewerSecret)))).toBe(false);
+    expect(provision.calls.some(({ options }) => options?.input?.includes(viewerSecret))).toBe(false);
+    expect(provision.state.env).toEqual([`VNC_PW=${viewerSecret}`]);
     expect(run).not.toContain("--mount");
     expect(run).not.toContain("-p");
     const build = provision.calls.find(({ args }) => args[2] === "build");

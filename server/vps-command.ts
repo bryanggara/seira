@@ -12,6 +12,8 @@ export const COMMAND_TIMEOUT_KILL_GRACE_MS = COMMAND_TIMEOUT_TERM_GRACE_MS + 1_0
 export interface VpsCommandOptions {
   input?: string;
   timeoutMs?: number;
+  /** Added to the local Docker CLI's environment: a secret goes here, since every local user can read argv. */
+  env?: Record<string, string>;
 }
 
 export type VpsCommandRunner = (
@@ -52,7 +54,7 @@ export async function defaultRunner(args: string[], options: VpsCommandOptions =
     // Docker's SSH transport runs the first `ssh` on PATH: the app's shim, which shares one connection.
     const child = spawnCli("docker", args, {
       shell: false,
-      env: { ...process.env, PATH: ssh.path },
+      env: { ...process.env, PATH: ssh.path, ...options.env },
       stdio: ["pipe", "pipe", "pipe"],
     });
     const stdout = tailCollector();

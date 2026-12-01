@@ -79,6 +79,7 @@ export type CommandRunner = (
   command: string,
   args: string[],
   timeout?: number,
+  env?: Record<string, string>, // a secret goes here, since every local user can read argv
 ) => Promise<{ stdout: string }>;
 
 export const CONTAINER = "seira-computer";
@@ -163,14 +164,13 @@ export function localVmWorkspaceExists(target: LocalVmTarget): boolean {
   }
 }
 
-
-export async function sh(cmd: string, args: string[], timeout = 8000): Promise<{ stdout: string }> {
+export async function sh(cmd: string, args: string[], timeout = 8000, env: Record<string, string> = {}): Promise<{ stdout: string }> {
   const resolved = resolveCliSpawn(cmd, args);
   const { stdout } = await run(resolved.command, resolved.args, {
     timeout,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
-    env: { ...process.env, PATH: augmentedPath() },
+    env: { ...process.env, PATH: augmentedPath(), ...env },
   });
   return { stdout };
 }
@@ -758,7 +758,6 @@ function appleWorkspaceMountIsSafe(
 
 export function containerRunArgs(
   runtime: Runtime,
-  password = "CHANGE_ME",
   target: LocalVmTarget = SHARED_LOCAL_VM_TARGET,
   desktop: DesktopRunOptions = { platform: process.platform, resources: DEFAULT_DESKTOP_RESOURCES, hostUser: null },
 ): string[] {
@@ -813,7 +812,7 @@ export function containerRunArgs(
       ? `type=bind,source=${target.workspaceDir},target=${VM_WORKSPACE_GUEST},relabel=private`
       : `type=bind,source=${target.workspaceDir},target=${VM_WORKSPACE_GUEST}`,
     "-e",
-    `VNC_PW=${password}`,
+    "VNC_PW", // the runtime takes the value from its own environment
     "-p",
     target.viewerPort
       ? `127.0.0.1:${target.viewerPort}:${INTERNAL_VIEWER_PORT}`
@@ -918,7 +917,7 @@ export async function containerComputerAction(
     }
     const args =
       action === "run"
-        ? containerRunArgs(runtime, randomBytes(6).toString("base64url"), target, {
+        ? containerRunArgs(runtime, target, {
           platform,
           resources,
           hostUser: currentHostUser(platform),
@@ -926,7 +925,7 @@ export async function containerComputerAction(
         : action === "remove"
           ? ["rm", runtime === "container" ? "--force" : "-f", localVmContainerName(target)]
           : [action, localVmContainerName(target)];
-    await runner(runtime, args, 2 * 60_000);
+    await runner(runtime, args, 2 * 60_000, action === "run" ? { VNC_PW: randomBytes(6).toString("base64url") } : undefined);
   }
   return containerComputerStatus(runner, platform, target);
 }
@@ -1161,11 +1160,11 @@ export function setupCommands(
     run:
       runtime === "container" && target.key !== SHARED_LOCAL_VM_TARGET.key
         ? null
-        : command(containerRunArgs(runtime, "CHANGE_ME", target, {
+        : command(containerRunArgs(runtime, target, {
           platform,
           resources: DEFAULT_DESKTOP_RESOURCES,
           hostUser: null,
-        })),
+        }).map((arg) => (arg === "VNC_PW" ? "VNC_PW=CHANGE_ME" : arg))),
     start: command(["start", localVmContainerName(target)]),
     stop: command(["stop", localVmContainerName(target)]),
     remove: command(["rm", runtime === "container" ? "--force" : "-f", localVmContainerName(target)]),

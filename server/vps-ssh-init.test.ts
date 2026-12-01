@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -54,7 +54,9 @@ socket.on('data', chunk => reply += chunk);
 socket.on('end', () => { const { code } = JSON.parse(reply); if (code) console.error('synthetic SSH failure'); else console.log('synthetic daemon'); process.exitCode = code; });
 `;
   writeFileSync(join(bin, "ssh"), sshScript, { mode: 0o700 });
+  const dockerEnv = join(bin, "docker-viewer-env");
   writeFileSync(join(bin, "docker"), `#!${process.execPath}
+if (process.env.VNC_PW !== undefined) require('node:fs').writeFileSync(${JSON.stringify(dockerEnv)}, process.env.VNC_PW);
 const args = process.argv.slice(2);
 const child = require('node:child_process').spawn('ssh', ['-o', 'ConnectTimeout=30', '-T', '--', args[1].slice(6), 'docker system dial-stdio', ...args.slice(2)], { stdio: 'inherit' });
 child.on('exit', code => { process.exitCode = code; });
@@ -72,6 +74,7 @@ child.on('exit', code => { process.exitCode = code; });
   });
   return {
     calls, authenticating,
+    dockerViewerPassword: () => existsSync(dockerEnv) ? readFileSync(dockerEnv, "utf8") : null,
     release: () => { warm = true; for (const socket of held.splice(0)) respond(socket, 0); },
     failInitialization: () => { failInit = true; },
     failCommands: () => { failCommand = true; },
@@ -124,6 +127,15 @@ describe.skipIf(process.platform === "win32")("cold VPS SSH startup", () => {
     await expect(defaultRunner(target("expiring-vps"))).resolves.toMatchObject({ stdout: "synthetic daemon\n" });
     expect(fixture.calls.filter(args => args.at(-1) === "true")).toHaveLength(2);
     expect(commands(fixture.calls)).toHaveLength(2);
+  });
+
+  it("gives Docker the extra environment without putting it on Docker's or SSH's command line", async () => {
+    const fixture = await sshFixture();
+    fixture.expire();
+    await expect(defaultRunner(target("env-vps", "run"), { env: { VNC_PW: "viewer-secret-value" } }))
+      .resolves.toMatchObject({ stdout: "synthetic daemon\n" });
+    expect(fixture.dockerViewerPassword()).toBe("viewer-secret-value");
+    expect(JSON.stringify(fixture.calls)).not.toContain("viewer-secret-value");
   });
 
   it("does not let a short waiter cancel the shared initialization", async () => {

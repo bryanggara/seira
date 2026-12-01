@@ -11,7 +11,7 @@ if (!podman || !machine) throw new Error("Set SEIRA_VERIFY_PODMAN and SEIRA_VERI
 const output = resolve(process.env.SEIRA_VERIFY_OUTPUT || ".seira-scratch/firefox");
 mkdirSync(output, { recursive: true });
 // Keep Podman's connection/config lookup intact while isolating app imports.
-const engineEnv = { ...process.env };
+const engineEnv = { ...process.env, VNC_PW: randomUUID() };
 const fixtureHome = mkdtempSync(resolve(output, "home-"));
 process.env.HOME = fixtureHome;
 process.env.USERPROFILE = fixtureHome;
@@ -28,7 +28,7 @@ for (const mode of ["before", "after"] as const) {
   const workspace = execFileSync(podman, ["machine", "ssh", machine, "mktemp", "-d", "/tmp/seira-firefox-XXXXXXXX"], { env: engineEnv, encoding: "utf8", timeout: 30_000 }).trim();
   assert.match(workspace, /^\/tmp\/seira-firefox-[A-Za-z0-9]+$/);
   const target = { ...perBotLocalVmTarget(randomUUID()), workspaceDir: workspace };
-  const args = containerRunArgs("podman", randomUUID(), target);
+  const args = containerRunArgs("podman", target);
   if (mode === "before") {
     const cap = args.indexOf("SYS_CHROOT");
     assert.equal(args[cap - 1], "--cap-add");
