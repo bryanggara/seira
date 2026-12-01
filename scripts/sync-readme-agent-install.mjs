@@ -20,7 +20,7 @@ const MDX_MARKERS = { start: /^\{\/\* agent-install:start\b.*\*\/\}$/, end: /^\{
 
 /** The lines of `text` and where its one start marker and its one end marker are. */
 function marked(text, markers, name) {
-  const lines = text.split("\n");
+  const lines = text.split(/\r?\n/);
   const starts = lines.flatMap((line, index) => (markers.start.test(line) ? [index] : []));
   const ends = lines.flatMap((line, index) => (markers.end.test(line) ? [index] : []));
   if (starts.length !== 1 || ends.length !== 1 || ends[0] < starts[0]) {
@@ -35,7 +35,7 @@ export function agentInstallBlock(readme) {
   return lines.slice(start + 1, end);
 }
 
-/** The docs page with the README's block between its markers, the rest of the page unchanged. */
+/** The docs page with the README's block between its markers, the rest of the page unchanged, with LF line endings. */
 export function syncedDocsPage(readme, page) {
   const block = agentInstallBlock(readme);
   let fenced = false;
@@ -52,12 +52,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     const page = read(DOCS_PAGE);
     const synced = syncedDocsPage(read(README), page);
+    const same = synced === page.replace(/\r\n/g, "\n");
     if (process.argv.includes("--check")) {
-      if (synced !== page) {
+      if (!same) {
         console.error(`${DOCS_PAGE} does not match ${README}. Run: node scripts/sync-readme-agent-install.mjs`);
         process.exit(1);
       }
-    } else if (synced !== page) {
+    } else if (!same) {
       writeFileSync(join(ROOT, DOCS_PAGE), synced);
       console.log(`copied the agent install prompts from ${README} to ${DOCS_PAGE}`);
     } else {

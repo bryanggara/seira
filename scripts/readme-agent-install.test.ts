@@ -54,6 +54,13 @@ describe("Install with your AI agent", () => {
     expect(() => syncedDocsPage(readme.replace("Copy one of these prompts", "Copy <one> of these prompts"), page)).toThrow(/MDX reads/);
   });
 
+  it("reads a README and a docs page with CRLF line endings, as a Windows checkout with core.autocrlf makes them, and writes LF", () => {
+    const page = read(DOCS_PAGE);
+    const crlf = (text: string) => text.replace(/\r?\n/g, "\r\n");
+    expect(crlf(page)).not.toBe(page);
+    expect(syncedDocsPage(crlf(readme), crlf(page))).toBe(page);
+  });
+
   it("links only to files that exist in this repository, and to routes the installed server answers", () => {
     expect(urls.length).toBeGreaterThan(3);
     for (const url of urls) {
