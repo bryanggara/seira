@@ -46,7 +46,7 @@ Install the Seira desktop app on this computer. The steps are at https://docs.se
 1. Check my system. Seira runs on Windows 10 or later (x64), macOS (Apple silicon or Intel), and Linux (x64). If mine is not one of these, stop and tell me.
 2. Download the file for my system from https://github.com/seira-bot/seira/releases/latest/download/ : Seira-setup.exe for Windows, Seira.dmg for Apple silicon, Seira-intel.dmg for Intel, Seira-amd64.deb for Ubuntu 24.04, Seira.AppImage for other Linux.
 3. Download the checksum file for my system from the same place (SHA256SUMS-windows-x64.txt, SHA256SUMS-mac.txt, or SHA256SUMS-linux-x64.txt) and check the file. If it does not match, stop.
-4. Install it. Windows: open Seira-setup.exe. Mac: open the disk image, then drag Seira to Applications. Ubuntu: sudo apt install ./Seira-amd64.deb. AppImage: chmod +x Seira.AppImage.
+4. Install it. Windows: open Seira-setup.exe. Mac: open the disk image, then drag Seira to Applications. Ubuntu 24.04: sudo apt install ./Seira-amd64.deb. AppImage: chmod +x Seira.AppImage.
 5. Never ask me for a password, an API key, or a sign-in code. When a step needs one, or a click in a system window, tell me the step and let me do it.
 6. Change nothing else on my system.
 7. Open Seira and check that its window opens. Tell me what you installed, its version, and that my next step is to connect an AI on the welcome screen.
@@ -56,12 +56,12 @@ Install the Seira desktop app on this computer. The steps are at https://docs.se
 
 ```text
 Set up a Seira server on this Linux machine. The steps are at https://docs.seira.bot/docs/self-hosting/deploy-vps
-1. Ask me for my domain name. Its A record must point at this server. Then run only the installer's checks, which change nothing:
+1. Ask me for my domain name. Its A record must point at this server. Resolve main in the official seira-bot/seira repository to a full commit SHA. In the command below, replace main with that SHA and MY_DOMAIN with my domain. Show me the exact check command and run it only after I say yes.
    curl -fsSL https://raw.githubusercontent.com/seira-bot/seira/main/deploy/install.sh | sudo sh -s -- --check --domain MY_DOMAIN
    They check for Ubuntu 22.04 or 24.04, x86-64 with 2 or more cores, 4 GB of memory, 20 GB of free disk, Docker 24 or newer with Compose, free ports 80 and 443, and the domain.
 2. If a check fails, stop and show me the line it printed. Do not work around it.
-3. If all checks pass, show me the same command without --check, and run it only after I say yes.
-4. Never ask me for a password, an API key, a token, or a sign-in code, and never show one in the chat. If sudo asks for a password, let me type it. Do not make the sign-in link yourself. Tell me to run this in my own terminal on the server: cd /opt/seira && sudo docker compose exec seira seira pair --label "First admin"
+3. If all checks pass, show me the same command with only --check removed. Run it only after I say yes. Use a non-interactive runner so the installer's output has no terminal (TTY). Leave --events off.
+4. Never ask for or show passwords, API keys, tokens, or sign-in codes in chat. If sudo needs a password or you cannot run the install without a TTY, give me the approved command to run in my own terminal and wait for me to confirm whether it succeeded. Tell me to open any sign-in link it prints myself. If I still need a link, tell me to run this in my own terminal on the server: cd /opt/seira && sudo docker compose exec seira seira pair --label "First admin"
 5. Check that https://MY_DOMAIN/api/health answers. Tell me the version from the installer's "version:" line.
 No domain? Stop, and tell me to run npx @seira-bot/seira setup myself in a terminal. It needs Node.js 24 or later and asks for my AI sign-in. Then npx @seira-bot/seira serve --tailscale, which needs Tailscale on the server and on my devices.
 ```
