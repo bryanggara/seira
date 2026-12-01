@@ -1141,6 +1141,41 @@ describe("containerComputerAction", () => {
     expect(fake.calls.some((call) => call.startsWith("docker run "))).toBe(false);
   });
 
+  it.each(["docker", "podman"] as const)("hands %s the viewer password in its environment, never its arguments", async (runtime) => {
+    const root = mkdtempSync(join(tmpdir(), "seira-vm-run-"));
+    const target = { ...perBotLocalVmTarget("viewer-secret-fixture"), workspaceDir: join(root, "workspace") };
+    const responses: Record<string, string> = runtime === "docker"
+      ? { "/usr/bin/which docker": "docker\n", "docker info --format {{.ServerVersion}}": "29\n" }
+      : { "/usr/bin/which podman": "podman\n", "podman info --format json": '{"host":{"arch":"amd64"}}\n' };
+    const runs: Array<{ command: string; args: string[]; env?: Record<string, string> }> = [];
+    const run: CommandRunner = async (command, args, _timeout, env?: Record<string, string>) => {
+      if (args[0] === "run") {
+        runs.push({ command, args, env });
+        return { stdout: "container-id\n" };
+      }
+      const key = [command, ...args].join(" ");
+      if (key === `${runtime} image inspect ${IMAGE}`) return { stdout: preparedImageInspect() };
+      const response = responses[key];
+      if (response === undefined) throw new Error(`no such object: ${key}`);
+      return { stdout: response };
+    };
+    try {
+      await containerComputerAction("run", run, "linux", target);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+
+    expect(runs).toHaveLength(1);
+    const [{ command, args, env }] = runs;
+    expect(command).toBe(runtime);
+    expect(args.filter((arg) => arg.startsWith("VNC_PW=")), "argv is readable by every local user").toEqual([]);
+    const password = env?.VNC_PW ?? "";
+    expect(password).toMatch(/^[A-Za-z0-9_-]{8,}$/);
+    // Docker and Podman resolve a bare `-e NAME` from their own environment, so Config.Env still holds the value.
+    expect(args[args.indexOf("VNC_PW") - 1]).toBe("-e");
+    expect(args.some((arg) => arg.includes(password))).toBe(false);
+  });
+
   it("resumes a compatible stopped desktop without removing it", async () => {
     const fake = runner({
       "/usr/bin/which docker": "docker\n",
