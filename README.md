@@ -132,6 +132,8 @@ The app updates itself. The Flatpak gets updates from `flatpak update`.
 
 </details>
 
+<!-- scripts/readme-agent-install.test.ts keeps this section the same as the docs Installation page. -->
+
 ### Install with your AI agent
 
 Already use Claude Code, Codex, Cursor, or another coding agent? Copy one of these prompts and paste it into the agent on the computer where Seira goes.
