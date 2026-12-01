@@ -132,9 +132,9 @@ The app updates itself. The Flatpak gets updates from `flatpak update`.
 
 </details>
 
-<!-- scripts/readme-agent-install.test.ts keeps this section the same as the docs Installation page. -->
-
 ### Install with your AI agent
+
+<!-- agent-install:start. The docs Installation page copies everything up to agent-install:end. After changing it, run: node scripts/sync-readme-agent-install.mjs -->
 
 Already use Claude Code, Codex, Cursor, or another coding agent? Copy one of these prompts and paste it into the agent on the computer where Seira goes.
 The agent checks the computer, installs Seira, and checks that it runs.
@@ -163,9 +163,11 @@ Set up a Seira server on this Linux machine. The steps are at https://docs.seira
 2. If a check fails, stop and show me the line it printed. Do not work around it.
 3. If all checks pass, show me the same command with only --check removed. Run it only after I say yes. Use a non-interactive runner so the installer's output has no terminal (TTY). Leave --events off. If the install fails or is interrupted, pause setup, report what happened and which services you can confirm are still running using read-only checks, and wait for my approval before retrying, repairing, or stopping services, even if the health URL answers.
 4. Never ask for or show passwords, API keys, tokens, or sign-in codes in chat. If sudo needs a password or you cannot run the install without a TTY, give me the approved command to run in my own terminal and wait for me to confirm whether it succeeded. Tell me to open any sign-in link it prints myself. If I still need a link, tell me to run this in my own terminal on the server: cd /opt/seira && sudo docker compose exec seira seira pair --label "First admin"
-5. Check that https://MY_DOMAIN/api/health answers. Tell me the version from the installer's "version:" line.
+5. Check that https://MY_DOMAIN/api/health answers. Then tell me the version that https://MY_DOMAIN/.well-known/seira/environment shows.
 No domain? Stop, and tell me to run npx @seira-bot/seira setup myself in a terminal. It needs Node.js 24 or later and asks for my AI sign-in. Then npx @seira-bot/seira serve --tailscale, which needs Tailscale on the server and on my devices.
 ```
+
+<!-- agent-install:end -->
 
 ### Phone
 

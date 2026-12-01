@@ -1,21 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const readmePath = "README.md";
-const docsPath = "apps/docs/content/docs/getting-started/installation.mdx";
+import { agentInstallBlock, DOCS_PAGE, README, syncedDocsPage } from "./sync-readme-agent-install.mjs";
+
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const exists = (path: string) => existsSync(new URL(`../${path}`, import.meta.url));
 
-function agentInstallSection(path: string): string {
-  const lines = read(path).split("\n");
-  const start = lines.findIndex((line) => /^#{2,3} Install with your AI agent$/.test(line));
-  if (start < 0) throw new Error(`${path} has no "Install with your AI agent" heading`);
-  const end = lines.findIndex((line, index) => index > start && /^#{1,3} /.test(line));
-  return lines.slice(start + 1, end < 0 ? undefined : end).join("\n").trim();
-}
-
-const readme = agentInstallSection(readmePath);
-const prompts = [...readme.matchAll(/^```text\n([\s\S]*?)^```$/gm)].map((match) => match[1]!);
+const readme = read(README);
+const block = agentInstallBlock(readme).join("\n");
+const prompts = [...block.matchAll(/^```text\n([\s\S]*?)^```$/gm)].map((match) => match[1]!);
 const urls = prompts.flatMap((prompt) => [...prompt.matchAll(/https:\/\/[^\s"]+/g)].map((match) => match[0]));
 const releaseFiles = [...new Set(prompts.flatMap((prompt) => [...prompt.matchAll(/\b(?:Seira[\w.-]*\.(?:exe|dmg|deb|AppImage)|SHA256SUMS-[\w-]+\.txt)\b/g)].map((match) => match[0])))];
 
@@ -31,33 +24,58 @@ function repoFileOf(url: string): string | undefined {
 }
 
 const releaseDownloads = "https://github.com/seira-bot/seira/releases/latest/download/";
-const placeholderHost = "MY_DOMAIN";
+// The installed server's own addresses in the server prompt, and the file that names each route.
+const serverRoutes: Record<string, string> = {
+  "/api/health": "server/index.ts",
+  "/.well-known/seira/environment": "packages/phone-protocol/src/wire-names.ts",
+};
 
 describe("Install with your AI agent", () => {
   it("has a desktop prompt and a server prompt in the README", () => {
     expect(prompts).toHaveLength(2);
   });
 
-  it("has the same text in the README and the docs Installation page", () => {
-    expect(agentInstallSection(docsPath), `Copy the "Install with your AI agent" section of ${readmePath} into ${docsPath}`).toBe(readme);
+  it("keeps the docs Installation page what scripts/sync-readme-agent-install.mjs writes from the README", () => {
+    const page = read(DOCS_PAGE);
+    expect(page, `Run: node scripts/sync-readme-agent-install.mjs`).toBe(syncedDocsPage(readme, page));
+    expect(readme).toMatch(/^<!-- agent-install:start\b.*run: node scripts\/sync-readme-agent-install\.mjs -->$/m);
   });
 
-  it("links only to files that exist in this repository", () => {
+  it("rewrites only the marked block of the docs page, and refuses a page or README it cannot sync", () => {
+    const page = read(DOCS_PAGE);
+    const edited = page.replace("Change nothing else on my system.", "Change anything you like.");
+    expect(edited).not.toBe(page);
+    expect(syncedDocsPage(readme, edited)).toBe(page);
+    expect(syncedDocsPage(readme, page.replace("## Install an agent CLI", "## Install a CLI"))).toBe(page.replace("## Install an agent CLI", "## Install a CLI"));
+
+    expect(() => syncedDocsPage(readme, page.replace("{/* agent-install:end */}", ""))).toThrow(/installation\.mdx needs one agent-install:start/);
+    expect(() => syncedDocsPage(readme.replace("<!-- agent-install:end -->", ""), page)).toThrow(/README\.md needs one/);
+    expect(() => syncedDocsPage(`${readme}\n<!-- agent-install:end -->\n`, page)).toThrow(/README\.md needs one/);
+    expect(() => syncedDocsPage(readme.replace("Copy one of these prompts", "Copy <one> of these prompts"), page)).toThrow(/MDX reads/);
+  });
+
+  it("links only to files that exist in this repository, and to routes the installed server answers", () => {
     expect(urls.length).toBeGreaterThan(3);
     for (const url of urls) {
-      if (url.startsWith(releaseDownloads) || new URL(url).hostname === placeholderHost.toLowerCase()) continue;
+      if (url.startsWith(releaseDownloads)) continue;
+      const { hostname, pathname } = new URL(url);
+      if (hostname === "my_domain") {
+        expect(serverRoutes[pathname], `${url} is not a route this test knows`).toBeDefined();
+        expect(read(serverRoutes[pathname]!), `${serverRoutes[pathname]} no longer names ${pathname}`).toContain(`"${pathname}"`);
+        continue;
+      }
       const file = repoFileOf(url);
       expect(file, `${url} is not a docs page or a file on main`).toBeDefined();
       expect(exists(file!), `${url} points at ${file}, which does not exist`).toBe(true);
     }
+    expect(urls).toContain("https://MY_DOMAIN/.well-known/seira/environment");
   });
 
   it("names only release files that the README links or the release lists", () => {
-    const readmeText = read(readmePath);
     const releaseAssets = read("docs/releasing.md");
     expect(releaseFiles.length).toBeGreaterThan(5);
     for (const name of releaseFiles) {
-      const known = readmeText.includes(`${releaseDownloads}${name})`) || releaseAssets.includes(`| \`${name}\` |`);
+      const known = readme.includes(`${releaseDownloads}${name})`) || releaseAssets.includes(`| \`${name}\` |`);
       expect(known, `${name} is not a release download`).toBe(true);
     }
   });
