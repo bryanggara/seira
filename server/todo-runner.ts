@@ -184,6 +184,7 @@ export function createTodoRunner(deps: TodoRunnerDeps) {
     const ids = open.map((todo) => todo.id);
     const text = pickerMessage(open, deps.bots());
     const mark = (threadId: string) => {
+      ended.delete(threadId);
       const at = now();
       for (const id of ids) store.update(id, (todo) => { if (todo.status !== "open") return false; todo.offeredIn = threadId; todo.offeredAt = at; });
       store.setPickerThread(botId, threadId);

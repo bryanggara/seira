@@ -135,6 +135,39 @@ describe("picker", () => {
     expect(store.get(todo.id)).toMatchObject({ status: "needs-you", stuck: "unassigned" });
   });
 
+  it("keeps a new offer open while the picker works, even when its previous turn just ended", async () => {
+    const { host, runner, store, clock, state } = setup();
+    const first = host.add([{ title: "First job" }], person).todos[0]!;
+    await runner.tick();
+    runner.turnEnded("picker-th", true);
+    await runner.tick();
+    expect(store.get(first.id)).toMatchObject({ status: "needs-you", stuck: "unassigned" });
+    clock.now += 60_000;
+    state.busy = true;
+    const second = host.add([{ title: "Second job" }], person).todos[0]!;
+    await runner.tick();
+    expect(store.get(second.id)).toMatchObject({ offeredIn: "picker-th", offeredAt: clock.now });
+    await runner.tick();
+    expect(store.get(second.id)!.status).toBe("open");
+  });
+
+  it("keeps a new offer open when the previous picker turn ended in the same millisecond, until its own turn ends", async () => {
+    const { host, runner, store, clock, state } = setup();
+    host.add([{ title: "First job" }], person);
+    await runner.tick();
+    runner.turnEnded("picker-th", true);
+    state.busy = true;
+    const second = host.add([{ title: "Second job" }], person).todos[0]!;
+    await runner.tick();
+    expect(store.get(second.id)).toMatchObject({ offeredIn: "picker-th", offeredAt: clock.now });
+    await runner.tick();
+    expect(store.get(second.id)!.status).toBe("open");
+    state.busy = false;
+    runner.turnEnded("picker-th", true);
+    await runner.tick();
+    expect(store.get(second.id)).toMatchObject({ status: "needs-you", stuck: "unassigned" });
+  });
+
   it("keeps todo text from source conversations the picker cannot read out of the message, and marks them unassigned (security)", async () => {
     const { host, runner, asked, store } = setup({ pickerMayRead: (_bot, _thread, todo) => todo.source?.threadId !== "private-th" });
     const [open, secret] = host.add([{ title: "Public job" }, { title: "Secret salary talk", source: { threadId: "private-th", quote: "hidden words" } }], person).todos;
