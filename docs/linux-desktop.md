@@ -207,6 +207,7 @@ allowlist arbitrary executables under your home directory. See [Chromium's expla
 Application data remains local in `~/.seira`. Electron browser data and window state use the normal XDG
 configuration directory (`~/.config/Seira` unless the environment overrides it). The first start after an update from
 a version that used `~/.config/openmausbot` copies that folder once and leaves the old folder as it was.
+To uninstall and delete these folders, see [Remove Seira completely](remove-seira.md).
 
 ## Develop the desktop shell
 

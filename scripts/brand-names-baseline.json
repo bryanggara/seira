@@ -21,6 +21,15 @@
   "apps/docs/content/docs/changelog/index.mdx": [
     "b91d97656169cd3e"
   ],
+  "apps/docs/content/docs/getting-started/remove-seira.mdx": [
+    "4b19d46b83389670",
+    "4b9c7ca72b3e03ca",
+    "5ffe0561920e6f62",
+    "728449fd9b2b6985",
+    "9f07b3a368af228f",
+    "c36643b56b5bc9d5",
+    "ed33b0c5e9edb570"
+  ],
   "apps/docs/content/docs/troubleshooting/logs.mdx": [
     "01c1dda517564e2e"
   ],
@@ -247,6 +256,15 @@
   ],
   "docs/linux-desktop.md": [
     "a6740de6bee3c70c"
+  ],
+  "docs/remove-seira.md": [
+    "4b19d46b83389670",
+    "4b9c7ca72b3e03ca",
+    "5ffe0561920e6f62",
+    "728449fd9b2b6985",
+    "9f07b3a368af228f",
+    "c36643b56b5bc9d5",
+    "ed33b0c5e9edb570"
   ],
   "docs/self-hosting.md": [
     "7893348e509b191c"

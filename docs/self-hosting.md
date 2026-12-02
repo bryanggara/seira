@@ -155,6 +155,7 @@ Add `--check` to only check the server. Running it again repairs;
 `--uninstall` stops the server and keeps your data. The checks, the files it
 writes and what it contacts are in
 [Deploy on a VPS](deploy-vps.md#quick-start-one-command-on-your-own-domain).
+To delete the data as well, see [Remove Seira completely](remove-seira.md#one-command-install-with-docker).
 
 By hand, on any system with Docker:
 
