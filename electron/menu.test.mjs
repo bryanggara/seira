@@ -233,4 +233,20 @@ describe("buildApplicationMenu", () => {
       expect(onToggle).toHaveBeenLastCalledWith(true);
     }
   });
+
+  it("puts Reset Glance Position after the Glance checkbox, enabled once the visor was dragged", () => {
+    const onResetPosition = vi.fn();
+    for (const platform of ["darwin", "linux", "win32"]) {
+      const view = (template) => template.find((entry) => entry.role === "viewMenu").submenu;
+      expect(view(build(platform, { glance: { checked: true, onToggle: vi.fn() } })).some((item) => item.id === "glance-reset")).toBe(false);
+      const items = view(build(platform, { glance: { checked: true, onToggle: vi.fn(), positioned: false, onResetPosition } }));
+      const reset = items.find((item) => item.id === "glance-reset");
+      expect(items.indexOf(reset)).toBe(items.findIndex((item) => item.id === "glance") + 1);
+      expect(reset).toMatchObject({ label: "Reset Glance Position", enabled: false });
+      const moved = view(build(platform, { glance: { checked: true, onToggle: vi.fn(), positioned: true, onResetPosition } })).find((item) => item.id === "glance-reset");
+      expect(moved.enabled).toBe(true);
+      moved.click();
+    }
+    expect(onResetPosition).toHaveBeenCalledTimes(3);
+  });
 });

@@ -24,10 +24,11 @@ export function isWaylandSession({ platform, env, switches = {} }) {
 /**
  * Takes the feed the main window's page sends and shows it in the visor, or in the tray on Wayland.
  * `getMainWindow`: the main window, if any. `revealChat({ botId, threadId })`: raises the main window on that chat.
- * `prefs`: glanceHidden() and setGlanceHidden(). `onHiddenChange()`: the View menu follows the choice.
+ * `prefs`: glanceHidden() and setGlanceHidden(), glancePosition() and setGlancePosition(). `onHiddenChange()`: the View menu follows the choice.
+ * `onPositionChange()`: the View menu offers Reset Glance Position once the visor has been dragged.
  * The window's page reads and sets the choice on `glance:state` and `glance:set`, and hears it on `glance:changed`.
  */
-export function installGlance({ ipcMain, screen, BrowserWindow, Tray, Menu, nativeImage, fetch, getMainWindow, prefs, t, revealChat, onHiddenChange = () => {}, platform = process.platform, isWayland = false, x11Available = false, createHelperVisor = null, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, resolveInset = null, createVisor = createGlanceWindow, createTray = createGlanceTray }) {
+export function installGlance({ ipcMain, screen, BrowserWindow, Tray, Menu, nativeImage, fetch, getMainWindow, prefs, t, revealChat, onHiddenChange = () => {}, onPositionChange = () => {}, platform = process.platform, isWayland = false, x11Available = false, createHelperVisor = null, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, resolveInset = null, createVisor = createGlanceWindow, createTray = createGlanceTray }) {
   let model = initialState(), feed = null, view = null, pageOrigin = null, hidden = prefs.glanceHidden() === true;
   let visor = null, helper = false, failures = 0, helperOff = false, tray = null, timer = null, openToken = null, nextAct = 1, drawn = null;
   let inset = 0, insetReady = false, hideCount = 0, probing = null;
@@ -100,7 +101,7 @@ export function installGlance({ ipcMain, screen, BrowserWindow, Tray, Menu, nati
     if (!view.active) { visor?.hide(); drawn = null; insetReady = false; hideCount++; return; }
     if (visor && helper !== useHelper) { visor.close(); visor = null; drawn = null; insetReady = false; }
     if (tray && useHelper) { tray.destroy(); tray = null; }
-    visor ??= useHelper ? createHelperVisor({ onAct: act, onFail: helperFailed }) : createVisor({ BrowserWindow, screen, platform, topInset: () => inset });
+    visor ??= useHelper ? createHelperVisor({ onAct: act, onFail: helperFailed }) : createVisor({ BrowserWindow, screen, platform, topInset: () => inset, position: prefs.glancePosition?.() ?? null, onMoved: moved });
     helper = useHelper;
     if (resolveInset && platform === "linux" && !insetReady) {
       if (probing !== hideCount) {
@@ -209,6 +210,20 @@ export function installGlance({ ipcMain, screen, BrowserWindow, Tray, Menu, nati
 
   ipcMain.handle("glance-visor:size", (event, size) => fromVisor(event) && visor?.setSize(size) === true);
 
+  ipcMain.handle("glance-visor:drag", (event, request) => fromVisor(event) && visor?.drag?.(request) === true);
+
+  function moved(position) {
+    prefs.setGlancePosition?.(position);
+    try { onPositionChange(); } catch {}
+  }
+
+  /** Back to the default spot, at once and after a restart. */
+  function resetPosition() {
+    prefs.setGlancePosition?.(null);
+    visor?.setPosition?.(null);
+    try { onPositionChange(); } catch {}
+  }
+
   function setHidden(on) {
     hidden = on === true;
     prefs.setGlanceHidden(hidden);
@@ -230,6 +245,9 @@ export function installGlance({ ipcMain, screen, BrowserWindow, Tray, Menu, nati
   return {
     hidden: () => hidden,
     setHidden,
+    /** True once the visor was dragged away from its default spot. */
+    positioned: () => (prefs.glancePosition?.() ?? null) !== null,
+    resetPosition,
     relabel() { tray?.relabel(); },
     destroy() {
       if (timer) clearTimer(timer);

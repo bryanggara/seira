@@ -51,6 +51,7 @@ function roleMenus(t, isMac, glance, zoom) {
       { type: "separator" },
       role(t, "togglefullscreen", "native.role.toggleFullScreen"),
       ...(glance ? [{ type: "separator" }, { id: "glance", label: t("native.menu.glance"), type: "checkbox", checked: glance.checked, click: () => glance.onToggle(!glance.checked) }] : []),
+      ...(glance?.onResetPosition ? [{ id: "glance-reset", label: t("native.menu.glanceReset"), enabled: glance.positioned === true, click: () => glance.onResetPosition() }] : []),
     ],
   };
   const window = {
@@ -81,8 +82,8 @@ const whereItLives = (environment) => (environment.kind === "local" ? environmen
  * @param {{ origin: string, onBack: () => void } | null} [input.home] My Cloud once the person's bots moved there: the
  *   menu lists only the other saved servers, with Back to My Cloud, and is absent without any.
  * @param {(key: string, params?: Record<string, string | number>) => string} [input.t]
- * @param {{ checked: boolean, onToggle: (on: boolean) => void } | null} [input.glance] Glance, in the View menu: on until the
- *   person turns it off.
+ * @param {{ checked: boolean, onToggle: (on: boolean) => void, positioned?: boolean, onResetPosition?: () => void } | null} [input.glance]
+ *   Glance, in the View menu: on until the person turns it off. Reset Glance Position follows it, enabled once the visor was dragged.
  * @param {{ zoomIn: () => void, zoomOut: () => void, reset: () => void } | null} [input.zoom] The View menu's text size
  *   items and their shortcuts.
  * @param {{ checked: boolean, onToggle: (on: boolean) => void } | null} [input.openAtLogin] Open at Login, in the app

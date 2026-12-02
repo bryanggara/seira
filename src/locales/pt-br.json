@@ -11482,6 +11482,7 @@
   "settings.plan.openCloud": "Abrir {place}",
   "native.menu.settings": "Configurações…",
   "native.menu.glance": "Glance",
+  "native.menu.glanceReset": "Redefinir a posição do Glance",
   "settings.search.advancedNote": "Mostrado pela busca. Esta é uma configuração do modo avançado.",
   "settings.search.turnOnAdvanced": "Ligar o modo avançado",
   "settings.learnMore": "Saiba mais",
