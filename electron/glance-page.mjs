@@ -12,11 +12,13 @@ html,body{margin:0;background:transparent;overflow:hidden;font:13px/18px -apple-
 #visor{position:absolute;left:0;top:0;width:max-content;background:linear-gradient(180deg,#10141b 0%,var(--visor) 38%,#06070a 100%);border-radius:18px;box-shadow:inset 0 0 0 1px rgba(236,238,241,.12);opacity:0;transform:translateY(-4px) scale(.98);transform-origin:50% 0;transition:opacity 160ms ease-out,transform 160ms ease-out}
 #visor.in{opacity:1;transform:none}
 body.attached #visor{border-radius:0 0 18px 18px}
-#visor[data-level=compact],#visor[data-level=peek],#visor[data-level=line]{cursor:pointer}
+#visor[data-level=compact],#visor[data-level=peek],#visor[data-level=line],#visor[data-level=mini]{cursor:pointer}
 #visor[data-level=peek],#visor[data-level=line]{width:380px}
 #visor[data-level=open]{width:380px;border-radius:22px}
 body.attached #visor[data-level=open]{border-radius:0 0 22px 22px}
 .row{display:flex;align-items:center;gap:10px;height:34px;padding:0 12px}
+.mini{display:flex;align-items:center;height:16px;padding:0 9px;border:0;background:none;color:inherit;cursor:pointer}
+.mini .eyes{transform:scale(.7)}
 .faces{display:flex;align-items:center;gap:7px}
 .pline{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
 .pline b{font-weight:600;flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -158,6 +160,7 @@ function button(label, cls, run) {
 }
 
 function levelNow() {
+  if (S.view.mini) return "mini";
   if (S.open && entryOf(S.focus)) return "open";
   if (S.view.done && entryOf(S.view.done)) return "line";
   return S.peek ? "peek" : "compact";
@@ -166,6 +169,16 @@ function faces() {
   var row = el("div", "faces"), all = S.view.entries;
   for (var i = 0; i < all.length && i < 4; i++) add(row, avatar(all[i], false));
   return row;
+}
+function buildMini() {
+  var label = String(S.view.mini.label || ""), node = add(el("button", "mini"), eyes());
+  node.setAttribute("type", "button");
+  node.setAttribute("aria-label", label);
+  node.setAttribute("title", label);
+  return node;
+}
+function restore() {
+  Promise.resolve().then(function () { return window.glance.act({ kind: "restore" }); }).then(function () {}, function () {});
 }
 function buildCompact() { return add(el("div", "row"), eyes(), faces()); }
 function buildPeek() {
@@ -255,7 +268,7 @@ function buildOpen() {
   return add(el("div", "pane"), head, add(el("div", "body"), buildCard(focus)));
 }
 function build(level) {
-  return level === "open" ? buildOpen() : level === "line" ? buildLine() : level === "peek" ? buildPeek() : buildCompact();
+  return level === "mini" ? buildMini() : level === "open" ? buildOpen() : level === "line" ? buildLine() : level === "peek" ? buildPeek() : buildCompact();
 }
 
 function paint(level, ticket) {
@@ -299,6 +312,7 @@ visor.addEventListener("pointerleave", function () {
   watchLeave();
 });
 visor.addEventListener("click", function () {
+  if (S.level === "mini") { restore(); return; }
   if (S.level === "open" || !S.view || !S.view.entries.length) return;
   stopTimer("peekTimer");
   S.peek = false;
@@ -314,7 +328,16 @@ function render(view) {
   view.entries.forEach(function (entry) { live[entry.key] = true; });
   Object.keys(S.sending).forEach(function (key) { if (!live[key]) delete S.sending[key]; });
   Object.keys(S.failed).forEach(function (key) { if (!live[key]) delete S.failed[key]; });
-  if (view.openOn && view.openOn.key + "\\n" + view.openOn.id !== S.openId && entryOf(view.openOn.key)) {
+  // Minimized, a card open before stays closed, so Restore shows it again only when main sends openOn for an ask.
+  // openOn is left unread until then, so an ask that waited still opens after Restore.
+  if (view.mini) {
+    stopTimer("peekTimer");
+    stopTimer("leaveTimer");
+    S.open = false;
+    S.peek = false;
+    return update();
+  }
+  if (view.openOn &&view.openOn.key + "\\n" + view.openOn.id !== S.openId && entryOf(view.openOn.key)) {
     S.openId = view.openOn.key + "\\n" + view.openOn.id;
     S.open = true;
     S.peek = false;

@@ -73,6 +73,7 @@ function parse(raw) {
     ...(isTalkKey(record.talkKey) ? { talkKey: record.talkKey } : {}),
     ...(typeof record.railHidden === "boolean" ? { railHidden: record.railHidden } : {}),
     ...(typeof record.glanceHidden === "boolean" ? { glanceHidden: record.glanceHidden } : {}),
+    ...(typeof record.glanceMinimized === "boolean" ? { glanceMinimized: record.glanceMinimized } : {}),
     ...(typeof record.windowFrame === "boolean" ? { windowFrame: record.windowFrame } : {}),
     ...(isTextSize(record.textSize) ? { textSize: record.textSize } : {}),
     ...(Object.keys(quickAsks).length ? { quickAsks } : {}) };
@@ -168,6 +169,12 @@ export function createDesktopPrefs({ read, write }) {
     setGlanceHidden(hidden) {
       const glanceHidden = hidden === true;
       if ((current().glanceHidden === true) !== glanceHidden) save({ ...current(), glanceHidden });
+    },
+    /** The Glance visor shows in full until the person minimizes it from its right-click menu. */
+    glanceMinimized: () => current().glanceMinimized === true,
+    setGlanceMinimized(minimized) {
+      const glanceMinimized = minimized === true;
+      if ((current().glanceMinimized === true) !== glanceMinimized) save({ ...current(), glanceMinimized });
     },
     /** One of TEXT_SIZE_STEPS, 1 (100 %) until the person picks another; the same for every server's page. */
     textSize: () => normalizeTextSize(current().textSize),

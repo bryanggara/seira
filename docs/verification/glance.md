@@ -15,7 +15,7 @@ a packaged build, exactly as below.
 ## Floor: automated checks
 
 ```sh
-node --test electron/glance-*.node-test.mjs electron/preload-contract.node-test.mjs electron/desktop-prefs.node-test.mjs
+node --test electron/glance-*.node-test.mjs electron/preload-contract.node-test.mjs electron/desktop-prefs.node-test.mjs electron/system-tray.node-test.mjs
 pnpm exec vitest run src/state/glance-feed.test.ts src/state/use-glance.test.ts electron/menu.test.mjs shared/app-features.test.ts --maxWorkers=4
 pnpm typecheck && pnpm lint && pnpm i18n:check
 ```
@@ -36,6 +36,12 @@ They prove:
   chat;
 - the window flags (never focusable, shown inactive, on top of full-screen
   apps), the tray rows, the View menu item and the saved choice;
+- the right-click menu (Minimize or Restore, then Hide Glance), the minimized
+  pill that a click restores, both choices saved, the notice after Hide Glance,
+  and Show Glance in the Windows tray menu while Glance is off;
+- Minimize Glance and Restore Glance in the View menu: the label follows the
+  choice, the item is greyed out while Glance is off, and it is left out where
+  Glance shows in the tray, where a saved Minimize does not hold an ask back;
 - the page feed: idle bots left out, no raw command text, and each answer sent
   through the chat card's own path.
 
@@ -90,6 +96,11 @@ tray on each Linux desktop.
 | Open chat | Click Open chat. | The Seira window comes to the front on that bot's chat. |
 | Close | Open a card without an ask, then move the pointer away for 1 s, or click Close. | The visor goes back to compact. A card with an ask stays open. |
 | Turn off | View → Glance, then restart the app. | Glance stays off until it is turned on again. |
-| Wayland | Run the same steps in a Linux Wayland session with XWayland. | The visor shows at the top centre above other windows. The main window stays sharp (native Wayland). No tray icon shows. |
-| Wayland without X11 | Start the app with no `DISPLAY` set in a Wayland session. | No visor. A Glance tray icon shows while a bot is active, with one row per bot; a row opens that chat. |
+| Right-click menu | Right-click the visor, then move through the menu with the arrow keys and close it with Esc. | A menu with Minimize Glance and Hide Glance opens at the pointer. The keys work as in any menu of the app. |
+| Minimize | Pick Minimize Glance, then restart the app while a bot works. | The visor shrinks to a small pill with only the eyes and stays so after the restart. A click on the pill, or Restore Glance in its menu, brings the full visor back. |
+| Minimize from the keyboard | With the Seira window in front, open the View menu from the keyboard (Alt on Windows and Linux, Ctrl+F2 on macOS), pick Minimize Glance, then open View again and pick Restore Glance. Turn Glance off with View → Glance and open View once more. | The visor shrinks to the pill and comes back, and focus stays in the Seira window. The item reads Restore Glance while minimized and is greyed out while Glance is off. |
+| Hide from the visor | Right-click the visor and pick Hide Glance. | The visor closes at once and a notice says where to turn it back on. View → Glance and Settings → Appearance show Glance off. |
+| Show from the tray | On Windows, with Glance off, open the Seira tray icon menu and pick Show Glance. | Glance is on again without a restart, and Show Glance leaves the menu. |
+| Wayland | In a Linux Wayland session with XWayland, repeat the checks that do not use the right-click menu. The XWayland helper visor has no right-click menu, so use View → Minimize Glance there instead. You can still turn Glance off in Settings → Appearance or View → Glance. | The visor shows at the top centre above other windows. The main window stays sharp (native Wayland). No tray icon shows. |
+| Wayland without X11 | Start the app with no `DISPLAY` set in a Wayland session. | No visor. A Glance tray icon shows while a bot is active, with one row per bot; a row opens that chat. The View menu has no Minimize Glance. |
 | Reduced motion | Turn on reduced motion in the system, then repeat "Shows while a bot works". | Nothing moves. |

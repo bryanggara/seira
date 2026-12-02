@@ -213,3 +213,79 @@ test("the done line says the finished words", async () => {
   assert.equal(w.visor.attrs["data-level"], "line");
   assert.match(w.visor.text(), /felix finished/);
 });
+
+test("a minimized visor shows only the eyes in a small labelled button, and a click asks to restore it", async () => {
+  const w = world();
+  await w.render(w.view([w.entry("a")], { mini: { label: "Restore Glance" } }));
+  assert.equal(w.visor.attrs["data-level"], "mini");
+  const buttons = w.visor.all().filter((n) => n.tag === "button");
+  assert.equal(buttons.length, 1);
+  assert.equal(buttons[0].attrs["aria-label"], "Restore Glance");
+  assert.equal(buttons[0].attrs.title, "Restore Glance");
+  assert.ok(!w.visor.text().includes("a line"), "no bot line while minimized");
+  w.visor.fire("pointerenter");
+  await w.advance(GLANCE_TIMING.peekMs + 20);
+  assert.equal(w.visor.attrs["data-level"], "mini", "hover does not peek");
+  w.visor.fire("click");
+  await w.flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(w.calls.act)), [{ kind: "restore" }]);
+  await w.render(w.view([w.entry("a")]));
+  await w.advance(GLANCE_TIMING.fadeMs + 20);
+  assert.equal(w.visor.attrs["data-level"], "compact", "restored, it is the usual visor again");
+});
+
+test("a question that arrives while minimized waits, and shows once the visor is restored", async () => {
+  const w = world();
+  const ask = { kind: "question", requestId: "q1", title: "Which one?", choices: [], canAlways: false };
+  const asking = w.entry("a", { state: "question", ask });
+  await w.render(w.view([asking], { mini: { label: "Restore Glance" }, openOn: { key: asking.key, id: "q1" } }));
+  assert.equal(w.visor.attrs["data-level"], "mini");
+  await w.render(w.view([asking], { openOn: { key: asking.key, id: "q1" } }));
+  await w.advance(GLANCE_TIMING.fadeMs + 20);
+  assert.equal(w.visor.attrs["data-level"], "open");
+  assert.ok(w.visor.text().includes("Which one?"));
+});
+
+// A working card open before Minimize, then an ask for that bot while minimized, as the visor gets it from main.
+async function openThenMinimizeWithAsk(w, extra = {}) {
+  const working = w.entry("a", { line: "Working on it" });
+  await w.render(w.view([working]));
+  w.visor.fire("click");
+  await w.advance(GLANCE_TIMING.fadeMs + 10);
+  assert.equal(w.visor.attrs["data-level"], "open");
+  const asking = w.entry("a", { state: "question", ask: { kind: "question", requestId: "q1", title: "Which one?", choices: [], canAlways: false } });
+  await w.render(w.view([asking], { mini: { label: "Restore Glance" }, ...extra }));
+  await w.advance(GLANCE_TIMING.fadeMs + 10);
+  assert.equal(w.visor.attrs["data-level"], "mini");
+  return asking;
+}
+
+test("Restore while the main window has focus shows the compact visor, not a card left open before Minimize", async () => {
+  const w = world();
+  const asking = await openThenMinimizeWithAsk(w);
+  await w.render(w.view([asking]));
+  await w.advance(GLANCE_TIMING.fadeMs + 20);
+  assert.equal(w.visor.attrs["data-level"], "compact");
+  assert.ok(!w.visor.text().includes("Which one?"));
+});
+
+test("Restore while the main window is out of focus opens the ask by itself", async () => {
+  const w = world();
+  const asking = await openThenMinimizeWithAsk(w, { openOn: { key: "a\nt", id: "q1" } });
+  await w.render(w.view([asking], { openOn: { key: asking.key, id: "q1" } }));
+  await w.advance(GLANCE_TIMING.fadeMs + 20);
+  assert.equal(w.visor.attrs["data-level"], "open");
+  assert.ok(w.visor.text().includes("Which one?"));
+});
+
+test("after a Restore with the main window focused, the ask opens once that window loses focus", async () => {
+  const w = world();
+  const asking = await openThenMinimizeWithAsk(w);
+  await w.render(w.view([asking]));
+  await w.advance(GLANCE_TIMING.fadeMs + 20);
+  assert.equal(w.visor.attrs["data-level"], "compact");
+  await w.render(w.view([asking], { openOn: { key: asking.key, id: "q1" } }));
+  await w.advance(GLANCE_TIMING.fadeMs + 20);
+  assert.equal(w.visor.attrs["data-level"], "open");
+  assert.ok(w.visor.text().includes("Which one?"));
+});

@@ -506,3 +506,17 @@ test("AC-12: Glance is on until the person turns it off, and the choice survives
   assert.equal(createDesktopPrefs({ read: () => saved, write: () => {} }).glanceHidden(), false);
   assert.equal(createDesktopPrefs({ read: () => ({ glanceHidden: "yes" }), write() {} }).glanceHidden(), false, "a value that is not a boolean is ignored");
 });
+
+test("the Glance visor shows in full until the person minimizes it, and the choice survives a restart", () => {
+  let saved = { seen: [POPUP], glanceHidden: false };
+  const prefs = createDesktopPrefs({ read: () => saved, write: (value) => { saved = structuredClone(value); } });
+  assert.equal(prefs.glanceMinimized(), false);
+  prefs.setGlanceMinimized(true);
+  assert.equal(saved.glanceMinimized, true);
+  assert.equal(saved.glanceHidden, false, "Hide Glance is a separate choice");
+  assert.deepEqual(saved.seen, [POPUP], "the other choices stay");
+  assert.equal(createDesktopPrefs({ read: () => saved, write: () => {} }).glanceMinimized(), true);
+  prefs.setGlanceMinimized(false);
+  assert.equal(createDesktopPrefs({ read: () => saved, write: () => {} }).glanceMinimized(), false);
+  assert.equal(createDesktopPrefs({ read: () => ({ glanceMinimized: "yes" }), write() {} }).glanceMinimized(), false, "a value that is not a boolean is ignored");
+});

@@ -19,7 +19,8 @@ export function glanceBounds(display, platform, size, topInset = 0) {
 
 const inRange = (value, max) => typeof value === "number" && Number.isFinite(value) && value >= 1 && value <= max;
 
-export function createGlanceWindow({ BrowserWindow, screen, platform = process.platform, topInset = 0, preload = fileURLToPath(new URL("./glance-preload.cjs", import.meta.url)), setTimer = setTimeout }) {
+/** `onContextMenu(win)`: a right-click on the visor; main pops its menu over `win`. */
+export function createGlanceWindow({ BrowserWindow, screen, platform = process.platform, topInset = 0, preload = fileURLToPath(new URL("./glance-preload.cjs", import.meta.url)), setTimer = setTimeout, onContextMenu = null }) {
   let win = null, loaded = false, shown = false, payload = null, size = GLANCE_WINDOW.start, tracking = null, inset = topInset;
   const bounds = () => glanceBounds(screen.getPrimaryDisplay(), platform, size, typeof inset === "function" ? inset() : inset);
   const live = (target) => Boolean(target) && !target.isDestroyed();
@@ -53,6 +54,10 @@ export function createGlanceWindow({ BrowserWindow, screen, platform = process.p
     target.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     target.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     target.webContents.on("will-navigate", (event) => event.preventDefault());
+    target.webContents.on("context-menu", (event) => {
+      event?.preventDefault?.();
+      if (win === target && onContextMenu) onContextMenu(target);
+    });
     target.webContents.on("did-finish-load", () => {
       if (win !== target) return;
       loaded = true;

@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
-import { ACT_WAIT_MS, installGlance, isWaylandSession } from "./glance-main.mjs";
+import { ACT_WAIT_MS, glanceMenuTemplate, installGlance, isWaylandSession } from "./glance-main.mjs";
 import { createGlanceWindow, glanceBounds } from "./glance-window.mjs";
 
 const ORIGIN = "https://studio.example.com";
@@ -12,7 +12,7 @@ const bot = (id, extra = {}) => ({ botId: id, threadId: `t-${id}`, name: id, ava
 const approval = { kind: "approval", requestId: "r1", title: "Run", detail: "ls", choices: [], canAlways: true };
 const feed = (...bots) => ({ version: 1, lang: "en", bots, labels: LABELS });
 
-function world({ wayland = false, hidden = false, focused = false, x11 = false, resolveInset = null } = {}) {
+function world({ wayland = false, hidden = false, minimized = false, focused = false, x11 = false, resolveInset = null, trayHint = false, helper = true } = {}) {
   const log = [], timers = [], handlers = { on: {}, handle: {} };
   const mainFrame = { url: `${ORIGIN}/` };
   const contents = Object.assign(new EventEmitter(), { mainFrame, isLoadingMainFrame: () => false, getURL: () => `${ORIGIN}/x`, send: (channel, payload) => log.push({ channel, payload }) });
@@ -22,19 +22,22 @@ function world({ wayland = false, hidden = false, focused = false, x11 = false, 
   const fakeVisor = { renders: [], hides: 0, closed: 0, shown: false, sizes: [], contents: () => visorContents, visible: () => fakeVisor.shown,
     render(p) { fakeVisor.renders.push(p); fakeVisor.shown = true; }, hide() { fakeVisor.hides++; fakeVisor.shown = false; }, close() { fakeVisor.closed++; }, setSize(s) { fakeVisor.sizes.push(s); return true; } };
   const fakeTray = { updates: [], destroyed: 0, update(v) { fakeTray.updates.push(v); }, destroy() { fakeTray.destroyed++; }, relabel() {} };
-  const prefs = { glanceHidden: () => hidden, setGlanceHidden: (v) => { hidden = v; saved.push(v); } };
-  const reveals = [], helpers = [], order = [], visorOptions = [];
+  const prefs = { glanceHidden: () => hidden, setGlanceHidden: (v) => { hidden = v; saved.push(v); }, glanceMinimized: () => minimized, setGlanceMinimized: (v) => { minimized = v; savedMini.push(v); } };
+  const savedMini = [], menus = [], popups = [], notes = [];
+  const Menu = { buildFromTemplate: (template) => { menus.push(template); return { popup: (options) => popups.push(options) }; } };
+  const reveals = [], helpers = [], order = [], visorOptions = [], menuRefreshes = [];
   const glance = installGlance({
     ipcMain: { on: (c, f) => { handlers.on[c] = f; }, handle: (c, f) => { handlers.handle[c] = f; } },
-    screen: {}, BrowserWindow: class {}, Tray: class {}, Menu: {}, nativeImage: {}, fetch: async () => ({ ok: false }),
+    screen: {}, BrowserWindow: class {}, Tray: class {}, Menu, nativeImage: {}, notify: (note) => notes.push(note), trayHint: () => trayHint, fetch: async () => ({ ok: false }),
     getMainWindow: () => win, prefs, t: (k) => k, revealChat: (target) => reveals.push(target), isWayland: wayland, platform: "linux",
+    onMinimizedChange: () => menuRefreshes.push(glance.minimized()),
     setTimer: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; }, clearTimer: () => {},
     createVisor: (options) => { visorOptions.push(options); visors.push(fakeVisor); return fakeVisor; }, createTray: () => { trays.push(fakeTray); return fakeTray; },
-    x11Available: x11, resolveInset, createHelperVisor: (hooks) => { const h = { ...fakeVisor, hooks, closed: 0, renders: [], hides: 0, shown: false, contents: () => null, visible: () => h.shown, setTopInset(n) { order.push(["inset", n]); }, render(p) { order.push(["render"]); h.renders.push(p); h.shown = true; }, hide() { h.hides++; h.shown = false; }, close() { h.closed++; } }; helpers.push(h); return h; },
+    x11Available: x11, resolveInset, createHelperVisor: !helper ? null : (hooks) => { const h = { ...fakeVisor, hooks, closed: 0, renders: [], hides: 0, shown: false, contents: () => null, visible: () => h.shown, setTopInset(n) { order.push(["inset", n]); }, render(p) { order.push(["render"]); h.renders.push(p); h.shown = true; }, hide() { h.hides++; h.shown = false; }, close() { h.closed++; } }; helpers.push(h); return h; },
   });
   const page = { sender: contents, senderFrame: mainFrame };
   const send = (raw, event = page) => handlers.on["glance:feed"](event, raw);
-  return { visorOptions, order, helpers, glance, handlers, log, timers, fakeVisor, fakeTray, visors, trays, saved, reveals, page, contents, mainFrame, win, send, visorEvent: { sender: visorContents, senderFrame: visorContents.mainFrame } };
+  return { menuRefreshes, savedMini, menus, popups, notes, visorOptions, order, helpers, glance, handlers, log, timers, fakeVisor, fakeTray, visors, trays, saved, reveals, page, contents, mainFrame, win, send, visorEvent: { sender: visorContents, senderFrame: visorContents.mainFrame } };
 }
 
 test("AC-15 a feed from a subframe, another page or the wrong origin is ignored", () => {
@@ -534,4 +537,195 @@ test("a display change after growing keeps y 43", () => {
   screen.emit("display-metrics-changed");
   assert.deepEqual(sets.at(-1), { x: 770, y: 43, width: 380, height: 160 });
   visor.close();
+});
+
+const labelsOf = (template) => template.map((row) => row.type === "separator" ? "-" : row.label);
+const pick = (template, label) => template.find((row) => row.label === label);
+
+test("the visor's right-click menu has Minimize and Hide Glance, popped over the visor", () => {
+  const w = world();
+  w.send(feed(bot("a")));
+  const win = { id: "visor-window" };
+  w.visorOptions[0].onContextMenu(win);
+  assert.deepEqual(labelsOf(w.menus.at(-1)), ["native.glance.minimize", "-", "native.glance.hide"]);
+  assert.deepEqual(w.popups, [{ window: win }]);
+});
+
+test("Minimize collapses the visor, is remembered, and a click on the pill restores it", async () => {
+  const w = world();
+  w.send(feed(bot("a")));
+  assert.equal(w.fakeVisor.renders.at(-1).mini, null);
+  w.visorOptions[0].onContextMenu({});
+  pick(w.menus.at(-1), "native.glance.minimize").click();
+  assert.deepEqual(w.savedMini, [true]);
+  assert.equal(w.glance.minimized(), true);
+  assert.deepEqual(w.fakeVisor.renders.at(-1).mini, { label: "native.glance.restore" });
+  w.visorOptions[0].onContextMenu({});
+  assert.deepEqual(labelsOf(w.menus.at(-1)), ["native.glance.restore", "-", "native.glance.hide"]);
+  assert.equal(await w.handlers.handle["glance-visor:act"](w.visorEvent, { kind: "restore" }), true);
+  assert.deepEqual(w.savedMini, [true, false]);
+  assert.equal(w.fakeVisor.renders.at(-1).mini, null);
+  assert.equal(await w.handlers.handle["glance-visor:act"](w.visorEvent, { kind: "restore" }), false, "nothing to restore");
+  assert.equal(w.log.filter((e) => e.channel === "glance:act").length, 0, "restore never reaches the page");
+});
+
+test("a minimized visor stays minimized after a restart, and Restore in the menu brings it back", () => {
+  const w = world({ minimized: true });
+  w.send(feed(bot("a")));
+  assert.deepEqual(w.fakeVisor.renders.at(-1).mini, { label: "native.glance.restore" });
+  w.visorOptions[0].onContextMenu({});
+  pick(w.menus.at(-1), "native.glance.restore").click();
+  assert.deepEqual(w.savedMini, [false]);
+  assert.equal(w.fakeVisor.renders.at(-1).mini, null);
+});
+
+test("the app menu is told each time Glance is minimized or restored, from the right-click menu, the pill or the app menu", async () => {
+  const w = world();
+  w.send(feed(bot("a")));
+  w.visorOptions[0].onContextMenu({});
+  pick(w.menus.at(-1), "native.glance.minimize").click();
+  assert.equal(await w.handlers.handle["glance-visor:act"](w.visorEvent, { kind: "restore" }), true);
+  w.glance.setMinimized(true);
+  w.glance.setMinimized(true);
+  w.glance.setMinimized(false);
+  assert.deepEqual(w.menuRefreshes, [true, false, true, false], "once per change, after the change");
+  assert.deepEqual(w.savedMini, [true, false, true, false]);
+  assert.equal(w.fakeVisor.renders.at(-1).mini, null);
+});
+
+test("Minimize is offered in the app menu only where Glance shows a visor", () => {
+  assert.equal(world().glance.minimizable(), true, "X11, Windows and macOS");
+  assert.equal(world({ wayland: true, x11: true }).glance.minimizable(), true, "the XWayland helper visor");
+  assert.equal(world({ wayland: true }).glance.minimizable(), false, "the Wayland tray");
+  assert.equal(world({ wayland: true, x11: true, helper: false }).glance.minimizable(), false, "no helper to start");
+  const w = world({ wayland: true, x11: true });
+  w.send(feed(bot("a")));
+  for (let i = 0; i < 3; i++) w.helpers.at(-1).hooks.onFail();
+  assert.equal(w.glance.minimizable(), false, "the helper gave up, so Glance went to the tray");
+  assert.ok(w.menuRefreshes.length > 0, "and the app menu heard it");
+});
+
+test("restore is refused from anywhere but the visor", async () => {
+  const w = world({ minimized: true });
+  w.send(feed(bot("a")));
+  assert.equal(await w.handlers.handle["glance-visor:act"](w.page, { kind: "restore" }), false);
+  assert.equal(w.glance.minimized(), true);
+  assert.deepEqual(w.savedMini, []);
+});
+
+test("a minimized helper visor on Wayland restores through its act", async () => {
+  const w = world({ wayland: true, x11: true, minimized: true });
+  w.send(feed(bot("a")));
+  assert.deepEqual(w.helpers[0].renders.at(-1).mini, { label: "native.glance.restore" });
+  assert.equal(await w.helpers[0].hooks.onAct({ kind: "restore" }), true);
+  assert.equal(w.helpers[0].renders.at(-1).mini, null);
+});
+
+test("an ask that comes while minimized waits, and Restore opens the one still pending, even after a newer one came and went", async () => {
+  const w = world({ wayland: true, x11: true, minimized: true });
+  const askA = { ...approval, requestId: "rA" }, askB = { ...approval, requestId: "rB" };
+  w.send(feed(bot("a", { state: "needs", ask: askA })));
+  w.send(feed(bot("a", { state: "needs", ask: askA }), bot("b", { state: "needs", ask: askB })));
+  w.send(feed(bot("a", { state: "needs", ask: askA }), bot("b")));
+  w.helpers.at(-1).hooks.onFail();
+  assert.equal(w.helpers.length, 2, "the helper was made again");
+  const whileMini = w.helpers.flatMap((h) => h.renders);
+  assert.ok(whileMini.length > 0);
+  assert.deepEqual(whileMini.map((p) => p.openOn), whileMini.map(() => null), "nothing opens while minimized");
+  assert.equal(await w.helpers.at(-1).hooks.onAct({ kind: "restore" }), true);
+  const restored = w.helpers.at(-1).renders.at(-1);
+  assert.equal(restored.mini, null);
+  assert.deepEqual(restored.openOn, { key: "a\nt-a", id: "rA" });
+});
+
+test("a saved Minimize does not hold asks back where Glance shows in the tray, and applies again once a visor shows", async () => {
+  const askA = { ...approval, requestId: "rA" }, askB = { ...approval, requestId: "rB" };
+  const tray = world({ wayland: true, minimized: true });
+  tray.send(feed(bot("a", { state: "needs", ask: askA })));
+  assert.deepEqual(tray.fakeTray.updates.at(-1).openOn, { key: "a\nt-a", requestId: "rA" }, "no X11: the ask goes on as if not minimized");
+  assert.equal(tray.glance.minimized(), true, "the saved choice is kept");
+  const gaveUp = world({ wayland: true, x11: true, minimized: true });
+  gaveUp.send(feed(bot("a")));
+  for (let i = 0; i < 3; i++) gaveUp.helpers.at(-1).hooks.onFail();
+  gaveUp.send(feed(bot("a", { state: "needs", ask: askB })));
+  assert.deepEqual(gaveUp.fakeTray.updates.at(-1).openOn, { key: "a\nt-a", requestId: "rB" }, "the helper gave up: same as the tray");
+  assert.deepEqual(gaveUp.savedMini, [], "and nothing was reset");
+  const visor = world({ wayland: true, x11: true, minimized: true });
+  visor.send(feed(bot("a", { state: "needs", ask: askA })));
+  assert.equal(visor.helpers.at(-1).renders.at(-1).openOn, null, "with a visor, Minimize still holds it back");
+});
+
+test("Hide Glance closes the visor at once, saves the same glanceHidden choice and says where to turn it back on", () => {
+  for (const trayHint of [false, true]) {
+    const w = world({ trayHint });
+    w.send(feed(bot("a")));
+    w.visorOptions[0].onContextMenu({});
+    pick(w.menus.at(-1), "native.glance.hide").click();
+    assert.deepEqual(w.saved, [true]);
+    assert.equal(w.glance.hidden(), true);
+    assert.ok(w.fakeVisor.closed >= 1);
+    assert.deepEqual(w.log.filter((e) => e.channel === "glance:changed").map((e) => e.payload), [{ on: false }]);
+    assert.deepEqual(w.notes, [{ title: "native.glance.offTitle", body: trayHint ? "native.glance.offBodyTray" : "native.glance.offBody" }]);
+    w.visorOptions[0].onContextMenu({});
+    assert.equal(w.menus.length, 1, "no menu while Glance is off");
+    w.glance.setHidden(false);
+    assert.equal(w.fakeVisor.renders.at(-1).entries[0].botId, "a", "turned back on, it shows again without a restart");
+  }
+});
+
+test("the menu template calls the action of the row that was clicked", () => {
+  const calls = [];
+  const on = { onMinimize: () => calls.push("min"), onRestore: () => calls.push("restore"), onHide: () => calls.push("hide") };
+  const full = glanceMenuTemplate({ minimized: false, t: (k) => k, ...on });
+  full[0].click(); full[2].click();
+  glanceMenuTemplate({ minimized: true, t: (k) => k, ...on })[0].click();
+  assert.deepEqual(calls, ["min", "hide", "restore"]);
+});
+
+test("a right-click on the visor window is handed to main and the page's own menu is stopped", () => {
+  const made = [];
+  class Fake extends EventEmitter {
+    constructor() { super(); made.push(this); this.webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {}, executeJavaScript: async () => {}, loadURL() {} }); }
+    loadURL() { return Promise.resolve(); }
+    isDestroyed() { return false; } setAlwaysOnTop() {} setVisibleOnAllWorkspaces() {} showInactive() {} destroy() {} setBounds() {}
+  }
+  const display = { bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1080 } };
+  const screen = Object.assign(new EventEmitter(), { getPrimaryDisplay: () => display });
+  const asked = [];
+  const visor = createGlanceWindow({ BrowserWindow: Fake, screen, platform: "win32", preload: "p.cjs", onContextMenu: (win) => asked.push(win) });
+  visor.render({ entries: [] });
+  let stopped = 0;
+  made[0].webContents.emit("context-menu", { preventDefault: () => { stopped++; } }, {});
+  assert.deepEqual(asked, [made[0]]);
+  assert.equal(stopped, 1);
+  visor.close();
+});
+
+test("an ask shown before Minimize does not open again in a helper made while minimized when Restore comes with the main window focused", async () => {
+  const w = world({ wayland: true, x11: true });
+  let focused = false;
+  w.win.isFocused = () => focused;
+  const askA = { ...approval, requestId: "rA" };
+  w.send(feed(bot("a", { state: "needs", ask: askA })));
+  assert.deepEqual(w.helpers[0].renders.at(-1).openOn, { key: "a\nt-a", id: "rA" }, "it opened by itself before Minimize");
+  w.glance.setMinimized(true);
+  assert.equal(w.helpers[0].renders.at(-1).openOn, null, "the shown ask is no longer handed on while minimized");
+  w.helpers.at(-1).hooks.onFail();
+  assert.equal(w.helpers.length, 2, "the helper was made again, with a page that never saw rA");
+  focused = true;
+  assert.equal(await w.helpers.at(-1).hooks.onAct({ kind: "restore" }), true);
+  const restored = w.helpers.at(-1).renders.at(-1);
+  assert.equal(restored.mini, null);
+  assert.equal(restored.openOn, null, "no card opens over the focused main window");
+});
+
+test("an ask that comes while minimized still opens at Restore with the main window out of focus, after one shown before Minimize", async () => {
+  const w = world({ wayland: true, x11: true });
+  const askA = { ...approval, requestId: "rA" }, askB = { ...approval, requestId: "rB" };
+  w.send(feed(bot("a", { state: "needs", ask: askA })));
+  w.glance.setMinimized(true);
+  w.send(feed(bot("a", { state: "needs", ask: askA }), bot("b", { state: "needs", ask: askB })));
+  w.helpers.at(-1).hooks.onFail();
+  assert.equal(await w.helpers.at(-1).hooks.onAct({ kind: "restore" }), true);
+  assert.deepEqual(w.helpers.at(-1).renders.at(-1).openOn, { key: "b\nt-b", id: "rB" });
 });
