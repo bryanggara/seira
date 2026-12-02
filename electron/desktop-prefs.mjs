@@ -1,6 +1,6 @@
 // What this desktop keeps whatever page its window shows, whichever port its own page is served on: the notices someone
 // closed, its usage-analytics switch, the app's language, its answer to the product-updates email question, whether
-// the person hid the window's rail of places, whether they turned Glance off, whether they use this app only for its saved servers, whether they turned the window's frame off and the size of the app's text.
+// the person hid the window's rail of places, whether they turned Glance off and where they dragged it, whether they use this app only for its saved servers, whether they turned the window's frame off and the size of the app's text.
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,6 +11,7 @@ import { createUpdatesList, updatesListOrigin, withUpstreamFallback } from "./up
 import { createUpdatesConsent, parseUpdatesConsent, registerUpdatesConsent } from "./updates-consent.mjs";
 import { accountFullName } from "./system-name.mjs";
 import { isTextSize, normalizeTextSize } from "./text-size.mjs";
+import { validPosition } from "./glance-position.mjs";
 
 export { DESKTOP_PORTS } from "./desktop-ports.mjs";
 /** The only notices a page may record, so no page can write anything else into the file. */
@@ -75,6 +76,7 @@ function parse(raw) {
     ...(typeof record.glanceHidden === "boolean" ? { glanceHidden: record.glanceHidden } : {}),
     ...(typeof record.glanceMinimized === "boolean" ? { glanceMinimized: record.glanceMinimized } : {}),
     ...(typeof record.remoteOnly === "boolean" ? { remoteOnly: record.remoteOnly } : {}),
+    ...(validPosition(record.glancePosition) ? { glancePosition: validPosition(record.glancePosition) } : {}),
     ...(typeof record.windowFrame === "boolean" ? { windowFrame: record.windowFrame } : {}),
     ...(isTextSize(record.textSize) ? { textSize: record.textSize } : {}),
     ...(Object.keys(quickAsks).length ? { quickAsks } : {}) };
@@ -182,6 +184,15 @@ export function createDesktopPrefs({ read, write }) {
     setRemoteOnly(on) {
       const remoteOnly = on === true;
       if ((current().remoteOnly === true) !== remoteOnly) save({ ...current(), remoteOnly });
+    },
+    /** Where the person dragged the Glance visor on this device (glance-position.mjs), null at its default spot. */
+    glancePosition: () => current().glancePosition ?? null,
+    setGlancePosition(position) {
+      const glancePosition = validPosition(position);
+      if (JSON.stringify(current().glancePosition ?? null) === JSON.stringify(glancePosition)) return;
+      const next = { ...current(), glancePosition };
+      if (!glancePosition) delete next.glancePosition;
+      save(next);
     },
     /** One of TEXT_SIZE_STEPS, 1 (100 %) until the person picks another; the same for every server's page. */
     textSize: () => normalizeTextSize(current().textSize),

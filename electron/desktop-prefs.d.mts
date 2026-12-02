@@ -66,6 +66,10 @@ export interface DesktopPrefs {
   /** False until the person turns on remote-only mode: This computer is not listed while a saved server can open instead. */
   remoteOnly(): boolean;
   setRemoteOnly(on: boolean): void;
+  /** Null until the person drags the Glance visor; then the spot of glance-position.mjs, on this device only. */
+  glancePosition(): { display: number; side: "left" | "middle" | "right"; x: number; end: "top" | "bottom"; y: number } | null;
+  /** Null, or anything that is not a valid spot, goes back to the default. */
+  setGlancePosition(position: unknown): void;
   /** True until the person turns the window's frame off. */
   windowFrame(): boolean;
   setWindowFrame(on: boolean): void;

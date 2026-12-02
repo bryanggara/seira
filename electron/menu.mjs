@@ -55,6 +55,7 @@ function roleMenus(t, isMac, glance, zoom) {
       ...(typeof glance?.minimized === "boolean"
         ? [{ id: "glance-minimize", label: t(glance.minimized ? "native.glance.restore" : "native.glance.minimize"), enabled: glance.checked, click: () => glance.onMinimize(!glance.minimized) }]
         : []),
+      ...(glance?.onResetPosition ? [{ id: "glance-reset", label: t("native.menu.glanceReset"), enabled: glance.positioned === true, click: () => glance.onResetPosition() }] : []),
     ],
   };
   const window = {
@@ -85,9 +86,10 @@ const whereItLives = (environment) => (environment.kind === "local" ? environmen
  * @param {{ origin: string, onBack: () => void } | null} [input.home] My Cloud once the person's bots moved there: the
  *   menu lists only the other saved servers, with Back to My Cloud, and is absent without any.
  * @param {(key: string, params?: Record<string, string | number>) => string} [input.t]
- * @param {{ checked: boolean, onToggle: (on: boolean) => void, minimized?: boolean | null, onMinimize?: (on: boolean) => void } | null} [input.glance]
+ * @param {{ checked: boolean, onToggle: (on: boolean) => void, minimized?: boolean | null, onMinimize?: (on: boolean) => void, positioned?: boolean, onResetPosition?: () => void } | null} [input.glance]
  *   Glance, in the View menu: on until the person turns it off. With `minimized` a boolean, Minimize Glance (Restore Glance
- *   while minimized) follows it, greyed out while Glance is off; null where Glance has no visor to minimize.
+ *   while minimized) follows it, greyed out while Glance is off; null where Glance has no visor to minimize. Reset Glance
+ *   Position comes next, enabled once the visor was dragged.
  * @param {{ zoomIn: () => void, zoomOut: () => void, reset: () => void } | null} [input.zoom] The View menu's text size
  *   items and their shortcuts.
  * @param {{ checked: boolean, onToggle: (on: boolean) => void } | null} [input.openAtLogin] Open at Login, in the app

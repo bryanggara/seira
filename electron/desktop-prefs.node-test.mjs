@@ -602,3 +602,20 @@ test("a saved server's page has no remote-only bridge; This computer's page and 
   assert.equal(typeof bridgeAt(LOCAL, false).remoteOnly?.set, "function", "This computer");
   assert.equal(typeof bridgeAt("https://home.example.test", true).remoteOnly?.set, "function", "My Cloud");
 });
+
+test("the spot the Glance visor was dragged to survives a restart, and Reset forgets it", () => {
+  let saved = { seen: [POPUP], glanceHidden: true };
+  const prefs = createDesktopPrefs({ read: () => saved, write: (value) => { saved = structuredClone(value); } });
+  assert.equal(prefs.glancePosition(), null);
+  const spot = { display: 7, side: "right", x: 8, end: "bottom", y: 8 };
+  prefs.setGlancePosition(spot);
+  assert.deepEqual(saved.glancePosition, spot);
+  assert.equal(saved.glanceHidden, true, "the other choices stay");
+  assert.deepEqual(createDesktopPrefs({ read: () => saved, write: () => {} }).glancePosition(), spot);
+  prefs.setGlancePosition(null);
+  assert.equal("glancePosition" in saved, false);
+  assert.equal(createDesktopPrefs({ read: () => saved, write: () => {} }).glancePosition(), null);
+  prefs.setGlancePosition({ display: 7, side: "anywhere", x: 8, end: "top", y: 8 });
+  assert.equal(prefs.glancePosition(), null, "a spot that is not valid is not saved");
+  assert.equal(createDesktopPrefs({ read: () => ({ glancePosition: { display: 7, side: "left", x: -5, end: "top", y: 8 } }), write() {} }).glancePosition(), null, "a broken saved spot is ignored");
+});

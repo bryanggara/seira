@@ -547,7 +547,7 @@ test("the visor's right-click menu has Minimize and Hide Glance, popped over the
   w.send(feed(bot("a")));
   const win = { id: "visor-window" };
   w.visorOptions[0].onContextMenu(win);
-  assert.deepEqual(labelsOf(w.menus.at(-1)), ["native.glance.minimize", "-", "native.glance.hide"]);
+  assert.deepEqual(labelsOf(w.menus.at(-1)), ["native.glance.minimize", "native.menu.glanceReset", "-", "native.glance.hide"]);
   assert.deepEqual(w.popups, [{ window: win }]);
 });
 
@@ -561,7 +561,7 @@ test("Minimize collapses the visor, is remembered, and a click on the pill resto
   assert.equal(w.glance.minimized(), true);
   assert.deepEqual(w.fakeVisor.renders.at(-1).mini, { label: "native.glance.restore" });
   w.visorOptions[0].onContextMenu({});
-  assert.deepEqual(labelsOf(w.menus.at(-1)), ["native.glance.restore", "-", "native.glance.hide"]);
+  assert.deepEqual(labelsOf(w.menus.at(-1)), ["native.glance.restore", "native.menu.glanceReset", "-", "native.glance.hide"]);
   assert.equal(await w.handlers.handle["glance-visor:act"](w.visorEvent, { kind: "restore" }), true);
   assert.deepEqual(w.savedMini, [true, false]);
   assert.equal(w.fakeVisor.renders.at(-1).mini, null);
@@ -680,6 +680,11 @@ test("the menu template calls the action of the row that was clicked", () => {
   full[0].click(); full[2].click();
   glanceMenuTemplate({ minimized: true, t: (k) => k, ...on })[0].click();
   assert.deepEqual(calls, ["min", "hide", "restore"]);
+  const reset = glanceMenuTemplate({ minimized: false, t: (k) => k, ...on, positioned: true, onReset: () => calls.push("reset") })[1];
+  assert.deepEqual({ label: reset.label, enabled: reset.enabled }, { label: "native.menu.glanceReset", enabled: true });
+  reset.click();
+  assert.equal(calls.at(-1), "reset");
+  assert.equal(glanceMenuTemplate({ minimized: false, t: (k) => k, ...on, onReset: () => {} })[1].enabled, false, "greyed out until the visor was dragged");
 });
 
 test("a right-click on the visor window is handed to main and the page's own menu is stopped", () => {
@@ -728,4 +733,65 @@ test("an ask that comes while minimized still opens at Restore with the main win
   w.helpers.at(-1).hooks.onFail();
   assert.equal(await w.helpers.at(-1).hooks.onAct({ kind: "restore" }), true);
   assert.deepEqual(w.helpers.at(-1).renders.at(-1).openOn, { key: "b\nt-b", id: "rB" });
+});
+
+test("Reset Glance Position in the visor's right-click menu is greyed out until the visor was dragged, then resets it as the View menu does", () => {
+  const w = world();
+  w.glance.destroy();
+  let spot = null, changes = 0;
+  const saved = [], resets = [], menus = [], options = [];
+  const handlers = { on: {}, handle: {} };
+  const fake = { contents: () => ({}), visible: () => true, render() {}, hide() {}, close() {}, setSize: () => true, drag: () => true, setPosition(p) { resets.push(p); } };
+  const glance = installGlance({
+    ipcMain: { on: (c, fn) => { handlers.on[c] = fn; }, handle: (c, fn) => { handlers.handle[c] = fn; } },
+    screen: {}, BrowserWindow: class {}, Tray: class {}, nativeImage: {}, fetch: async () => ({ ok: false }),
+    Menu: { buildFromTemplate: (template) => { menus.push(template); return { popup() {} }; } },
+    getMainWindow: () => w.win, t: (k) => k, revealChat: () => {}, platform: "win32", onPositionChange: () => changes++,
+    prefs: { glanceHidden: () => false, setGlanceHidden() {}, glanceMinimized: () => false, setGlanceMinimized() {}, glancePosition: () => spot, setGlancePosition: (p) => { spot = p; saved.push(p); } },
+    setTimer: () => ({}), clearTimer: () => {}, createVisor: (o) => { options.push(o); return fake; },
+  });
+  handlers.on["glance:feed"](w.page, feed(bot("a")));
+  const reset = () => { options[0].onContextMenu({}); return menus.at(-1).find((row) => row.label === "native.menu.glanceReset"); };
+  assert.equal(reset().enabled, false, "nothing to reset at the default spot");
+  assert.equal(glance.positioned(), false);
+  options[0].onMoved({ display: 1, side: "right", x: 8, end: "bottom", y: 8 });
+  assert.equal(reset().enabled, true, "the menu built at this right-click knows the visor was moved");
+  assert.equal(glance.positioned(), true, "and the View menu item agrees");
+  reset().click();
+  assert.deepEqual(saved, [{ display: 1, side: "right", x: 8, end: "bottom", y: 8 }, null]);
+  assert.deepEqual(resets, [null], "the visor goes back to the default at once");
+  assert.equal(changes, 2, "the View menu greys its item out again");
+  assert.equal(reset().enabled, false);
+  glance.destroy();
+});
+
+test("installGlance hands the saved spot to the visor, takes drags only from the visor, saves drops and resets", () => {
+  const w = world();
+  let spot = { display: 1, side: "left", x: 8, end: "top", y: 8 };
+  const saved = [], resets = [];
+  w.glance.destroy();
+  const handlers = { on: {}, handle: {} }, options = [];
+  const fake = { drags: [], contents: () => w.visorEvent.sender, visible: () => true, render() {}, hide() {}, close() {}, setSize: () => true, drag(r) { fake.drags.push(r); return true; }, setPosition(p) { resets.push(p); } };
+  let changes = 0;
+  const glance = installGlance({
+    ipcMain: { on: (c, f) => { handlers.on[c] = f; }, handle: (c, f) => { handlers.handle[c] = f; } },
+    screen: {}, BrowserWindow: class {}, Tray: class {}, Menu: {}, nativeImage: {}, fetch: async () => ({ ok: false }),
+    getMainWindow: () => w.win, t: (k) => k, revealChat: () => {}, platform: "win32", onPositionChange: () => changes++,
+    prefs: { glanceHidden: () => false, setGlanceHidden() {}, glancePosition: () => spot, setGlancePosition: (p) => { spot = p; saved.push(p); } },
+    setTimer: () => ({}), clearTimer: () => {}, createVisor: (o) => { options.push(o); return fake; },
+  });
+  handlers.on["glance:feed"](w.page, feed(bot("a")));
+  assert.deepEqual(options[0].position, { display: 1, side: "left", x: 8, end: "top", y: 8 });
+  assert.equal(glance.positioned(), true);
+  assert.equal(handlers.handle["glance-visor:drag"]({ sender: {}, senderFrame: {} }, { dx: 1, dy: 1 }), false);
+  assert.equal(handlers.handle["glance-visor:drag"](w.visorEvent, { dx: 1, dy: 1, start: true }), true);
+  assert.deepEqual(fake.drags, [{ dx: 1, dy: 1, start: true }]);
+  options[0].onMoved({ display: 1, side: "right", x: 8, end: "bottom", y: 8 });
+  assert.deepEqual(saved.at(-1), { display: 1, side: "right", x: 8, end: "bottom", y: 8 });
+  assert.equal(changes, 1, "the View menu hears the visor moved");
+  glance.resetPosition();
+  assert.equal(saved.at(-1), null);
+  assert.deepEqual(resets, [null]);
+  assert.equal(glance.positioned(), false);
+  assert.equal(changes, 2);
 });

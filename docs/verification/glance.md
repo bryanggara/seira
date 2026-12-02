@@ -2,7 +2,8 @@
 
 Glance shows the bots of the place in the main window that work, need the
 person, failed, or just finished. On macOS, Windows and Linux X11 it is a small
-never-focused visor at the top centre of the primary display. On Linux Wayland
+never-focused visor at the top centre of the primary display, until the person
+drags it somewhere else. On Linux Wayland
 an app cannot place or pin a window, so the visor runs in a small helper
 process under X11 (XWayland). The main window stays native Wayland. The tray
 icon shows only when no X11 display is available or the helper fails.
@@ -36,12 +37,18 @@ They prove:
   chat;
 - the window flags (never focusable, shown inactive, on top of full-screen
   apps), the tray rows, the View menu item and the saved choice;
-- the right-click menu (Minimize or Restore, then Hide Glance), the minimized
-  pill that a click restores, both choices saved, the notice after Hide Glance,
-  and Show Glance in the Windows tray menu while Glance is off;
+- the right-click menu (Minimize or Restore, Reset Glance Position, then Hide
+  Glance), the minimized pill that a click restores, both choices saved, the
+  notice after Hide Glance, and Show Glance in the Windows tray menu while
+  Glance is off;
 - Minimize Glance and Restore Glance in the View menu: the label follows the
   choice, the item is greyed out while Glance is off, and it is left out where
   Glance shows in the tray, where a saved Minimize does not hold an ask back;
+- a drag that moves the visor, the snap to a near edge, the spot saved per
+  device and restored after a restart, the default again when that display is
+  gone or the spot no longer fits, a drag cancelled by a reset or a screen
+  change, the minimized pill at the saved spot, and Reset Glance Position in
+  the View menu and the right-click menu, greyed out the same way in both;
 - the page feed: idle bots left out, no raw command text, and each answer sent
   through the chat card's own path.
 
@@ -96,11 +103,19 @@ tray on each Linux desktop.
 | Open chat | Click Open chat. | The Seira window comes to the front on that bot's chat. |
 | Close | Open a card without an ask, then move the pointer away for 1 s, or click Close. | The visor goes back to compact. A card with an ask stays open. |
 | Turn off | View → Glance, then restart the app. | Glance stays off until it is turned on again. |
-| Right-click menu | Right-click the visor, then move through the menu with the arrow keys and close it with Esc. | A menu with Minimize Glance and Hide Glance opens at the pointer. The keys work as in any menu of the app. |
+| Right-click menu | Right-click the visor, then move through the menu with the arrow keys and close it with Esc. | A menu with Minimize Glance, Reset Glance Position and Hide Glance opens at the pointer. The keys work as in any menu of the app. |
 | Minimize | Pick Minimize Glance, then restart the app while a bot works. | The visor shrinks to a small pill with only the eyes and stays so after the restart. A click on the pill, or Restore Glance in its menu, brings the full visor back. |
 | Minimize from the keyboard | With the Seira window in front, open the View menu from the keyboard (Alt on Windows and Linux, Ctrl+F2 on macOS), pick Minimize Glance, then open View again and pick Restore Glance. Turn Glance off with View → Glance and open View once more. | The visor shrinks to the pill and comes back, and focus stays in the Seira window. The item reads Restore Glance while minimized and is greyed out while Glance is off. |
 | Hide from the visor | Right-click the visor and pick Hide Glance. | The visor closes at once and a notice says where to turn it back on. View → Glance and Settings → Appearance show Glance off. |
 | Show from the tray | On Windows, with Glance off, open the Seira tray icon menu and pick Show Glance. | Glance is on again without a restart, and Show Glance leaves the menu. |
-| Wayland | In a Linux Wayland session with XWayland, repeat the checks that do not use the right-click menu. The XWayland helper visor has no right-click menu, so use View → Minimize Glance there instead. You can still turn Glance off in Settings → Appearance or View → Glance. | The visor shows at the top centre above other windows. The main window stays sharp (native Wayland). No tray icon shows. |
+| Move | Drag the compact visor by its eyes or avatars to the middle of the screen. Then open a card and press one of its buttons. | The visor follows the pointer and stays where it is dropped, without opening a card. Pressing a button does not move it. |
+| Snap | Drop the visor close to the left, right, top or bottom edge. | It sticks to that edge, a small gap off it, and never covers the taskbar or the menu bar. |
+| Grows away from the edge | Drop the visor in the lower half of the screen, then click it. | The card opens upwards and stays on screen. |
+| Kept after a restart | Move the visor, then quit and start the app. | The visor shows at the same spot. |
+| Screen change | Move the visor to a second display, then unplug it, or lower the resolution so the spot no longer exists. | The visor goes back to the top centre of the primary display. |
+| Release off the visor | Press the visor, move the pointer fast off it, and release it over another window. | The visor is dropped where the pointer let go and no card opens. Moving the pointer back over it without a button down does not move it. |
+| Pill at the saved spot | Move the visor, then pick Minimize Glance from its right-click menu. | The pill shows where the visor was moved. The pill itself does not drag; a click restores the full visor at the same spot. |
+| Reset | Pick View → Reset Glance Position. Move the visor again, right-click it and pick Reset Glance Position. | Each time the visor goes back to the top centre. Both items are greyed out until the visor is moved again. |
+| Wayland | In a Linux Wayland session with XWayland, repeat the checks that do not use the right-click menu or a drag. The XWayland helper visor has no right-click menu, so use View → Minimize Glance there instead. You can still turn Glance off in Settings → Appearance or View → Glance. | The visor shows at the top centre above other windows and cannot be dragged. The main window stays sharp (native Wayland). No tray icon shows. |
 | Wayland without X11 | Start the app with no `DISPLAY` set in a Wayland session. | No visor. A Glance tray icon shows while a bot is active, with one row per bot; a row opens that chat. The View menu has no Minimize Glance. |
 | Reduced motion | Turn on reduced motion in the system, then repeat "Shows while a bot works". | Nothing moves. |

@@ -22,12 +22,14 @@ export function isWaylandSession({ platform, env, switches = {} }) {
 }
 
 /**
- * The visor's right-click menu: Minimize (or Restore while minimized), then Hide Glance.
+ * The visor's right-click menu: Minimize (or Restore while minimized), Reset Glance Position, then Hide Glance.
+ * Reset is the View menu's item, greyed out the same way until the visor was dragged (`positioned`); without `onReset` it is left out.
  * It is a native menu, so arrow keys, Enter and Esc work in it like in every other menu of the app.
  */
-export function glanceMenuTemplate({ minimized, t, onMinimize, onRestore, onHide }) {
+export function glanceMenuTemplate({ minimized, t, onMinimize, onRestore, onHide, positioned = false, onReset = null }) {
   return [
     minimized ? { label: t("native.glance.restore"), click: () => onRestore() } : { label: t("native.glance.minimize"), click: () => onMinimize() },
+    ...(onReset ? [{ label: t("native.menu.glanceReset"), enabled: positioned === true, click: () => onReset() }] : []),
     { type: "separator" },
     { label: t("native.glance.hide"), click: () => onHide() },
   ];
@@ -36,12 +38,14 @@ export function glanceMenuTemplate({ minimized, t, onMinimize, onRestore, onHide
 /**
  * Takes the feed the main window's page sends and shows it in the visor, or in the tray on Wayland.
  * `getMainWindow`: the main window, if any. `revealChat({ botId, threadId })`: raises the main window on that chat.
- * `prefs`: glanceHidden() and setGlanceHidden(), glanceMinimized() and setGlanceMinimized(). `onHiddenChange()`: the View menu follows the choice.
+ * `prefs`: glanceHidden() and setGlanceHidden(), glanceMinimized() and setGlanceMinimized(),
+ * glancePosition() and setGlancePosition(). `onHiddenChange()`: the View menu follows the choice.
  * `onMinimizedChange()`: the View menu follows Minimize and Restore, and drops them once the helper gives up and Glance goes to the tray.
+ * `onPositionChange()`: the View menu and the visor's menu offer Reset Glance Position once the visor has been dragged.
  * `notify({ title, body })`: after Hide Glance in the visor's menu, says where to turn it back on; `trayHint()` is true when the tray has Show Glance.
  * The window's page reads and sets the choice on `glance:state` and `glance:set`, and hears it on `glance:changed`.
  */
-export function installGlance({ ipcMain, screen, BrowserWindow, Tray, Menu, nativeImage, fetch, getMainWindow, prefs, t, revealChat, onHiddenChange = () => {}, onMinimizedChange = () => {}, notify = () => {}, trayHint = () => false, platform = process.platform, isWayland = false, x11Available = false, createHelperVisor = null, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, resolveInset = null, createVisor = createGlanceWindow, createTray = createGlanceTray }) {
+export function installGlance({ ipcMain, screen, BrowserWindow, Tray, Menu, nativeImage, fetch, getMainWindow, prefs, t, revealChat, onHiddenChange = () => {}, onMinimizedChange = () => {}, onPositionChange = () => {}, notify = () => {}, trayHint = () => false, platform = process.platform, isWayland = false, x11Available = false, createHelperVisor = null, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, resolveInset = null, createVisor = createGlanceWindow, createTray = createGlanceTray }) {
   let model = initialState(), feed = null, view = null, pageOrigin = null, hidden = prefs.glanceHidden() === true;
   let minimized = prefs.glanceMinimized?.() === true;
   let visor = null, helper = false, failures = 0, helperOff = false, tray = null, timer = null, openToken = null, nextAct = 1, drawn = null;
@@ -120,7 +124,7 @@ export function installGlance({ ipcMain, screen, BrowserWindow, Tray, Menu, nati
     if (!view.active) { visor?.hide(); drawn = null; insetReady = false; hideCount++; return; }
     if (visor && helper !== useHelper) { visor.close(); visor = null; drawn = null; insetReady = false; }
     if (tray && useHelper) { tray.destroy(); tray = null; }
-    visor ??= useHelper ? createHelperVisor({ onAct: act, onFail: helperFailed }) : createVisor({ BrowserWindow, screen, platform, topInset: () => inset, onContextMenu: showMenu });
+    visor ??= useHelper ? createHelperVisor({ onAct: act, onFail: helperFailed }) : createVisor({ BrowserWindow, screen, platform, topInset: () => inset, position: prefs.glancePosition?.() ?? null, onMoved: moved, onContextMenu: showMenu });
     helper = useHelper;
     if (resolveInset && platform === "linux" && !insetReady) {
       if (probing !== hideCount) {
@@ -239,6 +243,23 @@ export function installGlance({ ipcMain, screen, BrowserWindow, Tray, Menu, nati
 
   ipcMain.handle("glance-visor:size", (event, size) => fromVisor(event) && visor?.setSize(size) === true);
 
+  ipcMain.handle("glance-visor:drag", (event, request) => fromVisor(event) && visor?.drag?.(request) === true);
+
+  /** True once the visor was dragged away from its default spot. */
+  const positioned = () => (prefs.glancePosition?.() ?? null) !== null;
+
+  function moved(position) {
+    prefs.setGlancePosition?.(position);
+    try { onPositionChange(); } catch {}
+  }
+
+  /** Back to the default spot, at once and after a restart. */
+  function resetPosition() {
+    prefs.setGlancePosition?.(null);
+    visor?.setPosition?.(null);
+    try { onPositionChange(); } catch {}
+  }
+
   function setHidden(on) {
     hidden = on === true;
     prefs.setGlanceHidden(hidden);
@@ -265,7 +286,8 @@ export function installGlance({ ipcMain, screen, BrowserWindow, Tray, Menu, nati
 
   function showMenu(win) {
     if (hidden || !Menu?.buildFromTemplate) return;
-    const template = glanceMenuTemplate({ minimized, t, onMinimize: () => setMinimized(true), onRestore: () => setMinimized(false), onHide: hideFromVisor });
+    const template = glanceMenuTemplate({ minimized, t, onMinimize: () => setMinimized(true), onRestore: () => setMinimized(false), onHide: hideFromVisor,
+      positioned: positioned(), onReset: resetPosition });
     Menu.buildFromTemplate(template).popup({ window: win });
   }
 
@@ -285,6 +307,8 @@ export function installGlance({ ipcMain, screen, BrowserWindow, Tray, Menu, nati
     minimized: () => minimized,
     setMinimized,
     minimizable: showsVisor,
+    positioned,
+    resetPosition,
     relabel() { tray?.relabel(); },
     destroy() {
       if (timer) clearTimer(timer);
