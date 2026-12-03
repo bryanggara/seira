@@ -8,6 +8,7 @@ export const FIELD_ENTRIES: Record<string, FieldCoverage> = {
   signIn: { entries: ["people.signIn"] },
   defaultModelSelection: { entries: ["bots.defaultModel"] },
   automaticRecovery: { entries: ["ai.backupModel"] },
+  automaticRecoveryLaterBackups: { entries: ["ai.laterBackupModels"] },
   aiPool: { entries: ["ai.pool"] },
   cacheKeepWarm: { entries: ["bots.keepWarm"] },
   newBotDefaults: { entries: ["bots.newBotTemplate"] },

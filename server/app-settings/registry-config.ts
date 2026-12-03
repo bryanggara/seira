@@ -11,6 +11,7 @@ import { botsTowardLimit } from "../../shared/bot-limit.ts";
 import { browserEngineChoice } from "../browser/config.ts";
 import { parseSocks5Proxy } from "../browser/egress/policy.ts";
 import { CONFIG_PATCH_FIELDS as F, DEFAULT_CAPTURE_QUIET_MS, DEFAULT_TIDY_HOUR, MAX_THREAD_EVENT_LOG_BYTES, MIN_THREAD_EVENT_LOG_BYTES } from "../config.ts";
+import { MAX_RECOVERY_BACKUPS } from "../model-selection-schema.ts";
 import { decisionRetentionDays, decisionRetentionPinned } from "../decision-log.ts";
 import { isLoopbackHost } from "../request-auth.ts";
 import { threadLogCapOrDefault } from "../thread-log-rotation.ts";
@@ -85,10 +86,18 @@ export function configEntries(deps: Pick<RegistryDeps, "cfg" | "saveConfig" | "b
 
   return [
     section({
-      id: "ai.backupModel", label: "Automatic recovery", help: "When a bot's engine fails before any work starts, try once more on a backup model.", where: "backup-model",
+      id: "ai.backupModel", label: "Automatic recovery", help: "When a bot's engine fails before any work starts, try a backup model, then any later backup models in order.", where: "backup-model",
       synonyms: ["backup model", "fallback", "recovery", "automatic recovery"], value: F.automaticRecovery.unwrap(), allowed: '{"enabled":false} or {"enabled":true,"backup":{"instanceId","model"}} from list_models',
       current: () => cfg().automaticRecovery ?? { enabled: false }, patch: (automaticRecovery) => ({ automaticRecovery }),
-      says: ({ enabled, backup }) => (enabled && backup ? `Turn on automatic recovery: a bot whose engine fails before any work starts tries once more on ${backup.instanceId} / ${backup.model}` : "Turn off automatic recovery"),
+      says: ({ enabled, backup }) => (enabled && backup ? `Turn on automatic recovery: a bot whose engine fails before any work starts tries ${backup.instanceId} / ${backup.model} first, then any later backup models` : "Turn off automatic recovery"),
+    }),
+    section({
+      id: "ai.laterBackupModels", label: "Later backup models", where: "backup-model",
+      help: "The models Automatic recovery tries, in order and each once, after the backup model fails too, for a bot with no backups of its own. Used while Automatic recovery is on with a backup model; a usage-limit takeover may also use them while it is off, as long as a backup model is set. Without a backup model they stay saved, unused.",
+      synonyms: ["backup models", "fallback chain", "more backups", "recovery chain"], value: F.automaticRecoveryLaterBackups.unwrap(),
+      allowed: `[] or up to ${MAX_RECOVERY_BACKUPS - 1} {"instanceId","model"} from list_models, tried in order after ai.backupModel`,
+      current: () => cfg().automaticRecoveryLaterBackups ?? [], patch: (automaticRecoveryLaterBackups) => ({ automaticRecoveryLaterBackups }),
+      says: (later) => (later.length ? `After the backup model, Automatic recovery tries ${later.map((backup) => `${backup.instanceId} / ${backup.model}`).join(", then ")}` : "Automatic recovery tries only the backup model"),
     }),
     section({
       id: "ai.routing", label: "Decision and extraction", help: "The small model that decides who answers in rooms and sorts the inbox (Cloudflare Workers AI, Jev, OpenRouter, the Cloud plan's included one or the person's custom endpoint). Its keys and addresses are set only by the person.", where: "routing",

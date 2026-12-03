@@ -1751,7 +1751,7 @@ Chief gets one incident, not one a turn. An account out of credit, which some
 engines stop the same way, is no sign-out.
 
 The backups a turn its AI never started would get carry on meanwhile (the
-bot's own backup AIs, or else the app-wide backup while Automatic recovery is
+bot's own backup AIs, or else the app-wide backups while Automatic recovery is
 on), by the same rules as a usage limit (another sign-in to the same AI is fine
 here, since nothing is rotated around a limit): the person's message is sent
 again there, every new turn and conversation starts there, and a conversation

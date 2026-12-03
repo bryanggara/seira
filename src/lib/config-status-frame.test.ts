@@ -30,6 +30,12 @@ it("keeps the AI pool through a config broadcast, so a pool a bot turned on does
   expect(configStatusFromFrame(baseFrame)).not.toHaveProperty("aiPool");
 });
 
+it("keeps Automatic recovery's backup and later backups through a config broadcast", () => {
+  const automaticRecovery = { enabled: true, backup: { instanceId: "qwen", model: "qwen3-coder" } };
+  const automaticRecoveryLaterBackups = [{ instanceId: "claude", model: "claude-sonnet-5" }, { instanceId: "codex", model: "gpt-5" }];
+  expect(configStatusFromFrame({ ...baseFrame, automaticRecovery, automaticRecoveryLaterBackups })).toMatchObject({ automaticRecovery, automaticRecoveryLaterBackups });
+});
+
 it("keeps every status field a config broadcast sends, without the stream's kind and seq", () => {
   const status = {
     ...baseFrame,
