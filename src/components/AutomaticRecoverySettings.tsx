@@ -28,13 +28,15 @@ export function AutomaticRecoverySettings() {
   const ready = models.some((model) => model.id === value.backup?.model);
   const save = async (next: Recovery) => {
     if (inFlight.current) return;
+    // A choice left unfinished is dropped, never the saved backup: turning off with one keeps the last complete choice.
+    const backup = next.backup?.model ? next.backup : state.config?.automaticRecovery?.backup;
     inFlight.current = true;
     setSaving(true);
     setError("");
     try {
       const config = await api<ConfigStatus>("/api/config", {
         method: "PUT",
-        body: JSON.stringify({ automaticRecovery: { enabled: next.enabled, ...(next.backup?.model ? { backup: next.backup } : {}) } }),
+        body: JSON.stringify({ automaticRecovery: { enabled: next.enabled, ...(backup ? { backup } : {}) } }),
       });
       dispatch({ type: "configStatus", config });
       setDraft(null);

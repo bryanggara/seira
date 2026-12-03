@@ -2,6 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { withTried } from "./automatic-recovery.ts";
 import { DATA_DIR } from "./config.ts";
 import type { ModelSelection, ProviderAdapter, ProviderSnapshot } from "./contracts.ts";
 import { createCoordinator, type Coordinator, type HostTurnResult } from "./coordinator.ts";
@@ -215,6 +216,26 @@ describe("quota switch", () => {
       expect(notices()).toContainEqual({ name: "notice: continuing on Codex after hitting the usage limit", nameCode: "chat.notice.backupContinuingLimit", nameParams: { name: "Codex", engine: "Claude" }, ok: true });
       expect(told).toEqual([{ botId: bot.id, from: defaultSelection(), facts: { scope: "engine", backup: CODEX } }]);
       expect(moves, "so it goes back once the limit resets").toEqual([{ threadId: bot.threadId, from: defaultSelection(), to: CODEX }]);
+    });
+
+    it("carries the models a message walking the app-wide chain already tried into its resend, and skips those", async () => {
+      // The message started on Codex, the chain moved it to Claude, and Claude hit its limit.
+      const tried = withTried(withTried([], CODEX), defaultSelection());
+      await limited({ messageId: said("hi"), recoveryTried: tried });
+      expect(thread().modelSelection, "Codex was already tried").toEqual(CURSOR);
+      expect(resend.mock.calls[0]![5]).toEqual(withTried(tried, CURSOR));
+    });
+
+    it("tries no more backups for a message that walked the chain through five of them", async () => {
+      const tried = ["a", "b", "c", "d", "e"].reduce<string[]>((keys, model) => withTried(keys, { instanceId: "other", model }), withTried([], defaultSelection()));
+      expect(await limited({ messageId: said("hi"), recoveryTried: tried })).toBeNull();
+      expect(thread().modelSelection).toEqual(defaultSelection());
+      expect(resend).not.toHaveBeenCalled();
+    });
+
+    it("starts the count afresh for a message that does not walk the chain", async () => {
+      await limited({ messageId: said("hi") });
+      expect(resend.mock.calls[0]![5]).toBeUndefined();
     });
 
     it("never takes a failed tool call for the AI's usage limit, whatever the tool is called", async () => {

@@ -47,9 +47,12 @@ interface QueueEntry {
   }>;
 }
 
-export type SteerQueueHead = Pick<QueueEntry["items"][number], "trigger" | "sender" | "peerAsk" | "origin" | "mentions">;
+export type SteerQueueHead = Pick<QueueEntry["items"][number], "trigger" | "sender" | "peerAsk" | "origin" | "mentions"> & { recoveryTried?: readonly string[] };
 
 const queues = new Map<string, QueueEntry>();
+/** A backup's automatic resend of the same message, by queue id: the models that message already started on or tried, so
+ * waiting here keeps its count. Memory only, never in the saved row: after a restart the resend starts its own count. */
+const recoveryTried = new Map<string, readonly string[]>();
 
 export interface HeldSteerQueue {
   botId: string;
@@ -59,6 +62,7 @@ export interface HeldSteerQueue {
 
 export function restoreSteeredMessages(): void {
   queues.clear();
+  recoveryTried.clear();
   for (const row of chatFollowups("bot")) {
     if (row.status !== "pending") continue;
     const entry = queues.get(row.threadId) ?? { botId: row.ownerId, items: [] };
@@ -109,7 +113,7 @@ export function queueSteeredMessage(
   botId: string,
   threadId: string,
   text: string,
-  options: { prompt?: string; replyToId?: string; sendId?: string; dataContext?: Message["dataContext"]; reason?: SteerQueueReason; unattended?: boolean; peerAsk?: Message["peerAsk"]; origin?: WorkOrigin; sender?: ResolvedSender; trigger?: UsageTrigger; callId?: string; via?: "call"; reaction?: string; fromApp?: Message["fromApp"]; relay?: Message["relay"]; rowId?: string; first?: boolean; queuedAt?: number; mentions?: string[]; aheadOfOthers?: string } = {},
+  options: { prompt?: string; replyToId?: string; sendId?: string; dataContext?: Message["dataContext"]; reason?: SteerQueueReason; unattended?: boolean; peerAsk?: Message["peerAsk"]; origin?: WorkOrigin; sender?: ResolvedSender; trigger?: UsageTrigger; callId?: string; via?: "call"; reaction?: string; fromApp?: Message["fromApp"]; relay?: Message["relay"]; rowId?: string; first?: boolean; queuedAt?: number; mentions?: string[]; aheadOfOthers?: string; recoveryTried?: readonly string[] } = {},
 ): QueuedSteer {
   const id = newId();
   const entry = queues.get(threadId) ?? { botId, items: [] };
@@ -136,6 +140,7 @@ export function queueSteeredMessage(
     ...(options.mentions?.length ? { mentions: options.mentions } : {}),
   };
   saveChatFollowup({ id, kind: "bot", ownerId: botId, threadId, payload: item });
+  if (options.recoveryTried) recoveryTried.set(id, options.recoveryTried);
   // `first`: ahead of everything queued but the person's own messages sent before it; with `aheadOfOthers` (the person
   // whose request runs, where several people write), ahead of everyone else's too.
   const ahead = options.first ? entry.items.findIndex((other) => other.peerAsk !== undefined || other.unattended === true || other.queuedAt > item.queuedAt
@@ -195,6 +200,7 @@ export function drainSteeredMessages(
     if (!bot) {
       settleChatFollowups(entry.items.map((item) => item.messageId), "cancelled");
       queues.delete(threadId);
+      for (const item of entry.items) recoveryTried.delete(item.messageId);
       changed();
       continue;
     }
@@ -203,10 +209,13 @@ export function drainSteeredMessages(
     if (queues.get(threadId) !== entry) continue;
     const group = drainCoalesceHead(entry.items, coalesceIdentity, (item) => item.queuedAt);
     const ids = group.map((item) => item.messageId);
+    // Forgotten only once the group is saved as dispatching and out of the queue: a failed save leaves it queued with its count.
+    const tried = recoveryTried.get(ids[0]!);
     settleChatFollowups(ids, "dispatching");
     const rest = entry.items.slice(group.length);
     if (rest.length > 0) queues.set(threadId, { botId: entry.botId, items: rest });
     else queues.delete(threadId);
+    for (const id of ids) recoveryTried.delete(id);
     changed();
     const appended: Message[] = [];
     for (const item of group) {
@@ -244,7 +253,7 @@ export function drainSteeredMessages(
         appended.map((message) => message.id),
         // One unattended line makes the turn unattended: a person's words in the group cannot re-attend a bot's own.
         group.some((item) => item.unattended === true),
-        { trigger: group[0].trigger, sender: group[0].sender, peerAsk: group[0].peerAsk, origin: group[0].origin, ...(mentions.length ? { mentions } : {}) },
+        { trigger: group[0].trigger, sender: group[0].sender, peerAsk: group[0].peerAsk, origin: group[0].origin, ...(mentions.length ? { mentions } : {}), ...(tried ? { recoveryTried: tried } : {}) },
       );
     } catch (error) { console.warn("steer-queue: queued dispatch threw", error); running = Promise.reject(error); }
     void Promise.resolve(running).then(
@@ -256,6 +265,7 @@ export function drainSteeredMessages(
 
 /** Who sent it, provenance included: a bot's own work never merges with a person's texts, nor a spoken line with a typed one. */
 function coalesceIdentity(item: QueueEntry["items"][number]): string {
+  if (recoveryTried.has(item.messageId)) return `recovery:${item.messageId}`; // a resend keeps its own count, so it runs alone
   if (item.peerAsk?.incident) return "incident";
   if (item.peerAsk) return `peer:${item.peerAsk.botId}:${item.unattended === true ? "unattended" : "attended"}:${JSON.stringify(item.origin ?? null)}`;
   if (item.unattended === true) return "unattended";
@@ -287,6 +297,7 @@ export function cancelSteeredMessage(botId: string, messageId: string, expectedT
     const items = entry.items.filter((item) => item.messageId !== messageId);
     if (items.length === entry.items.length) continue;
     settleChatFollowups([messageId], "cancelled");
+    recoveryTried.delete(messageId);
     if (items.length === 0) queues.delete(threadId);
     else queues.set(threadId, { botId: entry.botId, items });
     changed();
@@ -315,9 +326,14 @@ export function restoreHeldSteeredQueue(held: HeldSteerQueue): void {
 }
 
 export function settleHeldSteeredQueue(held: HeldSteerQueue): void {
+  for (const item of held.items) recoveryTried.delete(item.messageId);
   settleChatFollowups(held.items.map((item) => item.messageId), null);
 }
 
 export function _queuedCount(threadId: string): number {
   return queues.get(threadId)?.items.length ?? 0;
+}
+
+export function _recoveryTriedCount(): number {
+  return recoveryTried.size;
 }

@@ -57,7 +57,7 @@ export interface LimitTakeoverDeps {
   /** The backups the person chose for this bot, or for every bot. */
   chosen(botId: string, from: ModelSelection): ModelSelection[];
   /** The backups a signed-out AI's turns go to, as for a turn its AI never started: the bot's own list, or the
-   * installation's one backup while Automatic recovery is on. `chosen` when not given. */
+   * installation's backups, in order, while Automatic recovery is on. `chosen` when not given. */
   signedOutChosen?(botId: string): ModelSelection[];
   engineName(instanceId: string): string;
   tell(bot: Bot, text: string): void;
