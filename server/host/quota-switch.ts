@@ -22,7 +22,7 @@ export interface QuotaSwitchHostDeps extends Pick<QuotaSwitchDeps, "store" | "co
   ownCards?(requestId: string, behavior: "allow" | "deny" | "answer"): boolean;
   startOrQueueDirectMessage(
     botId: string, threadId: string, text: string, replyTo?: Message, sendId?: string, sender?: ResolvedSender,
-    trigger?: UsageTrigger, via?: "call", callId?: string, dataContext?: DataContext,
+    trigger?: UsageTrigger, via?: "call", callId?: string, dataContext?: DataContext, app?: undefined, mentions?: undefined, recoveryTried?: readonly string[],
   ): Promise<unknown>;
 }
 
@@ -40,7 +40,7 @@ export function createQuotaSwitchHost(deps: QuotaSwitchHostDeps) {
     reset: (from, to) => hostedModels?.resetTask(from, to),
     busy: threadBusy,
     request: threadId => directRequestOwners.get(threadId),
-    resend: (botId, threadId, message, replyTo, spoken) => startOrQueueDirectMessage(botId, threadId, message.text ?? "", replyTo, undefined, message.sender, undefined, spoken.via, spoken.callId, message.dataContext),
+    resend: (botId, threadId, message, replyTo, spoken, recoveryTried) => startOrQueueDirectMessage(botId, threadId, message.text ?? "", replyTo, undefined, message.sender, undefined, spoken.via, spoken.callId, message.dataContext, undefined, undefined, recoveryTried),
   });
 
   /** Settles a card the harness raised itself (a use-your-computer ask or a quota-switch offer); undefined for any other card. */

@@ -73,6 +73,22 @@ describe("configuration boundaries", () => {
       expect(() => parseConfigPatch({ automaticRecovery: invalid })).toThrow("automaticRecovery");
     }
   });
+  it("keeps later recovery backups in a field of their own, each once and at most four, so an older Seira still loads the config", () => {
+    const backup = { instanceId: "codex", model: "backup" }, b = { instanceId: "claude", model: "b" }, c = { instanceId: "qwen", model: "c" };
+    const stored = parseStoredConfig({ automaticRecovery: { enabled: true, backup }, automaticRecoveryLaterBackups: [b, c, { ...b, effort: "high" }] });
+    expect(stored.automaticRecovery).toEqual({ enabled: true, backup });
+    expect(stored.automaticRecoveryLaterBackups).toEqual([b, c]);
+    expect(parseConfigPatch({ automaticRecoveryLaterBackups: [b, c, b] })).toEqual({ automaticRecoveryLaterBackups: [b, c] });
+    expect(parseConfigPatch({ automaticRecoveryLaterBackups: [] })).toEqual({ automaticRecoveryLaterBackups: [] });
+    expect(reloaded({ automaticRecoveryLaterBackups: [b] })).toEqual([]);
+    const five = Array.from({ length: 5 }, (_, index) => ({ instanceId: "codex", model: `m${index}` }));
+    for (const invalid of [five, [{ instanceId: "", model: "m" }], b] as JsonValue[]) {
+      expect(() => parseConfigPatch({ automaticRecoveryLaterBackups: invalid })).toThrow("automaticRecoveryLaterBackups");
+    }
+    // What an older Seira relies on: `automaticRecovery` keeps its strict shape, and the top level ignores a field it does not know.
+    expect(() => parseStoredConfig({ automaticRecovery: { enabled: true, backup, later: [b] } })).toThrow("automaticRecovery");
+    expect(parseStoredConfig({ automaticRecovery: { enabled: true, backup }, fieldFromANewerSeira: [b] })).toEqual({ automaticRecovery: { enabled: true, backup } });
+  });
   it("accepts shared user context, including clearing, without reloading providers", () => {
     const profile = { aboutMe: "I prefer short answers.\nMy time zone is Europe/Berlin." };
     expect(parseConfigPatch({ profile })).toEqual({ profile });
@@ -1790,6 +1806,23 @@ describe("credential env preference", () => {
     saveConfig({ automaticRecovery: { enabled: false } });
     expect(loadConfig().automaticRecovery).toEqual({ enabled: false });
     expect(loadConfig().profile).toEqual({ name: "Recovery fixture" });
+  });
+
+  it("keeps later recovery backups, and a field from a newer Seira, when only the first backup is saved", () => {
+    const later = [{ instanceId: "claude", model: "b" }, { instanceId: "qwen", model: "c" }];
+    saveConfig({ automaticRecovery: { enabled: true, backup: { instanceId: "codex", model: "a" } }, automaticRecoveryLaterBackups: later });
+    const path = join(DATA_DIR, "config.json");
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), fieldFromANewerSeira: { kept: true } }));
+    // Settings, or an older Seira, saves only `automaticRecovery`.
+    saveConfig({ automaticRecovery: { enabled: false, backup: { instanceId: "codex", model: "a2" } } });
+    const disk = JSON.parse(readFileSync(path, "utf8"));
+    expect(disk.automaticRecovery).toEqual({ enabled: false, backup: { instanceId: "codex", model: "a2" } });
+    expect(disk.automaticRecoveryLaterBackups).toEqual(later);
+    expect(disk.fieldFromANewerSeira).toEqual({ kept: true });
+    expect(loadConfig().automaticRecoveryLaterBackups).toEqual(later);
+    saveConfig({ automaticRecoveryLaterBackups: [] });
+    expect(loadConfig().automaticRecoveryLaterBackups).toEqual([]);
+    expect(loadConfig().automaticRecovery?.backup?.model).toBe("a2");
   });
 
   it("saves and loads the AI pool, and refuses levels that do not fall", () => {
