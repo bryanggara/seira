@@ -185,14 +185,22 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
         const checked = checkedModelSelection(patch.defaultModelSelection);
         if (!checked.ok) return json(res, checked.status, refusalBody(checked));
       }
-      if (patch.automaticRecovery?.enabled) {
-        const checked = checkedModelSelection(patch.automaticRecovery.backup, undefined, true);
-        if (!checked.ok) return json(res, checked.status, refusalBody(checked));
-        const target = registry.get(checked.selection.instanceId)!;
-        if (!target.enabled) return json(res, 400, { error: "Enable the backup engine before selecting it for recovery." });
-        const refusal = policyModelRefusal(target);
-        if (refusal) return json(res, 403, { error: refusal, code: "managed_policy" });
-        patch.automaticRecovery.backup = checked.selection;
+      // Later backups are checked only when they are sent, so one that went away never blocks changing the first.
+      const recoveryOn = patch.automaticRecovery?.enabled ?? cfg.automaticRecovery?.enabled ?? false;
+      const firstSent = Boolean(patch.automaticRecovery?.enabled), laterSent = recoveryOn && patch.automaticRecoveryLaterBackups !== undefined;
+      if (firstSent || laterSent) {
+        const backups: ModelSelection[] = [];
+        for (const raw of [...(firstSent ? [patch.automaticRecovery?.backup] : []), ...(laterSent ? patch.automaticRecoveryLaterBackups ?? [] : [])]) {
+          const checked = checkedModelSelection(raw, undefined, true);
+          if (!checked.ok) return json(res, checked.status, refusalBody(checked));
+          const target = registry.get(checked.selection.instanceId)!;
+          if (!target.enabled) return json(res, 400, { error: "Enable the backup engine before selecting it for recovery." });
+          const refusal = policyModelRefusal(target);
+          if (refusal) return json(res, 403, { error: refusal, code: "managed_policy" });
+          backups.push(checked.selection);
+        }
+        if (firstSent && patch.automaticRecovery) patch.automaticRecovery.backup = backups.shift();
+        if (laterSent) patch.automaticRecoveryLaterBackups = backups;
       }
       if (patch.aiPool?.enabled) {
         const checked = checkedAiPoolMembers(patch.aiPool.members, { check: (raw) => checkedModelSelection(raw, undefined, true), engine: (id) => registry.get(id) ?? undefined, configs: () => instanceConfigs(cfg), policyRefusal: policyModelRefusal });

@@ -18,7 +18,8 @@ const CATALOG_PROBE_FOLDER = ["", "providers", "opencode", "discovery"].join(sep
 const turnCalls = (path: string) => jsonLines(path).filter((call) => !String(call.cwd ?? "").endsWith(CATALOG_PROBE_FOLDER));
 
 async function withRecoveryFixture(
-  options: { enabled?: boolean; method?: string; error?: unknown; afterOutput?: boolean; backupFails?: boolean; gated?: boolean; scripted?: boolean; codexBackup?: boolean },
+  options: { enabled?: boolean; method?: string; error?: unknown; afterOutput?: boolean; backupFails?: boolean; gated?: boolean; scripted?: boolean; codexBackup?: boolean;
+    first?: { instanceId: string; model: string }; later?: Array<{ instanceId: string; model: string }>; signedOut?: string[]; third?: boolean },
   check: (fixture: {
     api: (method: string, path: string, body?: unknown, expectedStatus?: number) => Promise<any>;
     control: (...args: string[]) => Promise<any>;
@@ -72,6 +73,7 @@ async function withRecoveryFixture(
       },
     };
     config.instances.secondary = { ...config.instances.opencodeGo, displayName: "Second startup fixture" };
+    if (options.third) config.instances.tertiary = { ...config.instances.opencodeGo, displayName: "Third startup fixture" };
     if (options.codexBackup) config.instances.codex = {
       driver: "codex", config: { cli: fileURLToPath(new URL("./testing/fake-codex-app-server.ts", import.meta.url)) },
     };
@@ -80,7 +82,10 @@ async function withRecoveryFixture(
       FAKE_CLAUDE_PROMPTS: backupFile, FAKE_CLAUDE_TOOL_CALLS: "[]",
       FAKE_CLAUDE_MODE: options.backupFails ? "not-logged-in" : "happy",
     };
-    config.automaticRecovery = { enabled: options.enabled !== false, backup };
+    config.automaticRecovery = { enabled: options.enabled !== false, backup: options.first ?? backup };
+    if (options.later) config.automaticRecoveryLaterBackups = options.later;
+    // An AI already known to be signed out: a turn on it is refused before it starts.
+    if (options.signedOut) writeFileSync(join(dataDir, "limit-takeover-holds.json"), JSON.stringify({ signedOut: Object.fromEntries(options.signedOut.map((id) => [id, Date.now()])) }));
     writeFileSync(configPath, JSON.stringify(config));
     const log = openSync(logPath, "a", 0o600);
     server = spawn(process.execPath, ["--experimental-strip-types", fileURLToPath(new URL("./index.ts", import.meta.url))], {
@@ -327,6 +332,158 @@ it("rejects missing or unavailable backup settings through the API without chang
     await api("PUT", "/api/config", { automaticRecovery: { enabled: false } });
     expect((await api("GET", "/api/config")).automaticRecovery).toEqual({ enabled: false });
     evidence.push({ rejectedSettings: [missing, unavailable], acceptedSettings: allowed });
+  });
+}, 90_000);
+
+it("keeps the API shape an older Settings reads, with later backups in a field of their own", async () => {
+  const second = { instanceId: "secondary", model: primary.model }, gone = { instanceId: "missing-fixture-engine", model: "missing-model" };
+  await withRecoveryFixture({ later: [gone] }, async ({ api, evidence }) => {
+    await expect.poll(async () => {
+      const { instances } = await api("GET", "/api/instances") as { instances: any[] };
+      const models = instances.find((instance) => instance.instanceId === "secondary")?.models;
+      return models?.default === primary.model || models?.options.some((option: any) => option.id === primary.model);
+    }, { timeout: 20_000 }).toBe(true);
+    const config = await api("GET", "/api/config");
+    expect(config.automaticRecovery).toEqual({ enabled: true, backup });
+    expect(config.automaticRecoveryLaterBackups).toEqual([gone]);
+    // A later backup that went away blocks neither changing the first nor turning recovery off, and stays as it was.
+    await api("PUT", "/api/config", { automaticRecovery: { enabled: true, backup: second } });
+    expect(await api("GET", "/api/config")).toMatchObject({ automaticRecovery: { enabled: true, backup: second }, automaticRecoveryLaterBackups: [gone] });
+    await api("PUT", "/api/config", { automaticRecovery: { enabled: false, backup: second } });
+    expect(await api("GET", "/api/config")).toMatchObject({ automaticRecovery: { enabled: false, backup: second }, automaticRecoveryLaterBackups: [gone] });
+    await api("PUT", "/api/config", { automaticRecovery: { enabled: true, backup: second } });
+    const refused = await api("PUT", "/api/config", { automaticRecoveryLaterBackups: [backup, gone] }, 400);
+    expect(refused.error).toMatch(/unavailable/i);
+    expect((await api("GET", "/api/config")).automaticRecoveryLaterBackups).toEqual([gone]);
+    await api("PUT", "/api/config", { automaticRecoveryLaterBackups: [backup, second, backup] });
+    expect(await api("GET", "/api/config")).toMatchObject({ automaticRecovery: { enabled: true, backup: second }, automaticRecoveryLaterBackups: [backup, second] });
+    // An older client turns recovery off by clearing its one backup; the later list stays stored, unused without a first.
+    await api("PUT", "/api/config", { automaticRecovery: { enabled: false } });
+    const cleared = await api("GET", "/api/config");
+    expect(cleared.automaticRecovery).toEqual({ enabled: false });
+    expect(cleared.automaticRecoveryLaterBackups).toEqual([backup, second]);
+    evidence.push({ refused, cleared: { automaticRecovery: cleared.automaticRecovery, automaticRecoveryLaterBackups: cleared.automaticRecoveryLaterBackups } });
+  });
+}, 90_000);
+
+it("walks the app-wide chain in order for a bot with no backups of its own, skipping one that is not available", async () => {
+  const gone = { instanceId: "missing-fixture-engine", model: "missing-model" };
+  await withRecoveryFixture({ first: gone, later: [{ instanceId: "secondary", model: primary.model }, gone, backup] }, async ({ api, control, calls, backupPrompts, evidence }) => {
+    const { bot } = await control("new-bot", "--name", "App-wide chain");
+    const threadId = bot.activeTaskId;
+    await api("PATCH", `/api/bots/${bot.id}/tasks/${threadId}`, { modelSelection: primary, updateBotDefault: true });
+    await control("send", "--bot", bot.id, "--task", threadId, "--text", "APP_WIDE_CHAIN_2C");
+    expect((await control("wait", "--bot", bot.id, "--task", threadId, "--timeout", "30")).status).toBe("settled");
+    expect(calls().filter((call) => call.method === "initialize.error")).toHaveLength(2);
+    expect(backupPrompts()).toHaveLength(1);
+    const after = (await api("GET", "/api/bots")).bots.find((entry: any) => entry.id === bot.id);
+    expect(after.modelSelection).toEqual(primary);
+    expect(after.tasks.find((task: any) => task.threadId === threadId)).toMatchObject({ modelSelection: backup, busy: false });
+    const { messages } = await control("messages", "--bot", bot.id, "--task", threadId, "--limit", "30");
+    expect(messages.filter((message: any) => message.role === "user" && message.text === "APP_WIDE_CHAIN_2C")).toHaveLength(1);
+    const recoveries = messages.filter((message: any) => message.tool?.name?.startsWith("recovery:")).map((message: any) => message.tool.name as string);
+    expect(recoveries).toHaveLength(2);
+    expect(recoveries[0]).toContain("Trying Second startup fixture");
+    expect(recoveries[1]).toContain(backup.model);
+    expect(recoveries.join("\n")).not.toContain(gone.model);
+    evidence.push({ after, messages });
+  });
+}, 90_000);
+
+it("skips an app-wide backup whose engine no longer offers its model and starts on the next one", async () => {
+  const retired = { instanceId: "secondary", model: "fixture/retired" };
+  await withRecoveryFixture({ first: retired, later: [backup] }, async ({ api, control, calls, backupPrompts, evidence }) => {
+    const secondary = async () => ((await api("GET", "/api/instances")) as { instances: any[] }).instances.find((instance) => instance.instanceId === "secondary");
+    const offered = (engine: any): string[] => engine ? [engine.models.default, ...engine.models.options.map((option: any) => option.id)] : [];
+    await expect.poll(async () => offered(await secondary()).includes(primary.model), { timeout: 20_000 }).toBe(true);
+    const engine = await secondary();
+    expect(offered(engine)).not.toContain(retired.model);
+    const { bot } = await control("new-bot", "--name", "Retired backup");
+    const threadId = bot.activeTaskId;
+    await api("PATCH", `/api/bots/${bot.id}/tasks/${threadId}`, { modelSelection: primary, updateBotDefault: true });
+    await control("send", "--bot", bot.id, "--task", threadId, "--text", "RETIRED_BACKUP_SKIPPED_3M");
+    expect((await control("wait", "--bot", bot.id, "--task", threadId, "--timeout", "30")).status).toBe("settled");
+    // Only the primary failed to start (the secondary shares its call log), and no call named the retired model.
+    expect(calls().filter((call) => call.method === "initialize.error")).toHaveLength(1);
+    expect(JSON.stringify(calls())).not.toContain(retired.model);
+    expect(backupPrompts()).toHaveLength(1);
+    const after = (await api("GET", "/api/bots")).bots.find((entry: any) => entry.id === bot.id);
+    expect(after.tasks.find((task: any) => task.threadId === threadId)).toMatchObject({ modelSelection: backup, busy: false });
+    const { messages } = await control("messages", "--bot", bot.id, "--task", threadId, "--limit", "30");
+    expect(messages.filter((message: any) => message.role === "user" && message.text === "RETIRED_BACKUP_SKIPPED_3M")).toHaveLength(1);
+    const recoveries = messages.filter((message: any) => message.tool?.name?.startsWith("recovery:")).map((message: any) => message.tool.name as string);
+    expect(recoveries).toHaveLength(1);
+    expect(recoveries[0]).toContain(backup.model);
+    expect(JSON.stringify(messages)).not.toContain(retired.model);
+    expect(messages.some((message: any) => message.tool?.ok === false)).toBe(false);
+    evidence.push({ engine, after, messages });
+  });
+}, 90_000);
+
+it("goes on to the next app-wide backup when one is refused before it starts because it is signed out", async () => {
+  const history = { instanceId: "history", model: primary.model };
+  await withRecoveryFixture({ first: { instanceId: "secondary", model: primary.model }, later: [history], signedOut: ["secondary"] }, async ({ api, control, calls, backupPrompts, evidence }) => {
+    await expect.poll(async () => {
+      const { instances } = await api("GET", "/api/instances") as { instances: any[] };
+      return instances.find((instance) => instance.instanceId === "history")?.snapshot?.state;
+    }, { timeout: 20_000 }).toBe("available");
+    const { bot } = await control("new-bot", "--name", "Signed-out backup");
+    const threadId = bot.activeTaskId;
+    await api("PATCH", `/api/bots/${bot.id}/tasks/${threadId}`, { modelSelection: primary, updateBotDefault: true });
+    await control("send", "--bot", bot.id, "--task", threadId, "--text", "NEXT_AFTER_SIGNED_OUT_5K");
+    expect((await control("wait", "--bot", bot.id, "--task", threadId, "--timeout", "30")).status).toBe("settled");
+    // The primary failed once; the signed-out backup was never started (it shares the primary's call log); Claude was never tried.
+    expect(calls().filter((call) => call.method === "initialize.error")).toHaveLength(1);
+    expect(backupPrompts()).toHaveLength(0);
+    const after = (await api("GET", "/api/bots")).bots.find((entry: any) => entry.id === bot.id);
+    expect(after.tasks.find((task: any) => task.threadId === threadId)).toMatchObject({ modelSelection: history, busy: false });
+    const { messages } = await control("messages", "--bot", bot.id, "--task", threadId, "--limit", "30");
+    expect(messages.filter((message: any) => message.role === "user" && message.text === "NEXT_AFTER_SIGNED_OUT_5K")).toHaveLength(1);
+    evidence.push({ after, messages });
+  });
+}, 90_000);
+
+it("fails once the app-wide chain is used up, trying each backup once", async () => {
+  await withRecoveryFixture({ backupFails: true, first: { instanceId: "secondary", model: primary.model }, later: [backup] }, async ({ api, control, calls, backupPrompts }) => {
+    const { bot } = await control("new-bot", "--name", "Chain used up");
+    const threadId = bot.activeTaskId;
+    await api("PATCH", `/api/bots/${bot.id}/tasks/${threadId}`, { modelSelection: primary, updateBotDefault: true });
+    await control("send", "--bot", bot.id, "--task", threadId, "--text", "CHAIN_USED_UP_8D");
+    expect((await control("wait", "--bot", bot.id, "--task", threadId, "--timeout", "30")).status).toBe("failed");
+    expect(calls().filter((call) => call.method === "initialize.error")).toHaveLength(2);
+    expect(backupPrompts()).toHaveLength(1);
+    const { messages } = await control("messages", "--bot", bot.id, "--task", threadId, "--limit", "30");
+    expect(messages.filter((message: any) => message.role === "user" && message.text === "CHAIN_USED_UP_8D")).toHaveLength(1);
+    expect(messages.filter((message: any) => message.tool?.name?.startsWith("recovery:"))).toHaveLength(2);
+  });
+}, 90_000);
+
+it("keeps what a message tried when a signed-out backup's takeover rebuilds the list, so no backup is tried twice", async () => {
+  // Primary and secondary fail to start, and Claude refuses its sign-in before the turn starts (a TurnNotStartedError),
+  // so the signed-out takeover list is built from Claude's point of view and the startup retry goes to tertiary, which
+  // also fails to start: the message knows primary, secondary and Claude were tried, so nothing is left. Every retry here
+  // is the startup path, which reuses the person's line; the takeover that sends the text again as a new line is the one
+  // after a dispatched turn settles (quota-switch.test.ts).
+  const later = [backup, { instanceId: "tertiary", model: primary.model }];
+  await withRecoveryFixture({ backupFails: true, third: true, first: { instanceId: "secondary", model: primary.model }, later }, async ({ api, control, calls, backupPrompts, evidence }) => {
+    const { bot } = await control("new-bot", "--name", "Resend carries the chain");
+    const threadId = bot.activeTaskId;
+    await api("PATCH", `/api/bots/${bot.id}/tasks/${threadId}`, { modelSelection: primary, updateBotDefault: true });
+    await control("send", "--bot", bot.id, "--task", threadId, "--text", "RESEND_CARRIES_CHAIN_6R");
+    expect((await control("wait", "--bot", bot.id, "--task", threadId, "--timeout", "30")).status).toBe("failed");
+    const { messages } = await control("messages", "--bot", bot.id, "--task", threadId, "--limit", "40");
+    evidence.push({ messages });
+    // Three failed starts on the shared call log (primary, secondary, tertiary) and one prompt to Claude.
+    expect(calls().filter((call) => call.method === "initialize.error")).toHaveLength(3);
+    expect(backupPrompts()).toHaveLength(1);
+    // One switch line per move: primary to secondary, secondary to Claude, and the signed-out takeover from Claude to
+    // tertiary. The counts above alone would also fit secondary tried twice; the lines name where each move went.
+    const moves: string[] = messages.filter((message: any) => message.tool?.name?.startsWith("recovery:")).map((message: any) => message.tool.name as string);
+    expect(moves).toHaveLength(3);
+    expect(moves.filter((name) => name.includes("Trying Second startup fixture"))).toHaveLength(1);
+    expect(moves.filter((name) => name.includes("Third startup fixture"))).toHaveLength(1);
+    // A retry before the turn starts reuses the person's line (index.ts startTurn with userMessage).
+    expect(messages.filter((message: any) => message.role === "user" && message.text === "RESEND_CARRIES_CHAIN_6R")).toHaveLength(1);
   });
 }, 90_000);
 

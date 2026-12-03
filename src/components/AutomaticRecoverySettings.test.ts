@@ -7,7 +7,7 @@ import { Switch } from "./SettingsPrimitives";
 
 const fixture = vi.hoisted(() => ({
   values: [] as unknown[], index: 0,
-  config: {} as Pick<ConfigStatus, "automaticRecovery">,
+  config: {} as Pick<ConfigStatus, "automaticRecovery" | "automaticRecoveryLaterBackups">,
   instances: [] as InstanceInfo[],
   api: vi.fn(), dispatch: vi.fn(),
 }));
@@ -132,5 +132,17 @@ describe("AutomaticRecoverySettings", () => {
     click(render().toggle);
     await flush();
     expect(fixture.api).toHaveBeenCalledWith("/api/config", { method: "PUT", body: JSON.stringify({ automaticRecovery: { enabled: false } }) });
+  });
+
+  it("keeps the saved backup, and never sends the later ones, when turning off during an unfinished change", async () => {
+    const saved = { instanceId: "backup", model: "m" };
+    fixture.config = { automaticRecovery: { enabled: true, backup: saved }, automaticRecoveryLaterBackups: [{ instanceId: "later", model: "l" }] };
+    choose(render().engine, "backup");
+    expect(render().model.props.value).toBe("");
+    expect(fixture.api).not.toHaveBeenCalled();
+    fixture.api.mockResolvedValueOnce({ automaticRecovery: { enabled: false, backup: saved } });
+    click(render().toggle);
+    await flush();
+    expect(fixture.api).toHaveBeenCalledWith("/api/config", { method: "PUT", body: JSON.stringify({ automaticRecovery: { enabled: false, backup: saved } }) });
   });
 });
