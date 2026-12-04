@@ -1,7 +1,7 @@
 // A finished sign-in step changes what an engine reports: the next engine list probes its CLI again.
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { instanceConfigs, type AppConfig } from "../config.ts";
 import type { ProviderAuthenticationStart, ProviderAuthenticationStatus } from "../contracts.ts";
@@ -72,10 +72,70 @@ async function serve(extra: Partial<InstanceRouteDeps> = {}, auth: RequestAuth =
     await call("GET", "/api/instances");
     return fake.probes.length;
   };
-  return { sign, call, probesAfterList, base, fake };
+  return { sign, call, probesAfterList, base, fake, registry };
 }
 
 describe("engine sign-in routes", () => {
+  it("refuses a sign-in with 401 when the browser session ended while the engine worked, and nothing takes its result", async () => {
+    let live = true;
+    const session = { kind: "session", session: { id: "s1" }, via: "cookie", scopes: ["admin"] } as unknown as RequestAuth;
+    const { base, registry } = await serve({ sessions: { isLive: () => live } } as unknown as Partial<InstanceRouteDeps>, session);
+    const accepted: (string | null)[] = [];
+    let cancels = 0;
+    const callbacks: string[] = [];
+    let release!: () => void;
+    Object.assign(registry.get("a")!, {
+      startAuthentication: async () => {
+        await new Promise<void>((resolve) => { release = resolve; });
+        return { phase: "succeeded", flowId: null, authorizationUrl: null, expiresAt: null };
+      },
+      cancelAuthentication: async () => { cancels += 1; },
+      completeAuthentication: async (flowId: string) => { callbacks.push(flowId); },
+      authenticationAccepted: (flowId: string | null) => { accepted.push(flowId); return "accepted"; },
+    });
+    const post = (path: string, body: unknown) => fetch(`${base}${path}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    const starting = post("/api/instances/a/auth/start", {});
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    live = false;
+    release();
+    const refused = await starting;
+    expect(refused.status).toBe(401);
+    expect(cancels).toBe(1);
+    expect(accepted).toEqual([]);
+
+    // The same session while it is live takes the result once.
+    live = true;
+    release = undefined as never;
+    const taking = post("/api/instances/a/auth/start", {});
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    release();
+    expect((await taking).status).toBe(200);
+    expect(accepted).toEqual([null]);
+
+    // A pasted code that arrives after the session ended is refused too, and never reaches the engine.
+    let flow = 3;
+    Object.assign(registry.get("a")!, {
+      startAuthentication: async () => ({ phase: "waiting", flowId: `flow-${flow}`, authorizationUrl: "https://example.test/sign-in", expiresAt: null }),
+    });
+    expect((await post("/api/instances/a/auth/start", {})).status).toBe(200);
+    live = false;
+    expect((await post("/api/instances/a/auth/complete", { flowId: "flow-3", code: "pasted-code" })).status).toBe(401);
+    expect(callbacks).toEqual([]);
+    expect(cancels).toBe(2);
+    expect(accepted).toEqual([null]);
+
+    // The same while the session is live: the engine gets the code once and its result counts.
+    live = true;
+    flow = 4;
+    expect((await post("/api/instances/a/auth/start", {})).status).toBe(200);
+    expect((await post("/api/instances/a/auth/complete", { flowId: "flow-4", code: "pasted-code" })).status).toBe(200);
+    expect(callbacks).toEqual(["flow-4"]);
+    expect(cancels).toBe(2);
+    expect(accepted).toEqual([null, "flow-4"]);
+  });
+
   it("probe the engine again after a sign-in that finished at once, a device sign-in, a pasted code or a sign-out", async () => {
     const { sign, call, probesAfterList } = await serve();
     expect(await probesAfterList()).toBe(1);
