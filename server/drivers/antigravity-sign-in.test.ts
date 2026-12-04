@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import type { ChildProcess } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -16,13 +16,18 @@ import {
   antigravityBrowserHelperProblem,
   antigravityProfileAuthenticated,
   antigravitySessionSetup,
+  antigravitySignInSeen,
   antigravityTokenPath,
+  confirmAntigravitySignIn,
+  forgetAntigravitySignIn,
   linuxCaBundle,
+  noteAntigravitySignInRequired,
   prepareAntigravityProfile,
   probeAntigravityModels,
   verifyAntigravityBrowserHelper,
 } from "./antigravity-acp.ts";
 import { AntigravityAuthController } from "./antigravity-auth.ts";
+import * as runtimes from "./antigravity-runtime.ts";
 import { resolveAntigravityRuntime } from "./antigravity-runtime.ts";
 import { AntigravityDriver, antigravitySignInError } from "./antigravity.ts";
 
@@ -61,6 +66,48 @@ createInterface({ input: process.stdin }).on('line', line => {
 });
 `;
 const ASKS_FOR_SIGN_IN = `console.error(${JSON.stringify(ANTIGRAVITY_AUTH_PREFIX + LINK)});`;
+
+/** Asks for Google in its first process only and confirms 200 ms later without a token; the lookups after it are signed in. */
+function confirmsLater(directory: string): string {
+  const asked = JSON.stringify(join(directory, "asked"));
+  return runtimeSource(`if (existsSync(${asked})) reply(message.id, { result: {} }); else { writeFileSync(${asked}, ""); ${ASKS_FOR_SIGN_IN} setTimeout(() => reply(message.id, { result: {} }), 200); }`)
+    .replace("import { createInterface }", "import { existsSync, writeFileSync } from 'node:fs';\nimport { createInterface }");
+}
+
+/** The offline Google sign-in, waiting on its redirect in the first process only, and storing a token or not. */
+function signsInOnce(directory: string, storesToken: boolean): string {
+  const asked = JSON.stringify(join(directory, "asked"));
+  const swap = (source: string, from: string | RegExp, to: string) => {
+    const swapped = source.replace(from, to);
+    if (swapped === source) throw new Error(`fake-antigravity-signin.ts no longer has ${String(from)}`);
+    return swapped;
+  };
+  let source = swap(String(readFileSync(FAKE_SIGNIN)), 'import { mkdirSync, writeFileSync } from "node:fs";', 'import { existsSync, mkdirSync, writeFileSync } from "node:fs";');
+  source = swap(source, "  pending = message.id;", `  if (existsSync(${asked})) return void reply(message.id, {});\n  writeFileSync(${asked}, "");\n  pending = message.id;`);
+  return storesToken ? source : swap(source, /^ {2}writeFileSync\(join\(directory, "acp_token\.json"\).*\n/mu, "");
+}
+
+/** A sign-in through a browser session that the runtime confirmed without a token, which that browser has not read yet.
+ * `wrap` stands between the browser's sign-in sessions and the provider. */
+async function confirmedNotRead(instanceId: string, wrap: (instance: ProviderInstance) => ProviderInstance = (instance) => instance) {
+  ensureDirs();
+  const fake = fakeRuntime();
+  writeFileSync(fake.executable, confirmsLater(fake.directory));
+  const instance = await create(instanceId, fake.executable);
+  const signedIn = vi.fn();
+  const sessions = new ProviderAuthSessions({ signedIn });
+  const started = await sessions.start(wrap(instance), "browser-1");
+  expect(started).toMatchObject({ phase: "waiting" });
+  await vi.waitFor(async () => expect(await instance.getAuthentication!(started.flowId!)).toMatchObject({ phase: "succeeded" }), { timeout: 10_000 });
+  expect((await instance.snapshot()).authenticated).toBe(false);
+  return { instance, sessions, flowId: started.flowId!, signedIn };
+}
+
+/** Moves the clock past a sign-in's five minutes, from whenever it is called. */
+function pastExpiry() {
+  const now = Date.now();
+  return vi.spyOn(Date, "now").mockReturnValue(now + 5 * 60_000 + 1_000);
+}
 
 function storeToken(instanceId: string): string {
   const token = antigravityTokenPath(instanceId);
@@ -148,10 +195,374 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId);
     expect((await instance.snapshot()).authenticated).toBe(false);
     writeFileSync(mode, "happy");
-    expect(await instance.startAuthentication!()).toMatchObject({ phase: "succeeded" });
+    const signedIn = vi.fn();
+    expect(await new ProviderAuthSessions({ signedIn }).start(instance, "browser-1")).toMatchObject({ phase: "succeeded" });
+    expect(signedIn).toHaveBeenCalledExactlyOnceWith(instanceId);
     expect(readFileSync(token, "utf8")).toBe(stored);
     expect((await instance.snapshot()).authenticated).toBe(true);
   }, 60_000);
+
+  it("reads signed in after a sign-in the runtime confirms without a token here, until it asks again or the account signs out", async () => {
+    ensureDirs();
+    const fake = fakeRuntime();
+    const mode = join(fake.directory, "mode");
+    writeFileSync(mode, "happy");
+    writeFileSync(fake.executable, `#!/usr/bin/env node\nimport { readFileSync } from 'node:fs';\nprocess.env.FAKE_ACP_MODE = readFileSync(${JSON.stringify(mode)}, 'utf8');\nawait import(${JSON.stringify(pathToFileURL(FAKE_ACP).href)});\n`);
+    const instanceId = "antigravity-own-login";
+    const token = antigravityTokenPath(instanceId);
+    const instance = await create(instanceId, fake.executable);
+    const sessions = new ProviderAuthSessions();
+    expect((await instance.snapshot()).authenticated).toBe(false);
+
+    expect(await sessions.start(instance, "browser-1")).toMatchObject({ phase: "succeeded" });
+    expect(existsSync(token)).toBe(false);
+    expect((await instance.snapshot()).authenticated).toBe(true);
+
+    writeFileSync(mode, "auth-required");
+    const recorder = recordEvents(instance.adapter);
+    const { turnId } = await instance.adapter.sendTurn({ threadId: "own-login", text: "hello", cwd: fake.directory });
+    await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId);
+    expect(recorder.events.at(-1)).toMatchObject({ type: "turn.completed", ok: false, stopReason: "auth_required" });
+    expect((await instance.snapshot()).authenticated).toBe(false);
+
+    writeFileSync(mode, "happy");
+    expect(await sessions.start(instance, "browser-1")).toMatchObject({ phase: "succeeded" });
+    expect((await instance.snapshot()).authenticated).toBe(true);
+    await instance.signOut!();
+    expect((await instance.snapshot()).authenticated).toBe(false);
+  }, 60_000);
+
+  it("counts a sign-in the runtime confirms without a token only once the browser that started it reads the result", async () => {
+    const { instance, sessions, flowId, signedIn } = await confirmedNotRead("antigravity-accepted");
+    await expect(sessions.status(instance.instanceId, "browser-2", flowId)).rejects.toMatchObject({ status: 404 });
+    expect((await instance.snapshot()).authenticated).toBe(false);
+    expect(await sessions.status(instance.instanceId, "browser-1", flowId)).toMatchObject({ phase: "succeeded" });
+    expect((await instance.snapshot()).authenticated).toBe(true);
+    // Reading it again is still a success, announced once.
+    expect(await sessions.status(instance.instanceId, "browser-1", flowId)).toMatchObject({ phase: "succeeded" });
+    expect(signedIn).toHaveBeenCalledExactlyOnceWith(instance.instanceId);
+  }, 60_000);
+
+  it("does not count a sign-in whose success the browser read just before it expired but took just after", async () => {
+    let clock: ReturnType<typeof pastExpiry> | undefined;
+    const { instance, sessions, flowId, signedIn } = await confirmedNotRead("antigravity-taken-late", (instance) => ({
+      ...instance,
+      getAuthentication: async (id: string) => {
+        const status = await instance.getAuthentication!(id);
+        if (status.phase === "succeeded") clock ??= pastExpiry();
+        return status;
+      },
+    }));
+    expect(await sessions.status(instance.instanceId, "browser-1", flowId)).toMatchObject({ phase: "expired" });
+    expect(clock).toBeDefined();
+    clock!.mockRestore();
+    expect(signedIn).not.toHaveBeenCalled();
+    expect(existsSync(antigravityTokenPath(instance.instanceId))).toBe(false);
+    expect((await instance.snapshot()).authenticated).toBe(false);
+    expect(await sessions.status(instance.instanceId, "browser-1", flowId)).toMatchObject({ phase: "expired" });
+    expect(signedIn).not.toHaveBeenCalled();
+  }, 60_000);
+
+  it("does not count a sign-in its browser cancelled after the runtime confirmed it but before reading the result", async () => {
+    const { instance, sessions, flowId } = await confirmedNotRead("antigravity-cancelled-after");
+    await sessions.cancel(instance.instanceId, "browser-1", flowId);
+    expect(await sessions.status(instance.instanceId, "browser-1", flowId)).toMatchObject({ phase: "cancelled" });
+    expect((await instance.snapshot()).authenticated).toBe(false);
+  }, 60_000);
+
+  it("does not count a sign-in whose browser reads the result only after it expired", async () => {
+    const { instance, sessions, flowId } = await confirmedNotRead("antigravity-read-late");
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5 * 60_000 + 1_000);
+    const status = await sessions.status(instance.instanceId, "browser-1", flowId);
+    vi.restoreAllMocks();
+    expect(status).toMatchObject({ phase: "expired" });
+    expect((await instance.snapshot()).authenticated).toBe(false);
+  }, 60_000);
+
+  it("counts a sign-in without a token once the browser that started it pastes the redirect, and not another's", async () => {
+    ensureDirs();
+    const fake = fakeRuntime();
+    writeFileSync(fake.executable, signsInOnce(fake.directory, false));
+    const instance = await create("antigravity-pasted", fake.executable);
+    const sessions = new ProviderAuthSessions();
+    const started = await sessions.start(instance, "browser-1");
+    const redirect = new URL(started.authorizationUrl!).searchParams.get("redirect_uri")!;
+    await expect(sessions.complete(instance.instanceId, "browser-2", started.flowId!, `${redirect}?state=fixture&code=other`)).rejects.toMatchObject({ status: 404 });
+    expect((await instance.snapshot()).authenticated).toBe(false);
+    await sessions.complete(instance.instanceId, "browser-1", started.flowId!, `${redirect}?state=fixture&code=pasted`);
+    expect(existsSync(antigravityTokenPath(instance.instanceId))).toBe(false);
+    expect((await instance.snapshot()).authenticated).toBe(true);
+  }, 60_000);
+
+  it("does not count a pasted redirect when the runtime finishes with it only after the sign-in expired", async () => {
+    ensureDirs();
+    const fake = fakeRuntime();
+    writeFileSync(fake.executable, signsInOnce(fake.directory, false));
+    const instance = await create("antigravity-pasted-late", fake.executable);
+    const signedIn = vi.fn();
+    const sessions = new ProviderAuthSessions({ signedIn });
+    let clock: ReturnType<typeof pastExpiry> | undefined;
+    const started = await sessions.start({
+      ...instance,
+      completeAuthentication: async (flowId: string, callbackUrl: string) => {
+        await instance.completeAuthentication!(flowId, callbackUrl);
+        clock = pastExpiry();
+      },
+    }, "browser-1");
+    const redirect = new URL(started.authorizationUrl!).searchParams.get("redirect_uri")!;
+    await expect(sessions.complete(instance.instanceId, "browser-1", started.flowId!, `${redirect}?state=fixture&code=pasted`))
+      .rejects.toMatchObject({ status: 409 });
+    expect(clock).toBeDefined();
+    clock!.mockRestore();
+    expect(signedIn).not.toHaveBeenCalled();
+    expect(existsSync(antigravityTokenPath(instance.instanceId))).toBe(false);
+    expect((await instance.snapshot()).authenticated).toBe(false);
+    await expect(sessions.status(instance.instanceId, "browser-1", started.flowId!)).rejects.toMatchObject({ status: 404 });
+  }, 60_000);
+
+  it("reads a sign-in that stored a token from that token alone: without it the account reads signed out", async () => {
+    ensureDirs();
+    const fake = fakeRuntime();
+    writeFileSync(fake.executable, signsInOnce(fake.directory, true));
+    const instance = await create("antigravity-token-sign-in", fake.executable);
+    const sessions = new ProviderAuthSessions();
+    const started = await sessions.start(instance, "browser-1");
+    const redirect = new URL(started.authorizationUrl!).searchParams.get("redirect_uri")!;
+    await sessions.complete(instance.instanceId, "browser-1", started.flowId!, `${redirect}?state=fixture&code=pasted`);
+    const token = antigravityTokenPath(instance.instanceId);
+    expect(existsSync(token)).toBe(true);
+    expect((await instance.snapshot()).authenticated).toBe(true);
+    rmSync(token);
+    expect((await instance.snapshot()).authenticated).toBe(false);
+  }, 60_000);
+
+  it("drops an earlier sign-in confirmed without a token once a later one stores a token, so removing it reads signed out", async () => {
+    ensureDirs();
+    const fake = fakeRuntime();
+    writeFileSync(fake.executable, signsInOnce(fake.directory, false));
+    const instance = await create("antigravity-token-after-confirmed", fake.executable);
+    const token = antigravityTokenPath(instance.instanceId);
+    const sessions = new ProviderAuthSessions();
+    const first = await sessions.start(instance, "browser-1");
+    const firstRedirect = new URL(first.authorizationUrl!).searchParams.get("redirect_uri")!;
+    await sessions.complete(instance.instanceId, "browser-1", first.flowId!, `${firstRedirect}?state=fixture&code=pasted`);
+    expect(existsSync(token)).toBe(false);
+    expect((await instance.snapshot()).authenticated).toBe(true);
+    // The accepted sign-in reads the models in the background, and that read calls `authenticate` too: let it end
+    // before the fake asks again, or it takes the one request that asks for Google instead of the next sign-in.
+    await instance.refreshModels!();
+
+    rmSync(join(fake.directory, "asked"), { force: true });
+    writeFileSync(fake.executable, signsInOnce(fake.directory, true));
+    const second = await sessions.start(instance, "browser-1");
+    expect(second).toMatchObject({ phase: "waiting", authorizationUrl: expect.any(String) });
+    const secondRedirect = new URL(second.authorizationUrl!).searchParams.get("redirect_uri")!;
+    await sessions.complete(instance.instanceId, "browser-1", second.flowId!, `${secondRedirect}?state=fixture&code=pasted`);
+    expect(existsSync(token)).toBe(true);
+    expect((await instance.snapshot()).authenticated).toBe(true);
+    rmSync(token);
+    expect((await instance.snapshot()).authenticated).toBe(false);
+  }, 60_000);
+
+  it("does not carry a sign-in confirmed without a token over to a provider that replaces it under the same id", async () => {
+    ensureDirs();
+    const { executable } = fakeRuntime(runtimeSource("reply(message.id, { result: {} });"));
+    const first = await create("antigravity-replaced", executable);
+    const sessions = new ProviderAuthSessions();
+    expect(await sessions.start(first, "browser-1")).toMatchObject({ phase: "succeeded" });
+    expect((await first.snapshot()).authenticated).toBe(true);
+
+    const second = await create("antigravity-replaced", executable);
+    expect((await second.snapshot()).authenticated).toBe(false);
+    expect(await sessions.start(second, "browser-1")).toMatchObject({ phase: "succeeded" });
+    // The replaced instance goes away after its successor signed in: that sign-in stays.
+    instances.splice(instances.indexOf(first), 1);
+    await first.dispose();
+    expect((await second.snapshot()).authenticated).toBe(true);
+  }, 60_000);
+
+  it("keeps a successor's token refused when the provider it replaced goes away during the lookup that refused it", async () => {
+    const fake = fakeRuntime();
+    const runtime = await resolveAntigravityRuntime(fake.executable);
+    const profile = await prepareAntigravityProfile({ instanceId: "successor-token", runtime, baseDir: fake.directory });
+    const predecessor = {};
+    confirmAntigravitySignIn(profile.tokenPath, predecessor, runtime);
+    forgetAntigravitySignIn(profile.tokenPath);
+    writeFileSync(profile.tokenPath, "{}");
+    confirmAntigravitySignIn(profile.tokenPath, {}, runtime);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+
+    const seen = antigravitySignInSeen(profile.tokenPath);
+    forgetAntigravitySignIn(profile.tokenPath, predecessor);
+    noteAntigravitySignInRequired(profile.tokenPath, runtime, seen);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+  }, 60_000);
+
+  it.each([
+    { by: "the provider that confirmed it", owned: true },
+    { by: "a sign-out", owned: false },
+  ])("ends a sign-in confirmed without a token when $by forgets it, and moves the account on", async ({ owned }) => {
+    const fake = fakeRuntime();
+    const runtime = await resolveAntigravityRuntime(fake.executable);
+    const profile = await prepareAntigravityProfile({ instanceId: "forgotten-sign-in", runtime, baseDir: fake.directory });
+    const owner = {};
+    confirmAntigravitySignIn(profile.tokenPath, owner, runtime);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    const seen = antigravitySignInSeen(profile.tokenPath);
+    forgetAntigravitySignIn(profile.tokenPath, owned ? owner : undefined);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    expect(antigravitySignInSeen(profile.tokenPath).generation).toBe(seen.generation + 1);
+  }, 60_000);
+
+  it("holds a sign-in confirmed without a token only on the runtime that signed in", async () => {
+    ensureDirs();
+    const signsIn = runtimeSource("reply(message.id, { result: {} });");
+    const a = fakeRuntime(signsIn);
+    const b = fakeRuntime(signsIn);
+    const runtimeA = await resolveAntigravityRuntime(a.executable);
+    const runtimeB = await resolveAntigravityRuntime(b.executable);
+    const instance = await create("antigravity-two-runtimes", a.executable);
+    const sessions = new ProviderAuthSessions();
+    expect(await sessions.start(instance, "browser-1")).toMatchObject({ phase: "succeeded" });
+    expect((await instance.snapshot()).authenticated).toBe(true);
+    await instance.refreshModels!().catch(() => {});
+
+    // The resolver now picks another runtime for the same instance and profile, which would say it is signed in.
+    const resolver = vi.spyOn(runtimes, "resolveAntigravityRuntime").mockResolvedValue(runtimeB);
+    const spawned = vi.spyOn(procs, "spawnCli");
+    const startedB = () => spawned.mock.calls.filter((call) => call[0] === runtimeB.executablePath);
+    expect((await instance.snapshot()).authenticated).toBe(false);
+    await instance.refreshModels!().catch(() => {});
+    const recorder = recordEvents(instance.adapter);
+    const turn = await instance.adapter.sendTurn({ threadId: "two-runtimes", text: "hello", cwd: b.directory });
+    await recorder.until((event) => event.type === "turn.completed" && event.turnId === turn.turnId);
+    expect(recorder.events.at(-1)).toMatchObject({ type: "turn.completed", ok: false, stopReason: "auth_required" });
+    expect(startedB()).toEqual([]);
+
+    // The turn's sign-in check finds the first runtime and its launch the other: the launch checks again.
+    let resolved = 0;
+    resolver.mockImplementation(async () => (resolved++ === 0 ? runtimeA : runtimeB));
+    const raced = await instance.adapter.sendTurn({ threadId: "two-runtimes-raced", text: "hello", cwd: b.directory });
+    await recorder.until((event) => event.type === "turn.completed" && event.turnId === raced.turnId);
+    expect(recorder.events.filter((event) => event.turnId === raced.turnId)).toContainEqual(expect.objectContaining({ type: "runtime.error", message: LOGIN_NOTE }));
+    expect(recorder.events.at(-1)).toMatchObject({ type: "turn.completed", ok: false });
+    expect(startedB()).toEqual([]);
+
+    // The runtime that signed in still counts, a token counts on any runtime, and the other counts once it signs in.
+    resolver.mockResolvedValue(runtimeA);
+    expect((await instance.snapshot()).authenticated).toBe(true);
+    resolver.mockResolvedValue(runtimeB);
+    const token = storeToken(instance.instanceId);
+    expect((await instance.snapshot()).authenticated).toBe(true);
+    rmSync(token);
+    expect((await instance.snapshot()).authenticated).toBe(false);
+    expect(await sessions.start(instance, "browser-1")).toMatchObject({ phase: "succeeded" });
+    expect((await instance.snapshot()).authenticated).toBe(true);
+  }, 90_000);
+
+  it.each([
+    { refusing: "another runtime", byA: false },
+    { refusing: "the runtime that signed in", byA: true },
+  ])("a turn on $refusing that asks for a sign-in ends a sign-in confirmed without a token either way", async ({ byA }) => {
+    ensureDirs();
+    const refuses = runtimeSource("reply(message.id, { error: { code: -32000, message: 'Authentication required' } });");
+    const a = fakeRuntime(refuses);
+    const b = fakeRuntime(refuses);
+    const runtimeA = await resolveAntigravityRuntime(a.executable);
+    const runtimeB = await resolveAntigravityRuntime(b.executable);
+    const instance = await create(`antigravity-refused-by-${byA ? "a" : "b"}`, a.executable);
+    confirmAntigravitySignIn(antigravityTokenPath(instance.instanceId), {}, runtimeA);
+    // A token stored since lets the other runtime start too.
+    storeToken(instance.instanceId);
+    const refusing = byA ? runtimeA : runtimeB;
+    const resolver = vi.spyOn(runtimes, "resolveAntigravityRuntime").mockResolvedValue(refusing);
+    const spawned = vi.spyOn(procs, "spawnCli");
+    const recorder = recordEvents(instance.adapter);
+    const turn = await instance.adapter.sendTurn({ threadId: "refused", text: "hello", cwd: a.directory });
+    await recorder.until((event) => event.type === "turn.completed" && event.turnId === turn.turnId);
+    expect(recorder.events.at(-1)).toMatchObject({ type: "turn.completed", ok: false });
+    expect(spawned.mock.calls.some((call) => call[0] === refusing.executablePath)).toBe(true);
+
+    resolver.mockResolvedValue(runtimeA);
+    expect((await instance.snapshot()).authenticated).toBe(false);
+    // The refused token counts on no runtime.
+    resolver.mockResolvedValue(runtimeB);
+    expect((await instance.snapshot()).authenticated).toBe(false);
+  }, 60_000);
+
+  /** A runtime that holds `authenticate` until the test lets it go, then does `then`. */
+  function heldAtAuthenticate(then: string) {
+    const fake = fakeRuntime();
+    const reached = join(fake.directory, "reached");
+    const release = join(fake.directory, "release");
+    writeFileSync(fake.executable, runtimeSource(`writeFileSync(${JSON.stringify(reached)}, ''); const wait = setInterval(() => { if (!existsSync(${JSON.stringify(release)})) return; clearInterval(wait); ${then} }, 10);`)
+      .replace("import { createInterface }", "import { existsSync, writeFileSync } from 'node:fs';\nimport { createInterface }"));
+    return { ...fake, reached, release };
+  }
+
+  it.each([
+    { asks: "with the protocol's error", refuses: "reply(message.id, { error: { code: -32000, message: 'Authentication required' } });" },
+    { asks: "with a link on stderr", refuses: ASKS_FOR_SIGN_IN },
+  ])("a turn on the runtime that signed in that asks $asks while a turn on another runtime runs leaves no sign-in counted", async ({ refuses }) => {
+    ensureDirs();
+    const a = heldAtAuthenticate(refuses);
+    const b = heldAtAuthenticate("reply(message.id, { result: {} });");
+    const runtimeA = await resolveAntigravityRuntime(a.executable);
+    const runtimeB = await resolveAntigravityRuntime(b.executable);
+    const instance = await create("antigravity-overlapping-turns", a.executable);
+    confirmAntigravitySignIn(antigravityTokenPath(instance.instanceId), {}, runtimeA);
+    // A token stored since lets the other runtime start too.
+    storeToken(instance.instanceId);
+    const resolver = vi.spyOn(runtimes, "resolveAntigravityRuntime").mockResolvedValue(runtimeA);
+    const recorder = recordEvents(instance.adapter);
+    const turnA = await instance.adapter.sendTurn({ threadId: "overlap-a", text: "hello", cwd: a.directory });
+    await vi.waitFor(() => expect(existsSync(a.reached)).toBe(true), { timeout: 10_000 });
+
+    // The other runtime is resolved and running when the first one asks.
+    resolver.mockResolvedValue(runtimeB);
+    const turnB = await instance.adapter.sendTurn({ threadId: "overlap-b", text: "hello", cwd: b.directory });
+    await vi.waitFor(() => expect(existsSync(b.reached)).toBe(true), { timeout: 10_000 });
+    writeFileSync(a.release, "");
+    await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnA.turnId);
+    expect(recorder.events.filter((event) => event.turnId === turnA.turnId).at(-1)).toMatchObject({ type: "turn.completed", ok: false, stopReason: "auth_required" });
+
+    resolver.mockResolvedValue(runtimeA);
+    expect((await instance.snapshot()).authenticated).toBe(false);
+    resolver.mockResolvedValue(runtimeB);
+    expect((await instance.snapshot()).authenticated).toBe(false);
+    writeFileSync(b.release, "");
+    await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnB.turnId);
+  }, 60_000);
+
+  it("does not count a sign-in the runtime confirmed after its browser session was revoked", async () => {
+    ensureDirs();
+    const fake = fakeRuntime();
+    const instance = await create("antigravity-revoked-start", fake.executable);
+    const sessions = new ProviderAuthSessions();
+    const pending = sessions.start(instance, "browser-1");
+    sessions.revokeOwner("browser-1");
+    await expect(pending).rejects.toMatchObject({ status: 409 });
+    expect((await instance.snapshot()).authenticated).toBe(false);
+  }, 60_000);
+
+  it("does not count a sign-in its browser cancelled", async () => {
+    ensureDirs();
+    const fake = fakeRuntime(runtimeSource(`${ASKS_FOR_SIGN_IN} setTimeout(() => reply(message.id, { result: {} }), 300);`));
+    const instance = await create("antigravity-cancelled", fake.executable);
+    const sessions = new ProviderAuthSessions();
+    const started = await sessions.start(instance, "browser-1");
+    await sessions.cancel(instance.instanceId, "browser-1", started.flowId!);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(await sessions.status(instance.instanceId, "browser-1", started.flowId!)).toMatchObject({ phase: "cancelled" });
+    expect((await instance.snapshot()).authenticated).toBe(false);
+  }, 60_000);
+
+  it("does not read signed in from a profile alone, without a stored token or a confirmed sign-in", async () => {
+    const fake = fakeRuntime();
+    const runtime = await resolveAntigravityRuntime(fake.executable);
+    const profile = await prepareAntigravityProfile({ instanceId: "never-signed-in", runtime, baseDir: fake.directory });
+    expect(await antigravityProfileAuthenticated(profile)).toBe(false);
+  });
 
   it.each([
     [{ code: -32000, message: "Authentication required" }, true],
@@ -172,6 +583,116 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     writeFileSync(profile.tokenPath, "{}");
     await expect(probeAntigravityModels({ runtime, profile, fallbackDefault: "gemini" })).rejects.toThrow("asked for a new Google sign-in");
     expect(await antigravityProfileAuthenticated(profile)).toBe(false);
+  }, 60_000);
+
+  const MODEL_LOOKUP_FAILURES: Array<{ failure: string; onSessionNew: string; error: RegExp; signedIn: boolean }> = [
+    { failure: "refuses the account", onSessionNew: "reply(message.id, { error: { code: -32000, message: 'Authentication required' } });", error: /Authentication required/u, signedIn: false },
+    { failure: "fails for another reason", onSessionNew: "reply(message.id, { error: { code: -32000, message: 'Server overloaded' } });", error: /Server overloaded/u, signedIn: true },
+    { failure: "does not answer in time", onSessionNew: "", error: /timed out/u, signedIn: true },
+  ];
+
+  it.each(MODEL_LOOKUP_FAILURES)("after a model lookup the runtime $failure, a confirmed sign-in still counts: $signedIn", async ({ onSessionNew, error, signedIn }) => {
+    const fake = fakeRuntime(runtimeSource("reply(message.id, { result: {} });")
+      .replace("else reply(", `else if (message.method === 'session/new') { ${onSessionNew} }\n  else reply(`));
+    const runtime = await resolveAntigravityRuntime(fake.executable);
+    const profile = await prepareAntigravityProfile({ instanceId: "lookup-confirmed", runtime, baseDir: fake.directory });
+    confirmAntigravitySignIn(profile.tokenPath, {}, runtime);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    await expect(probeAntigravityModels({ runtime, profile, fallbackDefault: "gemini", timeoutMs: 2_000 })).rejects.toThrow(error);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(signedIn);
+  }, 60_000);
+
+  it.each([
+    { refusing: "another runtime", byA: false },
+    { refusing: "the runtime that signed in", byA: true },
+  ])("a model lookup on $refusing that refuses the stored token ends a sign-in confirmed without a token only if it is that runtime's", async ({ byA }) => {
+    const refuses = runtimeSource("reply(message.id, { result: {} });")
+      .replace("else reply(", "else if (message.method === 'session/new') reply(message.id, { error: { code: -32000, message: 'Authentication required' } });\n  else reply(");
+    const a = fakeRuntime(refuses);
+    const b = fakeRuntime(refuses);
+    const runtimeA = await resolveAntigravityRuntime(a.executable);
+    const runtimeB = await resolveAntigravityRuntime(b.executable);
+    const profileA = await prepareAntigravityProfile({ instanceId: "refused-elsewhere", runtime: runtimeA, baseDir: a.directory });
+    const profileB = await prepareAntigravityProfile({ instanceId: "refused-elsewhere", runtime: runtimeB, baseDir: a.directory });
+    expect(profileB.tokenPath).toBe(profileA.tokenPath);
+    confirmAntigravitySignIn(profileA.tokenPath, {}, runtimeA);
+    writeFileSync(profileA.tokenPath, "{}");
+    expect(await antigravityProfileAuthenticated(profileB, runtimeB)).toBe(true);
+
+    const refusing = byA ? { runtime: runtimeA, profile: profileA } : { runtime: runtimeB, profile: profileB };
+    await expect(probeAntigravityModels({ ...refusing, fallbackDefault: "gemini", timeoutMs: 5_000 })).rejects.toThrow(/Authentication required/u);
+    expect(await antigravityProfileAuthenticated(profileA, runtimeA)).toBe(!byA);
+    expect(await antigravityProfileAuthenticated(profileB, runtimeB)).toBe(false);
+  }, 60_000);
+
+  const MODELS = "{ sessionId: 'survey', configOptions: [{ id: 'model', type: 'select', currentValue: 'gemini', options: [{ value: 'gemini', name: 'Gemini' }, { value: 'other', name: 'Other' }] }] }";
+  it.each([
+    { failure: "refuses the account", onSetConfig: "reply(message.id, { error: { code: -32000, message: 'Authentication required' } });", signedIn: false },
+    // The sign-in link alone, on stderr, while the model switch waits for an answer that never comes.
+    { failure: "asks for a new sign-in", onSetConfig: ASKS_FOR_SIGN_IN, signedIn: false },
+    { failure: "fails for another reason", onSetConfig: "reply(message.id, { error: { code: -32000, message: 'Server overloaded' } });", signedIn: true },
+  ])("after the runtime $failure while the lookup tries each model, a confirmed sign-in still counts: $signedIn", async ({ onSetConfig, signedIn }) => {
+    const fake = fakeRuntime(runtimeSource("reply(message.id, { result: {} });")
+      .replace("else reply(", `else if (message.method === 'session/new') reply(message.id, { result: ${MODELS} });\n  else if (message.method === 'session/set_config_option') { ${onSetConfig} }\n  else reply(`));
+    const runtime = await resolveAntigravityRuntime(fake.executable);
+    const profile = await prepareAntigravityProfile({ instanceId: "survey-confirmed", runtime, baseDir: fake.directory });
+    confirmAntigravitySignIn(profile.tokenPath, {}, runtime);
+    // The lookup keeps the models it found without their variants either way.
+    expect((await probeAntigravityModels({ runtime, profile, fallbackDefault: "gemini", timeoutMs: 5_000 })).options.map((option) => option.id))
+      .toEqual(["gemini", "other"]);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(signedIn);
+  }, 60_000);
+
+  /** Holds the first `held` request until the test lets it go, then refuses the account, and marks `switchedAgain` when
+   * a model switch comes after that refusal; the lookup finds both models otherwise. */
+  function refusesWhenReleased(directory: string, held: "session/new" | "session/set_config_option") {
+    const reached = join(directory, "reached");
+    const release = join(directory, "release");
+    const switchedAgain = join(directory, "switched-again");
+    const source = runtimeSource("reply(message.id, { result: {} });")
+      .replace("import { createInterface }", "import { existsSync, writeFileSync } from 'node:fs';\nimport { createInterface }")
+      .replace("createInterface({", "let holds = 0;\ncreateInterface({")
+      .replace("else reply(", `else if (message.method === 'session/set_config_option' && holds > 0) { writeFileSync(${JSON.stringify(switchedAgain)}, ''); reply(message.id, { result: {} }); }
+  else if (message.method === ${JSON.stringify(held)}) { holds += 1; writeFileSync(${JSON.stringify(reached)}, ''); const wait = setInterval(() => { if (!existsSync(${JSON.stringify(release)})) return; clearInterval(wait); reply(message.id, { error: { code: -32000, message: 'Authentication required' } }); }, 10); }
+  else if (message.method === 'session/new') reply(message.id, { result: ${MODELS} });
+  else reply(`);
+    return { source, reached, release, switchedAgain };
+  }
+
+  it.each([
+    { replacement: "a sign-in without a token", held: "session/set_config_option", stored: false, newToken: false, accepted: true },
+    { replacement: "a sign-in that stores a new token", held: "session/set_config_option", stored: false, newToken: true, accepted: true },
+    { replacement: "a sign-in that keeps the stored token as it was", held: "session/set_config_option", stored: true, newToken: false, accepted: true },
+    { replacement: "a sign-in without a token, the refusal coming at session/new", held: "session/new", stored: false, newToken: false, accepted: true },
+    // No sign-in is accepted, so only the token's own stamp tells the new token from the one refused.
+    { replacement: "a token the runtime wrote again, with no sign-in accepted", held: "session/set_config_option", stored: true, newToken: true, accepted: false },
+  ] as const)("keeps $replacement accepted while a lookup begun before it reads a refusal", async ({ held, stored, newToken, accepted }) => {
+    const directory = mkdtempSync(join(tmpdir(), "seira-antigravity-held-"));
+    scratch.push(directory);
+    const fixture = refusesWhenReleased(directory, held);
+    const fake = fakeRuntime(fixture.source);
+    const runtime = await resolveAntigravityRuntime(fake.executable);
+    const profile = await prepareAntigravityProfile({ instanceId: "survey-replaced", runtime, baseDir: fake.directory });
+    const owner = {};
+    if (stored) writeFileSync(profile.tokenPath, "{}");
+    else confirmAntigravitySignIn(profile.tokenPath, owner, runtime);
+    const lookup = probeAntigravityModels({ runtime, profile, fallbackDefault: "gemini", timeoutMs: 10_000 });
+    lookup.catch(() => {});
+    await vi.waitFor(() => expect(existsSync(fixture.reached)).toBe(true), { timeout: 10_000 });
+
+    if (newToken) writeFileSync(profile.tokenPath, JSON.stringify({ fixture: "a new sign-in" }));
+    if (accepted) confirmAntigravitySignIn(profile.tokenPath, owner, runtime);
+    writeFileSync(fixture.release, "");
+    if (held === "session/new") await expect(lookup).rejects.toThrow(/Authentication required/u);
+    else {
+      expect((await lookup).options.map((option) => option.id)).toEqual(["gemini", "other"]);
+      expect(existsSync(fixture.switchedAgain)).toBe(true);
+    }
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    if (existsSync(profile.tokenPath)) {
+      rmSync(profile.tokenPath);
+      expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    }
   }, 60_000);
 });
 

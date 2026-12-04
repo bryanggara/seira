@@ -188,6 +188,7 @@ export function antigravityProfileDirectory(instanceId: string, baseDir = DATA_D
 /** A removed account's Google sign-in goes with its profile, so no refresh token outlives the account. Best effort:
  * the account is already gone from the config, and Windows refuses while a retiring process still holds a file. */
 export async function removeAntigravityProfile(instanceId: string, baseDir = DATA_DIR): Promise<void> {
+  forgetAntigravitySignIn(antigravityTokenPath(instanceId, baseDir));
   await rm(antigravityProfileDirectory(instanceId, baseDir), { recursive: true, force: true, maxRetries: 4, retryDelay: 250 })
     .catch((error) => {
       console.warn(`antigravity: could not remove a removed account's profile: ${error instanceof Error ? error.message : String(error)}`);
@@ -200,7 +201,9 @@ export function antigravityTokenPath(instanceId: string, baseDir = DATA_DIR): st
 
 /** Signing out forgets only this account's stored Google sign-in; its profile stays for the next sign-in. */
 export async function removeAntigravitySignIn(instanceId: string, baseDir = DATA_DIR): Promise<void> {
-  await rm(antigravityTokenPath(instanceId, baseDir), { force: true, maxRetries: 4, retryDelay: 250 });
+  const tokenPath = antigravityTokenPath(instanceId, baseDir);
+  forgetAntigravitySignIn(tokenPath);
+  await rm(tokenPath, { force: true, maxRetries: 4, retryDelay: 250 });
 }
 
 /** The runtime asked for a Google sign-in although a token file is stored (a revoked or ineligible account). */
@@ -212,17 +215,85 @@ export class AntigravitySignInRequired extends Error {
 
 const refusedTokens = new Map<string, string>();
 const tokenStamp = (info: { mtimeMs: number; size: number; ino: number | bigint }) => `${info.mtimeMs}:${info.size}:${info.ino}`;
+const currentTokenStamp = (tokenPath: string): string | null => {
+  try { return tokenStamp(statSync(tokenPath)); }
+  catch { return null; }
+};
+/** Accounts whose runtime answered `authenticate` with success and stored no token file here, in a sign-in its browser
+ * session accepted: `agy acp` 1.5.19 ignores GEMINI_HOME and keeps its own login. Each belongs to the provider instance
+ * that confirmed it and ends with that instance, and holds only on the runtime that signed in: `agy acp` keeps its
+ * login with itself, so another runtime the resolver picks later has not shown it is signed in to this account. Kept in
+ * memory only: after a restart only a new sign-in can say so. */
+const confirmedSignIns = new Map<string, { owner: object; runtime: string }>();
+/** Moves on with every accepted sign-in, sign-out, removed profile and replaced instance: a refusal read by a lookup
+ * that began before one of those belongs to the account as it was then. */
+const signInGenerations = new Map<string, number>();
+const nextSignInGeneration = (tokenPath: string) => signInGenerations.set(tokenPath, (signInGenerations.get(tokenPath) ?? 0) + 1);
 
-/** The stored token no longer signs this account in. It counts as signed out until a sign-in succeeds or writes the
- * file again. */
-export function noteAntigravitySignInRequired(tokenPath: string): void {
-  try {
-    refusedTokens.set(tokenPath, tokenStamp(statSync(tokenPath)));
-  } catch {}
+/** A runtime by the executable and harness the resolver chose, and the version it reported. */
+export function antigravityRuntimeIdentity(runtime: Pick<AntigravityRuntime, "executablePath" | "harnessPath" | "version">): string {
+  return JSON.stringify([runtime.executablePath, runtime.harnessPath, runtime.version]);
 }
 
-export function noteAntigravitySignedIn(tokenPath: string): void {
+/** The account's sign-in as a lookup starting now sees it, so a refusal it reads later is held against that one only. */
+export interface AntigravitySignInSeen {
+  generation: number;
+  stamp: string | null;
+}
+
+export function antigravitySignInSeen(tokenPath: string): AntigravitySignInSeen {
+  return { generation: signInGenerations.get(tokenPath) ?? 0, stamp: currentTokenStamp(tokenPath) };
+}
+
+/** `refusedBy`, the runtime that asked for a Google sign-in, refuses the stored token everywhere until a sign-in succeeds
+ * or writes the file again, and a sign-in confirmed without a token only when it is the runtime that signed in. When
+ * which runtime asked is not known, it ends that sign-in whichever runtime made it and moves the account on as a
+ * sign-out does. Given what a lookup saw when it began, a sign-in accepted since then stands, and a token written since is
+ * not the one refused. */
+export function noteAntigravitySignInRequired(
+  tokenPath: string,
+  refusedBy: Pick<AntigravityRuntime, "executablePath" | "harnessPath" | "version"> | undefined,
+  seen?: AntigravitySignInSeen,
+): void {
+  if (seen && seen.generation !== (signInGenerations.get(tokenPath) ?? 0)) return;
+  if (!refusedBy) {
+    confirmedSignIns.delete(tokenPath);
+    nextSignInGeneration(tokenPath);
+  } else if (confirmedSignIns.get(tokenPath)?.runtime === antigravityRuntimeIdentity(refusedBy)) confirmedSignIns.delete(tokenPath);
+  const stamp = currentTokenStamp(tokenPath);
+  if (stamp !== null && (!seen || seen.stamp === stamp)) refusedTokens.set(tokenPath, stamp);
+}
+
+/** The browser session that started a sign-in accepted the runtime's success. Without a token file it counts for
+ * `owner`, the provider instance that ran it, on `runtime`, the one that signed in; a sign-in that stored one is read
+ * from that token, as before, and ends `owner`'s earlier confirmation so a later removed token reads as signed out. */
+export function confirmAntigravitySignIn(tokenPath: string, owner: object, runtime: AntigravityRuntime): void {
   refusedTokens.delete(tokenPath);
+  nextSignInGeneration(tokenPath);
+  try {
+    if (statSync(tokenPath).size > 0) {
+      if (confirmedSignIns.get(tokenPath)?.owner === owner) confirmedSignIns.delete(tokenPath);
+      return;
+    }
+  } catch {}
+  confirmedSignIns.set(tokenPath, { owner, runtime: antigravityRuntimeIdentity(runtime) });
+}
+
+/** Drops the confirmation, only `owner`'s when given: a provider instance that replaced it may hold its own by now. */
+export function forgetAntigravitySignIn(tokenPath: string, owner?: object): void {
+  if (owner !== undefined && confirmedSignIns.get(tokenPath)?.owner !== owner) return;
+  confirmedSignIns.delete(tokenPath);
+  nextSignInGeneration(tokenPath);
+}
+
+const SIGN_IN_WORDS = /\bauthenticat|\bunauthenticated\b|\bsign(?:ed)?[ -]?in\b|\blog(?:ged)?[ -]?in\b|\bcredentials?\b/iu;
+
+/** -32000 is ACP's `auth_required`, but an agent may reuse it for other failures; the text must agree. */
+export function antigravitySignInError(error: unknown): boolean {
+  const value = error as { code?: unknown; message?: unknown; data?: unknown } | null;
+  if (value?.code !== -32000) return false;
+  const data = typeof value.data === "string" ? value.data : value.data && typeof value.data === "object" ? JSON.stringify(value.data) : "";
+  return SIGN_IN_WORDS.test(`${typeof value.message === "string" ? value.message : ""} ${data.slice(0, 2_000)}`);
 }
 
 /** An isolated Google profile per instance; foreign Google credentials are stripped so the account
@@ -291,7 +362,11 @@ export async function prepareAntigravityProfile(input: {
   };
 }
 
-export async function antigravityProfileAuthenticated(profile: AntigravityProfile): Promise<boolean> {
+/** `runtime` is the one the account would run on now: a sign-in confirmed without a token counts on that runtime only,
+ * and on any other the token file decides, as before. */
+export async function antigravityProfileAuthenticated(profile: AntigravityProfile, runtime?: AntigravityRuntime): Promise<boolean> {
+  const confirmed = confirmedSignIns.get(profile.tokenPath);
+  if (confirmed && runtime && confirmed.runtime === antigravityRuntimeIdentity(runtime)) return true;
   try {
     const info = await stat(profile.tokenPath);
     if (!info.isFile() || info.size <= 0 || info.size > 1024 * 1024) return false;
@@ -663,6 +738,11 @@ export function catalogFromAntigravityConfigOptions(
   };
 }
 
+export function antigravityOfferedModes(configOptions: unknown): string[] {
+  const mode = Array.isArray(configOptions) ? configOptions.find((option: any) => option?.id === "mode") : null;
+  return modelOptions(mode?.options).map((option) => option.id);
+}
+
 export async function probeAntigravityModels(input: {
   runtime: AntigravityRuntime;
   profile: AntigravityProfile;
@@ -676,6 +756,8 @@ export async function probeAntigravityModels(input: {
     if (milliseconds <= 0) throw new Error("Antigravity model discovery timed out.");
     return Math.min(milliseconds, STARTUP_TIMEOUT_MS);
   };
+  // Taken before the first request: a sign-in accepted while this lookup runs is not undone by what it reads.
+  const seen = antigravitySignInSeen(input.profile.tokenPath);
   const client = new AntigravityAcpClient(input.runtime, input.profile, input.cwd ?? input.profile.directory);
   try {
     const initialized = await client.initialize(remaining(), deadline);
@@ -689,7 +771,11 @@ export async function probeAntigravityModels(input: {
     if (!catalog) throw new Error("Antigravity did not return a model catalog for this Google account.");
     const budget = Math.min(VARIANT_SURVEY_MS, deadline - Date.now());
     if (budget <= 0) return catalog;
-    const surveyed = await surveyModelVariants((method, params) => client.request(method, params, budget), session, budget);
+    // The survey reads a refused request as a model it could not switch to: a refused sign-in has to be noted first.
+    const surveyed = await surveyModelVariants((method, params) => client.request(method, params, budget).catch((error: unknown) => {
+      noteIfSignInRefused(error, input.runtime, input.profile.tokenPath, seen);
+      throw error;
+    }), session, budget);
     return {
       ...catalog,
       options: catalog.options.map((option) => {
@@ -698,11 +784,16 @@ export async function probeAntigravityModels(input: {
       }),
     };
   } catch (error) {
-    if (error instanceof AntigravitySignInRequired) noteAntigravitySignInRequired(input.profile.tokenPath);
+    noteIfSignInRefused(error, input.runtime, input.profile.tokenPath, seen);
     throw error;
   } finally {
     client.close();
   }
+}
+
+/** A refused sign-in comes as ACP's `auth_required` or as a sign-in URL the runtime announced during a request. */
+function noteIfSignInRefused(error: unknown, runtime: AntigravityRuntime, tokenPath: string, seen: AntigravitySignInSeen): void {
+  if (error instanceof AntigravitySignInRequired || antigravitySignInError(error)) noteAntigravitySignInRequired(tokenPath, runtime, seen);
 }
 
 /** Whether runtimes that offer some models only to editors they know are told an editor's name. */
