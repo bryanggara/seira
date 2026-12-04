@@ -8,7 +8,10 @@ every bot that has no backups of its own. Up to four later backups
 (`automaticRecoveryLaterBackups`, set through the app settings tool or
 `config.json`) are tried after it, in order, each once, with duplicates dropped,
 and count only while there is a first backup: an older client that clears
-`automaticRecovery` leaves them stored and unused. They sit in a field of their own so an older Seira, whose `automaticRecovery`
+`automaticRecovery` leaves them stored and unused. In `config.json`, list no more
+than four entries in `automaticRecoveryLaterBackups`. Duplicate entries count
+toward this limit. With five or more entries, Seira ignores the file and uses
+defaults. They sit in a field of their own so an older Seira, whose `automaticRecovery`
 accepts only `enabled` and `backup`, still loads the config and keeps the field
 when it saves. The Settings card chooses the first backup only, looks as it did
 and never sends the later ones; turning recovery off keeps the last complete choice. A later
