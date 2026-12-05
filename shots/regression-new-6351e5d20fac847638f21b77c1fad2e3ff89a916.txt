@@ -1,0 +1,108 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/runner/work/seira/seira/app[39m
+
+[90mstderr[2m | unknown test
+[22m[39mImporting from "vitest/runners" is deprecated since Vitest 4.1. Please use "vitest" instead.
+
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 119[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mturns a typed :fire: into 🔥[32m 46[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mleaves a code block in a quote or a list item alone[32m 99[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 56[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 45[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mturns a typed :fire: into 🔥[32m 24[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mleaves a code block in a quote or a list item alone[32m 68[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 47[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 25[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mturns a typed :fire: into 🔥[32m 17[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mleaves a code block in a quote or a list item alone[32m 44[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 26[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 20[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mturns a typed :fire: into 🔥[32m 18[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mleaves a code block in a quote or a list item alone[32m 38[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 29[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mmoves with the arrows and Tab, and Enter puts in the highlighted one[32m 43[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mEsc shuts it and keeps the typed words[32m 29[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mkeeps the words after the shortcode, by Enter or a click[32m 43[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mstays shut with the caret inside a word, so Enter keeps the word whole[32m 25[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mturns :fire: into 🔥 when the closing colon is typed over a selection[32m 17[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mleaves a pasted closing colon as text[32m 18[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mleaves an undone or redone closing colon as text[32m 33[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mopens and converts in prose after a code block[32m 63[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22ma click puts the emoji in[32m 22[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mputs the emoji used most first, remembered on this device[32m 43[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mstays shut while the @ list is open[32m 28[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in the phone layout[2m > [22mputs 🔥 in for :fi[32m 29[2mms[22m[39m
+DOMException [AbortError]: The operation was aborted.
+    at Fetch.onAsyncTaskManagerAbort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/fetch/Fetch.js:546:23)
+    at Object.<anonymous> (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/fetch/Fetch.js:416:101)
+    at AsyncTaskManager.abortAll (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/async-task-manager/AsyncTaskManager.js:292:30)
+    at AsyncTaskManager.abort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/async-task-manager/AsyncTaskManager.js:52:21)
+    at DetachedBrowserFrame.abort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/browser/detached-browser/DetachedBrowserFrame.js:112:58)
+    at DetachedWindowAPI.abort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/window/DetachedWindowAPI.js:51:35)
+    at teardownWindow (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/index.DC7d2Pf8.js:331:22)
+    at Object.teardown (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/index.DC7d2Pf8.js:392:10)
+    at file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/base.B6Opl8PE.js:168:65
+    at Traces.$ (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/traces.DT5aQ62U.js:142:27)
+DOMException [AbortError]: The operation was aborted.
+    at Fetch.onAsyncTaskManagerAbort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/fetch/Fetch.js:546:23)
+    at Object.<anonymous> (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/fetch/Fetch.js:416:101)
+    at AsyncTaskManager.abortAll (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/async-task-manager/AsyncTaskManager.js:292:30)
+    at AsyncTaskManager.abort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/async-task-manager/AsyncTaskManager.js:52:21)
+    at DetachedBrowserFrame.abort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/browser/detached-browser/DetachedBrowserFrame.js:112:58)
+    at DetachedWindowAPI.abort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/window/DetachedWindowAPI.js:51:35)
+    at teardownWindow (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/index.DC7d2Pf8.js:331:22)
+    at Object.teardown (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/index.DC7d2Pf8.js:392:10)
+    at file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/base.B6Opl8PE.js:168:65
+    at Traces.$ (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/traces.DT5aQ62U.js:142:27)
+[90mstderr[2m | unknown test
+[22m[39mImporting from "vitest/runners" is deprecated since Vitest 4.1. Please use "vitest" instead.
+
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mopens on a colon and two letters, at the start or after a space or an opening mark[32m 12[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mstays shut for a lone colon, one letter, a space or digits after it[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mnever opens for a time, a link or inline code[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mnever opens inside code, closed or still being typed[32m 5[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mnever opens inside a code block in a quote[32m 2[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mnever opens inside a code block in a list item[32m 4[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mopens again once the quote or list item holding a code block ends[32m 2[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mreads a quote mark inside a code block as the block's text[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mopens in prose the chat shows outside a code block[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mstays shut with the caret inside a word, so a pick never leaves half of it[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mstops at a line break inside the query[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22moffers 🔥 first for :fi[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22mmatches the shortcode name and common aliases[32m 3[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22mputs a match at a word inside a name before a match anywhere else[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22mputs the emoji used most first[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22moffers at most eight, and nothing for an unknown name[32m 2[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22mhas one emoji per code[32m 18[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mturns :fire: into 🔥 and puts the caret after it[32m 2[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves everything else alone[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves a code block in a quote alone[32m 2[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves a code block in a list item alone[32m 2[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mturns a shortcode in prose outside a code block into its emoji[32m 2[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mknows a closing colon was just put in at the caret, typed or over a selection[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22memoji use on this device[2m > [22mcounts each pick and keeps the counts[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22memoji use on this device[2m > [22mkeeps the most used, and room for the one just used[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22memoji use on this device[2m > [22mreads nothing from a broken or missing store[32m 1[2mms[22m[39m
+[90mstderr[2m | unknown test
+[22m[39mImporting from "vitest/runners" is deprecated since Vitest 4.1. Please use "vitest" instead.
+
+ [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mhas unique ids[32m 2[2mms[22m[39m
+ [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mfinds every anchor in the UI[32m 0[2mms[22m[39m
+ [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mhas an entry for every data-ui in the UI[32m 0[2mms[22m[39m
+ [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mtakes each label from the English catalog when it has a key[32m 0[2mms[22m[39m
+ [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mpoints every parent at an entry[32m 0[2mms[22m[39m
+ [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mgives every entry a position and clicks, and a Simple path only to Advanced controls[32m 0[2mms[22m[39m
+[90mstderr[2m | unknown test
+[22m[39mImporting from "vitest/runners" is deprecated since Vitest 4.1. Please use "vitest" instead.
+
+ [32m✓[39m src/components/EmojiMenu.test.ts[2m > [22mwhere the : list sits[2m > [22mstarts at the caret, just above its line[32m 2[2mms[22m[39m
+ [32m✓[39m src/components/EmojiMenu.test.ts[2m > [22mwhere the : list sits[2m > [22mstays inside the window's width[32m 0[2mms[22m[39m
+ [32m✓[39m src/components/EmojiMenu.test.ts[2m > [22mwhere the : list sits[2m > [22mends at the caret in right-to-left text, still inside the window[32m 0[2mms[22m[39m
+ [32m✓[39m src/components/EmojiMenu.test.ts[2m > [22mwhere the : list sits[2m > [22mis never taller than the room above the caret[32m 0[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m4 passed[39m[22m[90m (4)[39m
+[2m      Tests [22m [1m[32m64 passed[39m[22m[90m (64)[39m
+[2m   Start at [22m 15:02:13
+[2m   Duration [22m 8.19s[2m (transform 3.94s, setup 2.97s, import 3.06s, tests 1.20s, environment 271ms)[22m
+
+exit 0
