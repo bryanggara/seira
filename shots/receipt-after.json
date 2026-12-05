@@ -1,0 +1,102 @@
+{
+  "side": "after",
+  "text": "Looks good, ship it :fi",
+  "shots": [
+    {
+      "name": "after-midnight-simple-1440",
+      "width": 1440,
+      "height": 900,
+      "value": "Looks good, ship it :fi",
+      "box": {
+        "left": 316,
+        "right": 1090,
+        "top": 814,
+        "bottom": 836
+      },
+      "list": {
+        "left": 447,
+        "right": 703,
+        "top": 519,
+        "bottom": 807
+      },
+      "options": [
+        "🔥:fire:",
+        "🤞:fingers_crossed:",
+        "✊:fist_raised:",
+        "👊:fist_oncoming:",
+        "🤛:fist_left:",
+        "🤜:fist_right:",
+        "🔍:find:",
+        "🎥:film:"
+      ],
+      "skin": "midnight",
+      "coarse": false
+    },
+    {
+      "name": "after-midnight-advanced-1440",
+      "width": 1440,
+      "height": 900,
+      "value": "Looks good, ship it :fi",
+      "box": {
+        "left": 356,
+        "right": 990,
+        "top": 814,
+        "bottom": 836
+      },
+      "list": {
+        "left": 487,
+        "right": 743,
+        "top": 519,
+        "bottom": 807
+      },
+      "options": [
+        "🔥:fire:",
+        "🤞:fingers_crossed:",
+        "✊:fist_raised:",
+        "👊:fist_oncoming:",
+        "🤛:fist_left:",
+        "🤜:fist_right:",
+        "🔍:find:",
+        "🎥:film:"
+      ],
+      "skin": "midnight",
+      "coarse": false
+    },
+    {
+      "name": "after-daylight-advanced-1440",
+      "width": 1440,
+      "height": 900,
+      "value": "Looks good, ship it :fi",
+      "box": {
+        "left": 356,
+        "right": 990,
+        "top": 814,
+        "bottom": 836
+      },
+      "list": {
+        "left": 487,
+        "right": 743,
+        "top": 519,
+        "bottom": 807
+      },
+      "options": [
+        "🔥:fire:",
+        "🤞:fingers_crossed:",
+        "✊:fist_raised:",
+        "👊:fist_oncoming:",
+        "🤛:fist_left:",
+        "🤜:fist_right:",
+        "🔍:find:",
+        "🎥:film:"
+      ],
+      "skin": "daylight",
+      "coarse": false
+    }
+  ],
+  "errors": [
+    {
+      "name": "after-daylight-simple-1440",
+      "error": "Error: TypeError: Illegal invocation\n    at <anonymous>:1:163\n    at <anonymous>:1:264"
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/runner/work/seira/seira/app[39m
+
+[90mstderr[2m | unknown test
+[22m[39mImporting from "vitest/runners" is deprecated since Vitest 4.1. Please use "vitest" instead.
+
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 65[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mturns a typed :fire: into 🔥[32m 28[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mleaves a code block in a quote alone[32m 24[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 37[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 22[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mturns a typed :fire: into 🔥[32m 17[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mleaves a code block in a quote alone[32m 21[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 41[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 13[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mturns a typed :fire: into 🔥[32m 9[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mleaves a code block in a quote alone[32m 11[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 16[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 12[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mturns a typed :fire: into 🔥[32m 9[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mleaves a code block in a quote alone[32m 12[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 14[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mmoves with the arrows and Tab, and Enter puts in the highlighted one[32m 31[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mEsc shuts it and keeps the typed words[32m 15[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mkeeps the words after the shortcode, by Enter or a click[32m 21[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mstays shut with the caret inside a word, so Enter keeps the word whole[32m 9[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mturns :fire: into 🔥 when the closing colon is typed over a selection[32m 9[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22ma click puts the emoji in[32m 20[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mputs the emoji used most first, remembered on this device[32m 17[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mstays shut while the @ list is open[32m 18[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in the phone layout[2m > [22mputs 🔥 in for :fi[32m 15[2mms[22m[39m
+AggregateError: 
+    at internalConnectMultiple (node:net:1492:18)
+    at afterConnectMultiple (node:net:2161:7) {
+  code: 'ECONNREFUSED',
+  [errors]: [
+    Error: connect ECONNREFUSED ::1:3000
+        at createConnectionError (node:net:2124:14)
+        at afterConnectMultiple (node:net:2154:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '::1',
+      port: 3000
+    },
+    Error: connect ECONNREFUSED 127.0.0.1:3000
+        at createConnectionError (node:net:2124:14)
+        at afterConnectMultiple (node:net:2154:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3000
+    }
+  ]
+}
+AggregateError: 
+    at internalConnectMultiple (node:net:1492:18)
+    at afterConnectMultiple (node:net:2161:7) {
+  code: 'ECONNREFUSED',
+  [errors]: [
+    Error: connect ECONNREFUSED ::1:3000
+        at createConnectionError (node:net:2124:14)
+        at afterConnectMultiple (node:net:2154:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '::1',
+      port: 3000
+    },
+    Error: connect ECONNREFUSED 127.0.0.1:3000
+        at createConnectionError (node:net:2124:14)
+        at afterConnectMultiple (node:net:2154:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3000
+    }
+  ]
+}
+[90mstderr[2m | unknown test
+[22m[39mImporting from "vitest/runners" is deprecated since Vitest 4.1. Please use "vitest" instead.
+
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mopens on a colon and two letters, at the start or after a space or an opening mark[32m 2[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mstays shut for a lone colon, one letter, a space or digits after it[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mnever opens for a time, a link or inline code[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mnever opens inside code, closed or still being typed[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mnever opens inside a code block in a quote[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mstays shut with the caret inside a word, so a pick never leaves half of it[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mstops at a line break inside the query[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22moffers 🔥 first for :fi[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22mmatches the shortcode name and common aliases[32m 4[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22mputs a match at a word inside a name before a match anywhere else[32m 2[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22mputs the emoji used most first[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22moffers at most eight, and nothing for an unknown name[32m 4[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22mhas one emoji per code[32m 9[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mturns :fire: into 🔥 and puts the caret after it[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves everything else alone[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves a code block in a quote alone[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mknows a closing colon was just put in at the caret, typed or over a selection[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22memoji use on this device[2m > [22mcounts each pick and keeps the counts[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22memoji use on this device[2m > [22mkeeps the most used, and room for the one just used[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22memoji use on this device[2m > [22mreads nothing from a broken or missing store[32m 1[2mms[22m[39m
+[90mstderr[2m | unknown test
+[22m[39mImporting from "vitest/runners" is deprecated since Vitest 4.1. Please use "vitest" instead.
+
+ [32m✓[39m src/components/EmojiMenu.test.ts[2m > [22mwhere the : list sits[2m > [22mstarts at the caret, just above its line[32m 1[2mms[22m[39m
+ [32m✓[39m src/components/EmojiMenu.test.ts[2m > [22mwhere the : list sits[2m > [22mstays inside the window's width[32m 0[2mms[22m[39m
+ [32m✓[39m src/components/EmojiMenu.test.ts[2m > [22mwhere the : list sits[2m > [22mis never taller than the room above the caret[32m 0[2mms[22m[39m
+[90mstderr[2m | unknown test
+[22m[39mImporting from "vitest/runners" is deprecated since Vitest 4.1. Please use "vitest" instead.
+
+ [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mhas unique ids[32m 1[2mms[22m[39m
+ [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mfinds every anchor in the UI[32m 0[2mms[22m[39m
+ [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mhas an entry for every data-ui in the UI[32m 0[2mms[22m[39m
+ [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mtakes each label from the English catalog when it has a key[32m 0[2mms[22m[39m
+ [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mpoints every parent at an entry[32m 0[2mms[22m[39m
+ [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mgives every entry a position and clicks, and a Simple path only to Advanced controls[32m 0[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m4 passed[39m[22m[90m (4)[39m
+[2m      Tests [22m [1m[32m54 passed[39m[22m[90m (54)[39m
+[2m   Start at [22m 13:36:47
+[2m   Duration [22m 4.43s[2m (transform 2.16s, setup 1.71s, import 1.58s, tests 546ms, environment 152ms)[22m
+
+exit 0

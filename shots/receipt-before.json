@@ -1,0 +1,100 @@
+{
+  "side": "before",
+  "text": "Looks good, ship it :fi",
+  "shots": [
+    {
+      "name": "before-midnight-simple-1440",
+      "width": 1440,
+      "height": 900,
+      "value": "Looks good, ship it :fi",
+      "box": {
+        "left": 316,
+        "right": 1090,
+        "top": 814,
+        "bottom": 836
+      },
+      "list": null,
+      "options": [],
+      "skin": "midnight",
+      "coarse": false
+    },
+    {
+      "name": "before-daylight-simple-1440",
+      "width": 1440,
+      "height": 900,
+      "value": "Looks good, ship it :fi",
+      "box": {
+        "left": 316,
+        "right": 1090,
+        "top": 814,
+        "bottom": 836
+      },
+      "list": null,
+      "options": [],
+      "skin": "daylight",
+      "coarse": false
+    },
+    {
+      "name": "before-midnight-simple-390",
+      "width": 390,
+      "height": 844,
+      "value": "Looks good, ship it :fi",
+      "box": {
+        "left": 84,
+        "right": 246,
+        "top": 792,
+        "bottom": 824
+      },
+      "list": null,
+      "options": [],
+      "skin": "midnight",
+      "coarse": true
+    },
+    {
+      "name": "before-midnight-advanced-390",
+      "width": 390,
+      "height": 844,
+      "value": "Looks good, ship it :fi",
+      "box": {
+        "left": 84,
+        "right": 246,
+        "top": 792,
+        "bottom": 824
+      },
+      "list": null,
+      "options": [],
+      "skin": "midnight",
+      "coarse": true
+    },
+    {
+      "name": "before-daylight-simple-390",
+      "width": 390,
+      "height": 844,
+      "value": "Looks good, ship it :fi",
+      "box": {
+        "left": 84,
+        "right": 246,
+        "top": 792,
+        "bottom": 824
+      },
+      "list": null,
+      "options": [],
+      "skin": "daylight",
+      "coarse": true
+    }
+  ],
+  "errors": [
+    {
+      "name": "before-midnight-advanced-1440",
+      "error": "Error: TypeError: Illegal invocation\n    at <anonymous>:1:163\n    at <anonymous>:1:264"
+    },
+    {
+      "name": "before-daylight-advanced-1440",
+      "error": "Error: TypeError: Illegal invocation\n    at <anonymous>:1:163\n    at <anonymous>:1:264"
+    },
+    {
+      "name": "before-daylight-advanced-390",
+      "error": "Error: TypeError: Illegal invocation\n    at <anonymous>:1:163\n    at <anonymous>:1:264"
+    }
+  ]
+}
