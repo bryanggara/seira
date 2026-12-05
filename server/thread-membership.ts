@@ -1,5 +1,6 @@
 import { prepared } from "./message-db.ts";
 import { PublicError } from "./public-error.ts";
+import type { RequestThread } from "./runtime/types.ts";
 import type { Message } from "./store.ts";
 
 const THREAD_KINDS = new Set<Message["kind"]>(["text", "widget", "app"]);
@@ -13,6 +14,16 @@ export function rememberSpeakerThread(speaker: object, rootId: string | undefine
 export function speakerThreadFor(speaker: object | undefined, kind: Message["kind"]): { threadRootId?: string } {
   const threadRootId = speaker && THREAD_KINDS.has(kind) ? speakerThreads.get(speaker) : undefined;
   return threadRootId ? { threadRootId } : {};
+}
+
+export function requestThreadOf(line: Pick<Message, "id" | "threadRootId"> | undefined, rootId: string | undefined): RequestThread | undefined {
+  return line && rootId && line.threadRootId === rootId ? { rootId, messageId: line.id } : undefined;
+}
+
+export function continuedThread(messages: readonly Message[], thread: RequestThread | undefined): string | undefined {
+  if (!thread) return undefined;
+  const line = messages.find((message) => message.id === thread.messageId);
+  return line?.role === "user" && line.threadRootId === thread.rootId ? thread.rootId : undefined;
 }
 
 /** The root a new room line joins, or undefined for a line outside any thread. A line may name any message of a

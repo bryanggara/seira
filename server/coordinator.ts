@@ -1,7 +1,7 @@
 import { RuntimeCoordinator } from "./runtime-coordinator.ts";
 import type { WorkOrigin } from "./peer-provenance.ts";
 import type { LegacyThreadResolver } from "./runtime/import-legacy.ts";
-import type { Answerer, Assignment, EnvelopeNames, Level, Limits, Mode, Origin, Outcome, Owner, Reply, Requester, StatusView, TurnEvidence } from "./runtime/types.ts";
+import type { Answerer, Assignment, EnvelopeNames, Level, Limits, Mode, Origin, Outcome, Owner, Reply, Requester, RequestThread, StatusView, TurnEvidence } from "./runtime/types.ts";
 import type { ModelSelection } from "../shared/wire.ts";
 import type { PassedFile } from "./host/handoff-files.ts";
 
@@ -75,6 +75,7 @@ export interface HandoffView {
   cards?: string[];
   continuation?: { note: string; handoffPath?: string; count: number };
   goalRunId?: string;
+  requestThread?: RequestThread;
 }
 
 export interface BeginTurnRequest {
@@ -85,6 +86,7 @@ export interface BeginTurnRequest {
   opener?: HandoffOpener;
   origin?: WorkOrigin;
   goalRunId?: string;
+  requestThread?: RequestThread;
 }
 
 /** `cap` continues the same node in place (a step cap, a seat it could not get); `cards` parks it on the person. */

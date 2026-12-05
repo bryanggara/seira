@@ -6,7 +6,7 @@ import type { ModelSelection } from "./contracts.ts";
 import { messagePages } from "./host/message-pages.ts";
 import { PublicError } from "./public-error.ts";
 import { Store, type Message } from "./store.ts";
-import { rememberSpeakerThread, speakerThreadFor, threadRootFor, withReplyCounts } from "./thread-membership.ts";
+import { continuedThread, rememberSpeakerThread, requestThreadOf, speakerThreadFor, threadRootFor, withReplyCounts } from "./thread-membership.ts";
 
 const sonnet: ModelSelection = { instanceId: "claude", model: "claude-sonnet-5" };
 
@@ -133,5 +133,24 @@ describe("speakerThreadFor", () => {
     expect(speakerThreadFor(speaker, "activity")).toEqual({});
     expect(speakerThreadFor(other, "text")).toEqual({});
     expect(speakerThreadFor(undefined, "text")).toEqual({});
+  });
+});
+
+describe("requestThreadOf and continuedThread", () => {
+  const log = [line("root"), line("ask", { threadRootId: "root" }), line("room")];
+
+  it("keeps the thread of a request line that is a reply in that thread, and nothing for a room line or a server prompt", () => {
+    expect(requestThreadOf(log[1], "root")).toEqual({ rootId: "root", messageId: "ask" });
+    expect(requestThreadOf(log[2], undefined)).toBeUndefined();
+    expect(requestThreadOf(undefined, "root")).toBeUndefined();
+    expect(requestThreadOf(log[2], "root")).toBeUndefined();
+  });
+
+  it("gives the continuation the thread only while its request line is a person's line of that thread", () => {
+    expect(continuedThread(log, { rootId: "root", messageId: "ask" })).toBe("root");
+    expect(continuedThread(log, undefined)).toBeUndefined();
+    expect(continuedThread(log, { rootId: "other", messageId: "ask" })).toBeUndefined();
+    expect(continuedThread(log.filter((message) => message.id !== "ask"), { rootId: "root", messageId: "ask" })).toBeUndefined();
+    expect(continuedThread([line("root"), line("ask", { threadRootId: "root", role: "bot" })], { rootId: "root", messageId: "ask" })).toBeUndefined();
   });
 });

@@ -78,6 +78,11 @@ export type Outcome =
 export type Level = ApprovalMode;
 export type LevelSource = "own" | "chief" | "engine_cap";
 
+export interface RequestThread {
+  rootId: string;
+  messageId: string;
+}
+
 export interface Assignment {
   id: string;
   rootId: string;
@@ -96,6 +101,7 @@ export interface Assignment {
   /** A root that is one step of a room goal run (the run's id): it neither parks nor continues in
    * place and is not run again after a restart. Never changed after begin. */
   goalRunId?: string;
+  requestThread?: RequestThread;
   status: Status;
   outcome?: Outcome;
   outcomeDetail?: string;

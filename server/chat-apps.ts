@@ -280,6 +280,7 @@ export function publishablePage(args: { store: Pick<AgentCardStore, "messagesFor
  * page with nothing to preview); the caller then posts the plain link. */
 export function showPublishedPage(args: {
   store: AgentCardStore; docs: AppDocs; threadId: string; card: PublishedPage; bundle: PageBundle; bot: { id: string; name: string; color: SeiraColor };
+  threadRootId?: string;
 }): string | null {
   const { store, docs, threadId, card, bundle } = args;
   if (card.state !== "live") return null;
@@ -287,7 +288,7 @@ export function showPublishedPage(args: {
   if (!made.ok) return null;
   const speaker = speakerIn(store, threadId, args.bot);
   const shown = store.messagesFor(threadId).filter((message): message is Message & { app: AppPayload } =>
-    message.kind === "app" && isRecord(message.app) && message.app.source === "html" && message.from?.botId === speaker.from?.botId)
+    message.kind === "app" && isRecord(message.app) && message.app.source === "html" && message.from?.botId === speaker.from?.botId && message.threadRootId === args.threadRootId)
     .reverse().find((message) => message.app.doc && docs.read(message.app.doc)?.data?.folder === bundle.source);
   if (shown) {
     const videos = docs.read(shown.app.doc)?.data?.videos;
@@ -301,7 +302,7 @@ export function showPublishedPage(args: {
     v: 1, source: "html", title: made.title, doc: stored.doc, rev: 0, bytes: pageBytes(made.page), border: true,
     network: { connect: [...BOT_HTML_NETWORK.connect], resources: [...BOT_HTML_NETWORK.resources] },
   };
-  return store.appendMessage(threadId, { role: "bot", kind: "app", text: pageFallback(made.title, made.page), app: payload, publishedPage: card, ...speaker }).id;
+  return store.appendMessage(threadId, { role: "bot", kind: "app", text: pageFallback(made.title, made.page), app: payload, publishedPage: card, ...speaker, ...(args.threadRootId ? { threadRootId: args.threadRootId } : {}) }).id;
 }
 
 export type AppRouteResult = { ok: true } | { ok: false; status: 400 | 404 | 409 | 429; error: string };
@@ -460,7 +461,7 @@ export interface ChatApps {
    * whose own token those files load with. */
   appDocument(threadId: string, messageId: string, rev?: number, origin?: string, viewer?: PageFilesViewer): AppDocument | null;
   publishablePage(threadId: string, messageId: string, rev?: number): PublishablePage;
-  showPublishedPage(args: { threadId: string; card: PublishedPage; bundle: PageBundle; bot: { id: string; name: string; color: SeiraColor } }): string | null;
+  showPublishedPage(args: { threadId: string; card: PublishedPage; bundle: PageBundle; bot: { id: string; name: string; color: SeiraColor }; threadRootId?: string }): string | null;
   /** The folder pages' files route, ahead of the sign-in gate: true when the request was its own. */
   serveFile(req: IncomingMessage, res: ServerResponse, path: string, method: string): boolean;
   setAppContext(args: { threadId: string; messageId: string; content?: unknown; structuredContent?: unknown }): AppRouteResult;

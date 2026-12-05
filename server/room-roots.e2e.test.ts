@@ -209,7 +209,7 @@ it("R2 a member's coordinate_bots reuses its turn's root, and a Chief's Full rea
   expect(nothingLive(f)).toEqual([]);
 }), hostTimeout(120_000));
 
-it("R10 a thread line gets its answer in the thread, and the work it hands on answers in the room", () => scenario(async (f) => {
+it("R10 a thread line gets its answer in the thread, also after a handoff, and the work it hands on answers in the room", () => scenario(async (f) => {
   const mira = await f.bot("Mira", "Engineering");
   expect((await f.api("PATCH", `/api/bots/${f.clive.id}`, { chiefOfStaff: true, managedSections: ["Engineering"], acknowledgePeerScope: true })).status).toBe(200);
   await f.restart("SIGTERM", {}, () => {
@@ -230,12 +230,15 @@ it("R10 a thread line gets its answer in the thread, and the work it hands on an
   await f.final(room.threadId, "R10-FINAL", 45_000);
   const lines = (await f.messages(room.threadId)).filter((message: any) => message.role === "bot" && message.kind === "text");
   const threadOf = (text: string) => { const line = lines.find((message: any) => String(message.text).includes(text)); expect(line, text).toBeDefined(); return line.threadRootId; };
-  // The person's thread line starts the run: the bot's own answer joins the thread. Work a server prompt starts (a handoff, and the
-  // turn that continues after it) is not an answer to that line, so it stays in the room.
+  // The person's thread line starts the run: the bot's own answer joins the thread, and so does the answer of the turn that
+  // continues after the handoff, since the handoff kept the thread of that line. The handed-on work is a server prompt, not an
+  // answer to the line, so it stays in the room.
   expect(threadOf("R10-OPENED")).toBeUndefined();
   expect(threadOf("R10-SENT")).toBe(root.id);
   expect(threadOf("R10-RESULT")).toBeUndefined();
-  expect(threadOf("R10-FINAL")).toBeUndefined();
+  expect(threadOf("R10-FINAL")).toBe(root.id);
+  const job = (await f.messages(room.threadId)).find((message: any) => message.role === "user" && String(message.text).includes("R10-JOB"));
+  expect(f.roomRoots(room.threadId).map((row: any) => row.requestThread)).toEqual([undefined, { rootId: root.id, messageId: job.id }]);
   expect(f.turns().map((record: any) => record.planKey)).toEqual(["C0", "C1", "M0", "C2"]);
   expect(nothingLive(f)).toEqual([]);
 }), hostTimeout(120_000));

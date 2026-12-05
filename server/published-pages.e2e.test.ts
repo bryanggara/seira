@@ -155,3 +155,76 @@ it.each([false, true])("keeps an Unpublish card when Stop aborts an upload whose
   expect(after.messages.find((message: any) => message.id === cards[0].id).publishedPage.state).toBe("unpublished");
   expect(JSON.parse(readFileSync(join(fixture.info.dataDir, "published-pages.json"), "utf8")).pages.some((page: any) => page.pageId === record.pageId)).toBe(false);
 }, 60_000);
+async function threadRoom(name: string, script: unknown[]) {
+  const cli = (...args: string[]) => runControlSeira(args, { env: { SEIRA_URL: fixture.info.url } }) as Promise<any>;
+  const api = async (path: string, body?: unknown) => (await fetch(`${fixture.info.url}${path}`, { headers: { "content-type": "application/json" },
+    ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }) })).json() as Promise<any>;
+  const bot = (await cli("new-bot", "--name", name)).bot;
+  const folder = join(fixture.info.dataDir, "workspaces", bot.id);
+  writeFileSync(join(fixture.info.dataDir, "room-plan.json"), JSON.stringify({ [bot.id]: { script } }));
+  const room = (await api("/api/groups", { name: `${name} room`, memberIds: [bot.id], setup: { bulletin: "", defaultResponder: { kind: "member", botId: bot.id } } })).group;
+  const send = async (text: string, extra: Record<string, unknown> = {}) => (await api(`/api/groups/${room.id}/messages`, { text, threadId: room.threadId, ...extra })).message;
+  const settled = async () => expect((await cli("wait", "--channel", room.id, "--timeout", "30")).status).toBe("settled");
+  const say = async (text: string, extra: Record<string, unknown> = {}) => { const sent = await send(text, extra); await settled(); return sent; };
+  const botLines = async () => (await api(`/api/threads/${room.threadId}/messages?limit=100`)).messages.filter((message: any) => message.role === "bot");
+  return { api, bot, folder, room, send, settled, say, botLines };
+}
+
+const one = (what: string, found: any[]) => { expect(found, what).toHaveLength(1); return found[0]; };
+
+it("posts what a room turn shares, attaches and publishes in the thread of the line it answers", async () => {
+  const { bot, folder, say, botLines } = await threadRoom("Thread publisher", [
+    { key: "P0", match: ["T992-ROOT"], steps: [{ tool: "publish_page", arguments: { path: "flyer", title: "Flyer" } }], reply: "T992-OPENED: the thread starts here." },
+    { key: "P1", match: ["T992-ASK"], steps: [
+      { tool: "share", arguments: { action: "export" } },
+      { tool: "attach_file", arguments: { path: "flyer.csv" } },
+      { tool: "publish_page", arguments: { path: "flyer", title: "Flyer" } },
+    ], reply: "T992-DONE: shared, attached and published." },
+  ]);
+  mkdirSync(join(folder, "flyer"), { recursive: true });
+  writeFileSync(join(folder, "flyer", "index.html"), "<!doctype html><h1>Flyer</h1>");
+  writeFileSync(join(folder, "flyer.csv"), "item,price\ncake,3\n");
+  const root = await say("T992-ROOT: publish the flyer page here and open a thread for it.");
+  await say("T992-ASK: export yourself as a template, attach flyer.csv and publish the flyer page again.", { threadRootId: root.id });
+
+  const lines = await botLines();
+  const template = one("template card", lines.filter((message: any) => message.template));
+  const attached = one("attached file", lines.filter((message: any) => message.attachments?.some((file: any) => file.name === "flyer.csv")));
+  const pages = lines.filter((message: any) => message.publishedPage);
+  const url = pages[0]?.publishedPage.url;
+  expect(pages.map((message: any) => [message.kind, message.threadRootId, message.publishedPage.state, message.publishedPage.url]))
+    .toEqual([["app", undefined, "live", url], ["app", root.id, "live", url]]);
+  const said = (text: string) => lines.filter((message: any) => message.kind === "text" && String(message.text).includes(text));
+  const answer = one("answer", said("T992-DONE"));
+  expect([template, attached, pages[1], answer].map((message: any) => [message.from?.botId, message.threadRootId]))
+    .toEqual(Array(4).fill([bot.id, root.id]));
+  expect(one("room answer", said("T992-OPENED")).threadRootId).toBeUndefined();
+}, 120_000);
+
+it("keeps the Unpublish card in the thread of the turn that published it when the page outlives that turn", async () => {
+  const ready = join(fixture.info.dataDir, "t992-late-ready"), gate = join(fixture.info.dataDir, "t992-late-gate");
+  const { api, bot, folder, room, send, settled, say, botLines } = await threadRoom("Late thread publisher", [
+    { key: "L0", match: ["T992-LATE-ROOT"], reply: "T992-LATE-OPENED" },
+    { key: "L1", match: ["T992-LATE-ASK"], readyFile: ready, gateFile: gate, reply: "T992-LATE-DONE" },
+  ]);
+  mkdirSync(join(folder, "notice"), { recursive: true });
+  writeFileSync(join(folder, "notice", "index.html"), "<!doctype html><h1>Notice</h1>");
+  const root = await say("T992-LATE-ROOT: open a thread for the notice.");
+  await send("T992-LATE-ASK: publish the notice page.", { threadRootId: root.id });
+  await expect.poll(() => existsSync(ready), { timeout: 30_000 }).toBe(true);
+  const internal = (path: string, init: { headers: Record<string, string>; body: unknown }) => fetch(`${fixture.info.url}${path}`,
+    { method: "POST", headers: { "content-type": "application/json", ...init.headers }, body: JSON.stringify(init.body) });
+  const { token } = await (await internal("/api/testing/internal-capability", { headers: { "x-seira-test-capability": CAPABILITY_KEY },
+    body: { botId: bot.id, threadId: room.threadId } })).json() as { token: string };
+  const upload = stub.holdUpload(true);
+  const published = internal("/api/internal/pages/publish", { headers: { authorization: `Bearer ${token}` }, body: { path: "notice", title: "Notice" } });
+  await upload.arrived;
+  writeFileSync(gate, "open");
+  await settled();
+  upload.release();
+  expect((await published).status).not.toBe(200);
+
+  const card = one("Unpublish card", (await botLines()).filter((message: any) => message.publishedPage));
+  expect(card).toMatchObject({ threadRootId: root.id, publishedPage: { state: "live", uncertain: true } });
+  expect(await api(`/api/published-pages/${card.publishedPage.pageId}/unpublish`, {})).toMatchObject({ ok: true, card: { state: "unpublished" } });
+}, 90_000);
