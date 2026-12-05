@@ -112,6 +112,12 @@ export const APP_FEATURES: readonly AppFeature[] = [
     releaseNotes: ["appsInChat"],
   },
   {
+    id: "emoji-menu",
+    name: "The : list",
+    place: "the chat box: a colon and two letters of an emoji name, such as :fi",
+    does: "Suggests emoji by name, such as 🔥 for :fi. Enter or a click puts one in, and a full :fire: turns into its emoji. The emoji used most on this device come first.",
+  },
+  {
     id: "bots",
     name: "Bots and teams",
     place: "the Bots list in the sidebar; New bot",
