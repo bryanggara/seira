@@ -114,7 +114,7 @@ jobs:
         run: |
           mkdir -p "$LOGS"
           tests="src/lib/emoji-shortcodes.test.ts src/components/Composer.emoji.test.ts src/components/EmojiMenu.test.ts shared/ui-places.test.ts"
-          code="src/lib/emoji-shortcodes.ts src/components/EmojiMenu.tsx src/components/MentionTextarea.tsx shared/ui-places.ts"
+          code="src/lib/emoji-shortcodes.ts src/components/EmojiMenu.tsx src/components/MentionTextarea.tsx src/components/Composer.tsx shared/ui-places.ts"
           git fetch --no-tags --depth=1 origin "$OLD_SHA"
           git checkout "$OLD_SHA" -- $code
           git status --short

@@ -14,6 +14,7 @@ import { NOTICES } from "../../src/lib/notices.ts";
 const SIDE = process.env.EMOJI_SHOTS_SIDE === "before" ? "before" : "after";
 const OUT = process.env.EMOJI_SHOTS_DIR || join(process.cwd(), ".seira-scratch", "emoji-shots");
 const TEXT = "Looks good, ship it :fi";
+const RTL_TEXT = "نعم، أرسلها :fi";
 const BOX = `document.querySelector('textarea[aria-label="Message Pepper"]')`;
 const LIST = `document.querySelector('[role="listbox"][data-ui="composer.emoji"]:not([inert])')`;
 const ANY_LIST = `document.querySelector('[role="listbox"][data-ui="composer.emoji"]')`;
@@ -117,11 +118,11 @@ it(`shoots the : list (${SIDE})`, async () => {
         return ready && Date.now() - since >= 1_000;
       }, { timeout: 60_000, interval: 250 }).toBe(true);
     };
-    const typeQuery = async () => {
+    const typeQuery = async (text = TEXT) => {
       await settled();
       await evaluate(`(() => { const box = ${BOX}; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, ''); box.dispatchEvent(new Event('input', { bubbles: true })); box.focus(); return true; })()`);
       await frames();
-      await request("Input.insertText", { text: TEXT });
+      await request("Input.insertText", { text });
       if (SIDE === "after") await expect.poll(() => evaluate(`Boolean(${LIST})`), { timeout: 10_000 }).toBe(true);
       await pause(500);
       await frames();
@@ -194,6 +195,27 @@ it(`shoots the : list (${SIDE})`, async () => {
       receipt.clip = { frames: frame, clip, playbackRate: 0.25 };
       await request("Animation.setPlaybackRate", { playbackRate: 1 });
     }
+    // One right-to-left draft: the list should end at the caret and stay inside the window.
+    await request("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    try {
+      await setUp("midnight", false);
+      await typeQuery(RTL_TEXT);
+      const layout = await geometry();
+      await shoot(`${SIDE}-midnight-simple-1440-rtl.png`);
+      receipt.rtl = { direction: await evaluate(`getComputedStyle(${BOX}).direction`), ...layout };
+      if (SIDE === "after") {
+        expect(layout.options[0]).toContain("🔥");
+        expect(layout.list.left).toBeGreaterThanOrEqual(0);
+        expect(layout.list.right).toBeLessThanOrEqual(1440);
+        expect(layout.list.bottom).toBeLessThanOrEqual(layout.box.bottom);
+      } else {
+        expect(await evaluate(`Boolean(${ANY_LIST})`)).toBe(false);
+      }
+    } catch (error) {
+      receipt.errors.push({ name: `${SIDE}-rtl`, error: String(error) });
+      await shoot(`${SIDE}-midnight-simple-1440-rtl-error.png`).catch(() => {});
+    }
+    save();
     await pass(390, 844, true);
     save();
     expect(receipt.errors).toEqual([]);
