@@ -131,5 +131,21 @@
       "coarse": true
     }
   ],
-  "errors": []
+  "errors": [],
+  "rtl": {
+    "direction": "rtl",
+    "width": 1440,
+    "height": 900,
+    "value": "نعم، أرسلها :fi",
+    "box": {
+      "left": 316,
+      "right": 1090,
+      "top": 814,
+      "bottom": 836
+    },
+    "list": null,
+    "options": [],
+    "skin": "midnight",
+    "coarse": false
+  }
 }

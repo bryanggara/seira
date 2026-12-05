@@ -245,7 +245,7 @@
   ],
   "errors": [],
   "clip": {
-    "frames": 82,
+    "frames": 88,
     "clip": {
       "x": 276,
       "y": 454,
@@ -253,6 +253,36 @@
       "height": 402
     },
     "playbackRate": 0.25
+  },
+  "rtl": {
+    "direction": "rtl",
+    "width": 1440,
+    "height": 900,
+    "value": "نعم، أرسلها :fi",
+    "box": {
+      "left": 316,
+      "right": 1090,
+      "top": 814,
+      "bottom": 836
+    },
+    "list": {
+      "left": 760,
+      "right": 1016,
+      "top": 519,
+      "bottom": 807
+    },
+    "options": [
+      "🔥:fire:",
+      "🤞:fingers_crossed:",
+      "✊:fist_raised:",
+      "👊:fist_oncoming:",
+      "🤛:fist_left:",
+      "🤜:fist_right:",
+      "🔍:find:",
+      "🎥:film:"
+    ],
+    "skin": "midnight",
+    "coarse": false
   },
   "tapped": {
     "width": 390,
