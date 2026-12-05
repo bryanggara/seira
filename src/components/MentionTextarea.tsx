@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useRef, type RefObject, type TextareaHTML
 import { type MentionPeer } from "@/lib/mentions";
 import { MentionText } from "./MentionText";
 
-const TEXT_LAYOUT = ["font-family", "font-size", "font-weight", "font-style", "font-stretch", "font-feature-settings", "font-variation-settings",
+export const TEXT_LAYOUT = ["font-family", "font-size", "font-weight", "font-style", "font-stretch", "font-feature-settings", "font-variation-settings",
   "letter-spacing", "word-spacing", "line-height", "text-indent", "tab-size", "padding-top", "padding-right", "padding-bottom", "padding-left"] as const;
 
 export function MentionTextarea({ inputRef, peers, everyone = false, wrapperClassName, maxRows = 6, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement> & {
