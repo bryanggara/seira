@@ -1,0 +1,162 @@
+# Before/after screenshots of the composer's : list for seira-bot/seira#997. Lives only on this evidence branch of the
+# fork; it never goes into a pull request. Each side checks the app out at a fixed commit and runs
+# emoji-997/emoji-shots.e2e.test.ts in an isolated fixture (fake engine, throwaway data, headless Chrome for Testing).
+name: emoji-997-shots
+
+on:
+  push:
+    branches: [evidence/997-ui]
+    paths: [".github/workflows/emoji-997-shots.yml", "emoji-997/*.ts", "emoji-997/shas.env"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emoji-997-shots
+  cancel-in-progress: false
+
+jobs:
+  shots:
+    name: shots (${{ matrix.side }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .emoji-evidence
+          persist-credentials: false
+      - name: Pick the commit
+        id: pick
+        run: |
+          . .emoji-evidence/emoji-997/shas.env
+          if [ "${{ matrix.side }}" = before ]; then echo "sha=$BEFORE_SHA" >> "$GITHUB_OUTPUT"; else echo "sha=$AFTER_SHA" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pick.outputs.sha }}
+          path: app
+          persist-credentials: false
+      - name: Emoji font and ffmpeg
+        run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends fonts-noto-color-emoji ffmpeg
+      - uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3 # v6.0.10
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: app
+      - name: Take the screenshots
+        working-directory: app
+        env:
+          SEIRA_UI_E2E: "1"
+          EMOJI_SHOTS_SIDE: ${{ matrix.side }}
+          EMOJI_SHOTS_DIR: ${{ github.workspace }}/shots
+        run: |
+          git rev-parse HEAD
+          cp ../.emoji-evidence/emoji-997/emoji-shots.e2e.test.ts scripts/testing/emoji-shots.e2e.test.ts
+          pnpm exec vitest run scripts/testing/emoji-shots.e2e.test.ts --reporter=default
+      - name: Make the clip
+        if: always() && matrix.side == 'after'
+        run: |
+          if ls shots/clip/frame-*.png >/dev/null 2>&1; then
+            ffmpeg -y -loglevel error -framerate 10 -i shots/clip/frame-%03d.png -vf "fps=10,split[a][b];[a]palettegen[p];[b][p]paletteuse" shots/after-midnight-simple-1440-open-close.gif
+            ffmpeg -y -loglevel error -framerate 10 -i shots/clip/frame-%03d.png -pix_fmt yuv420p -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" shots/after-midnight-simple-1440-open-close.mp4
+          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: emoji-997-${{ matrix.side }}
+          path: shots/
+          retention-days: 30
+
+  regression:
+    name: regression tests on the old and new code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .emoji-evidence
+          persist-credentials: false
+      - name: Pick the commits
+        id: pick
+        run: |
+          . .emoji-evidence/emoji-997/shas.env
+          echo "after=$AFTER_SHA" >> "$GITHUB_OUTPUT"
+          echo "old=$OLD_SHA" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pick.outputs.after }}
+          path: app
+          persist-credentials: false
+      - uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3 # v6.0.10
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: app
+      - name: Run the new tests on the old code, then on the new code
+        working-directory: app
+        env:
+          OLD_SHA: ${{ steps.pick.outputs.old }}
+          LOGS: ${{ github.workspace }}/shots
+        run: |
+          mkdir -p "$LOGS"
+          tests="src/lib/emoji-shortcodes.test.ts src/components/Composer.emoji.test.ts src/components/EmojiMenu.test.ts shared/ui-places.test.ts"
+          code="src/lib/emoji-shortcodes.ts src/components/EmojiMenu.tsx src/components/MentionTextarea.tsx shared/ui-places.ts"
+          git fetch --no-tags --depth=1 origin "$OLD_SHA"
+          git checkout "$OLD_SHA" -- $code
+          git status --short
+          set +e
+          pnpm exec vitest run $tests --reporter=verbose > "$LOGS/regression-old-$OLD_SHA.txt" 2>&1
+          echo "exit $?" >> "$LOGS/regression-old-$OLD_SHA.txt"
+          git checkout HEAD -- $code
+          git status --short
+          pnpm exec vitest run $tests --reporter=verbose > "$LOGS/regression-new-$(git rev-parse HEAD).txt" 2>&1
+          new=$?
+          echo "exit $new" >> "$LOGS/regression-new-$(git rev-parse HEAD).txt"
+          tail -n 30 "$LOGS"/regression-*.txt
+          exit $new
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: emoji-997-regression
+          path: shots/
+          retention-days: 30
+
+  publish:
+    needs: [shots, regression]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: emoji-997-*
+          path: incoming
+      - name: Keep the pictures on this branch for public links
+        run: |
+          . emoji-997/shas.env
+          rm -rf shots && mkdir -p shots
+          find incoming -maxdepth 2 -type f \( -name '*.png' -o -name '*.gif' -o -name '*.mp4' -o -name '*.json' -o -name '*.txt' \) -exec cp {} shots/ \;
+          ls -la shots
+          git config user.name bryanggara
+          git config user.email 204137974+bryanggara@users.noreply.github.com
+          git add shots
+          git diff --cached --quiet && exit 0
+          git commit -m "Add #997 screenshots for $AFTER_SHA (run ${{ github.run_id }})"
+          git push origin HEAD:evidence/997-ui
