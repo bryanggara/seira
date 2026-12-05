@@ -106,7 +106,19 @@ it(`shoots the : list (${SIDE})`, async () => {
     await request("Page.navigate", { url: preview.previewUrl });
     await expect.poll(() => evaluate(`Boolean(${BOX})`), { timeout: 120_000 }).toBe(true);
 
+    // Page.reload answers before the new page loads, and the app shows "Connecting to your bots" before the composer,
+    // so wait for a fresh page whose message box has stayed in place for a second.
+    const settled = async () => {
+      let since = 0;
+      await expect.poll(async () => {
+        const ready = await evaluate(`!window.__emojiShotsStale && document.readyState === "complete" && Boolean(${BOX})`).catch(() => false);
+        if (!ready) since = 0;
+        else if (!since) since = Date.now();
+        return ready && Date.now() - since >= 1_000;
+      }, { timeout: 60_000, interval: 250 }).toBe(true);
+    };
     const typeQuery = async () => {
+      await settled();
       await evaluate(`(() => { const box = ${BOX}; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, ''); box.dispatchEvent(new Event('input', { bubbles: true })); box.focus(); return true; })()`);
       await frames();
       await request("Input.insertText", { text: TEXT });
@@ -116,9 +128,9 @@ it(`shoots the : list (${SIDE})`, async () => {
     };
     const setUp = async (skin: string, advanced: boolean) => {
       await evaluate(`localStorage.setItem('seira-skin', '${skin}'); localStorage.setItem('seira-advanced-mode', '${advanced ? "1" : "0"}'); true`);
+      await evaluate(`window.__emojiShotsStale = true`);
       await request("Page.reload");
-      await expect.poll(() => evaluate(`Boolean(${BOX})`), { timeout: 60_000 }).toBe(true);
-      await pause(800);
+      await settled();
     };
     const pass = async (width: number, height: number, touch: boolean) => {
       if (touch) await request("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
@@ -163,6 +175,7 @@ it(`shoots the : list (${SIDE})`, async () => {
     if (SIDE === "after") {
       await setUp("midnight", false);
       await request("Animation.setPlaybackRate", { playbackRate: 0.25 });
+      await settled();
       const box = (await geometry()).box;
       const clip = { x: Math.max(0, box.left - 40), y: Math.max(0, box.top - 360), width: Math.min(900, 1440 - Math.max(0, box.left - 40)), height: Math.min(420, box.bottom + 20 - Math.max(0, box.top - 360)) };
       mkdirSync(join(OUT, "clip"), { recursive: true });
