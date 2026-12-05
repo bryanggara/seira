@@ -5,73 +5,93 @@
 [22m[39mImporting from "vitest/runners" is deprecated since Vitest 4.1. Please use "vitest" instead.
 
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 88[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mturns a typed :fire: into 🔥[32m 41[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mleaves a code block in a quote or a list item alone[32m 67[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 44[2mms[22m[39m
- [31m×[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 56[2mms[22m[39m
-[31m   → [docs](
-  /files/(:fi)
-): expected <div id="_r_5_" …(4)>…(8)</div> to be null[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 28[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mturns a typed :fire: into 🔥[32m 33[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mleaves a code block in a quote or a list item alone[32m 72[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 40[2mms[22m[39m
+ [31m×[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 74[2mms[22m[39m
+[31m   → ftp://example.com/(:fi): expected <div id="_r_5_" …(4)>…(8)</div> to be null[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 24[2mms[22m[39m
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mturns a typed :fire: into 🔥[32m 18[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mleaves a code block in a quote or a list item alone[32m 54[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 36[2mms[22m[39m
- [31m×[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 51[2mms[22m[39m
-[31m   → [docs](
-  /files/(:fi)
-): expected <div id="_r_a_" …(4)>…(8)</div> to be null[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 17[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mturns a typed :fire: into 🔥[32m 11[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mleaves a code block in a quote or a list item alone[32m 52[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 34[2mms[22m[39m
+ [31m×[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 60[2mms[22m[39m
+[31m   → ftp://example.com/(:fi): expected <div id="_r_a_" …(4)>…(8)</div> to be null[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 15[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mturns a typed :fire: into 🔥[32m 10[2mms[22m[39m
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mleaves a code block in a quote or a list item alone[32m 29[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 17[2mms[22m[39m
- [31m×[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 30[2mms[22m[39m
-[31m   → [docs](
-  /files/(:fi)
-): expected <div id="_r_f_" …(4)>…(8)</div> to be null[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 13[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 19[2mms[22m[39m
+ [31m×[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 39[2mms[22m[39m
+[31m   → ftp://example.com/(:fi): expected <div id="_r_f_" …(4)>…(8)</div> to be null[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 14[2mms[22m[39m
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mturns a typed :fire: into 🔥[32m 15[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mleaves a code block in a quote or a list item alone[32m 29[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 18[2mms[22m[39m
- [31m×[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 29[2mms[22m[39m
-[31m   → [docs](
-  /files/(:fi)
-): expected <div id="_r_k_" …(4)>…(8)</div> to be null[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mmoves with the arrows and Tab, and Enter puts in the highlighted one[32m 29[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mtells a screen reader which row is highlighted while the focus stays in the box[32m 37[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mhangs from the caret's line when the shortcode wraps past the colon's line[32m 29[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mleaves a code block in a quote or a list item alone[32m 32[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 19[2mms[22m[39m
+ [31m×[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 34[2mms[22m[39m
+[31m   → ftp://example.com/(:fi): expected <div id="_r_k_" …(4)>…(8)</div> to be null[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mmoves with the arrows and Tab, and Enter puts in the highlighted one[32m 30[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mtells a screen reader which row is highlighted while the focus stays in the box[32m 38[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mhangs from the caret's line when the shortcode wraps past the colon's line[32m 28[2mms[22m[39m
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mEsc shuts it and keeps the typed words[32m 20[2mms[22m[39m
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mkeeps the words after the shortcode, by Enter or a click[32m 25[2mms[22m[39m
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mstays shut with the caret inside a word, so Enter keeps the word whole[32m 11[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mturns :fire: into 🔥 when the closing colon is typed over a selection[32m 10[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mleaves a pasted closing colon as text[32m 21[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mturns :fire: into 🔥 when the closing colon is typed over a selection[32m 11[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mleaves a pasted closing colon as text[32m 18[2mms[22m[39m
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mleaves an undone or redone closing colon as text[32m 19[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mopens and converts in prose after a code block[32m 40[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mopens and converts in prose after a code block[32m 41[2mms[22m[39m
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22ma click puts the emoji in[32m 15[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mputs the emoji used most first, remembered on this device[32m 28[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mputs the emoji used most first, remembered on this device[32m 27[2mms[22m[39m
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mstays shut while the @ list is open[32m 18[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in the phone layout[2m > [22mputs 🔥 in for :fi[32m 18[2mms[22m[39m
-DOMException [AbortError]: The operation was aborted.
-    at Fetch.onAsyncTaskManagerAbort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/fetch/Fetch.js:546:23)
-    at Object.<anonymous> (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/fetch/Fetch.js:416:101)
-    at AsyncTaskManager.abortAll (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/async-task-manager/AsyncTaskManager.js:292:30)
-    at AsyncTaskManager.abort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/async-task-manager/AsyncTaskManager.js:52:21)
-    at DetachedBrowserFrame.abort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/browser/detached-browser/DetachedBrowserFrame.js:112:58)
-    at DetachedWindowAPI.abort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/window/DetachedWindowAPI.js:51:35)
-    at teardownWindow (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/index.DC7d2Pf8.js:331:22)
-    at Object.teardown (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/index.DC7d2Pf8.js:392:10)
-    at file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/base.B6Opl8PE.js:168:65
-    at Traces.$ (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/traces.DT5aQ62U.js:142:27)
-DOMException [AbortError]: The operation was aborted.
-    at Fetch.onAsyncTaskManagerAbort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/fetch/Fetch.js:546:23)
-    at Object.<anonymous> (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/fetch/Fetch.js:416:101)
-    at AsyncTaskManager.abortAll (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/async-task-manager/AsyncTaskManager.js:292:30)
-    at AsyncTaskManager.abort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/async-task-manager/AsyncTaskManager.js:52:21)
-    at DetachedBrowserFrame.abort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/browser/detached-browser/DetachedBrowserFrame.js:112:58)
-    at DetachedWindowAPI.abort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/window/DetachedWindowAPI.js:51:35)
-    at teardownWindow (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/index.DC7d2Pf8.js:331:22)
-    at Object.teardown (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/index.DC7d2Pf8.js:392:10)
-    at file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/base.B6Opl8PE.js:168:65
-    at Traces.$ (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/vitest@4.1.12_@types+node@26.2.0_happy-dom@21.0.4_vite@7.3.8_@types+node@26.2.0_jiti@2._098272220ea9f281714a8b2add46ed5c/node_modules/vitest/dist/chunks/traces.DT5aQ62U.js:142:27)
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in the phone layout[2m > [22mputs 🔥 in for :fi[32m 19[2mms[22m[39m
+AggregateError: 
+    at internalConnectMultiple (node:net:1492:18)
+    at afterConnectMultiple (node:net:2161:7) {
+  code: 'ECONNREFUSED',
+  [errors]: [
+    Error: connect ECONNREFUSED ::1:3000
+        at createConnectionError (node:net:2124:14)
+        at afterConnectMultiple (node:net:2154:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '::1',
+      port: 3000
+    },
+    Error: connect ECONNREFUSED 127.0.0.1:3000
+        at createConnectionError (node:net:2124:14)
+        at afterConnectMultiple (node:net:2154:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3000
+    }
+  ]
+}
+AggregateError: 
+    at internalConnectMultiple (node:net:1492:18)
+    at afterConnectMultiple (node:net:2161:7) {
+  code: 'ECONNREFUSED',
+  [errors]: [
+    Error: connect ECONNREFUSED ::1:3000
+        at createConnectionError (node:net:2124:14)
+        at afterConnectMultiple (node:net:2154:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '::1',
+      port: 3000
+    },
+    Error: connect ECONNREFUSED 127.0.0.1:3000
+        at createConnectionError (node:net:2124:14)
+        at afterConnectMultiple (node:net:2154:16) {
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 3000
+    }
+  ]
+}
 [90mstderr[2m | unknown test
 [22m[39mImporting from "vitest/runners" is deprecated since Vitest 4.1. Please use "vitest" instead.
 
@@ -84,12 +104,11 @@ DOMException [AbortError]: The operation was aborted.
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mopens again once the quote or list item holding a code block ends[32m 2[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mreads a quote mark inside a code block as the block's text[32m 1[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mopens in prose the chat shows outside a code block[32m 1[2mms[22m[39m
- [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mstays shut with the caret inside a word, so a pick never leaves half of it[32m 1[2mms[22m[39m
- [31m×[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mnever opens in a link's address, bare, in <…> or after [text], with the caret mid-draft[32m 8[2mms[22m[39m
-[31m   → [docs](
-  /files/(:fi)
-): expected { start: 18, query: 'fi' } to be null[39m
- [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mopens after an escaped backtick, and stays shut after an open one[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mstays shut with the caret inside a word, so a pick never leaves half of it[32m 2[2mms[22m[39m
+ [31m×[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mnever opens in a link's address, bare, in <…> or after [text], with the caret mid-draft[32m 10[2mms[22m[39m
+[31m   → ftp://example.com/(:fi): expected { start: 19, query: 'fi' } to be null[39m
+ [31m×[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mopens after an escaped backtick, and stays shut after an open one[32m 2[2mms[22m[39m
+[31m   → a backtick in a link's address: expected null to deeply equal { start: 14, query: 'fi' }[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mstops at a line break inside the query[32m 0[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22moffers 🔥 first for :fi[32m 1[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22mmatches the shortcode name and common aliases[32m 3[2mms[22m[39m
@@ -101,10 +120,8 @@ DOMException [AbortError]: The operation was aborted.
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves everything else alone[32m 0[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves a code block in a quote alone[32m 1[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves a code block in a list item alone[32m 1[2mms[22m[39m
- [31m×[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves a link's address alone, and turns one in its words or after an escaped backtick[32m 3[2mms[22m[39m
-[31m   → [docs](
-  /files/(:fire:)
-): expected { …(3) } to be null[39m
+ [31m×[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves a link's address alone, and turns one in its words or after an escaped backtick[32m 2[2mms[22m[39m
+[31m   → ftp://example.com/(:fire:): expected { Object (text, caret, ...) } to be null[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mturns a shortcode in prose outside a code block into its emoji[32m 1[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mknows a closing colon was just put in at the caret, typed or over a selection[32m 0[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22memoji use on this device[2m > [22mcounts each pick and keeps the counts[32m 0[2mms[22m[39m
@@ -113,7 +130,7 @@ DOMException [AbortError]: The operation was aborted.
 [90mstderr[2m | unknown test
 [22m[39mImporting from "vitest/runners" is deprecated since Vitest 4.1. Please use "vitest" instead.
 
- [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mhas unique ids[32m 2[2mms[22m[39m
+ [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mhas unique ids[32m 1[2mms[22m[39m
  [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mfinds every anchor in the UI[32m 0[2mms[22m[39m
  [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mhas an entry for every data-ui in the UI[32m 0[2mms[22m[39m
  [32m✓[39m shared/ui-places.test.ts[2m > [22mUI map[2m > [22mtakes each label from the English catalog when it has a key[32m 0[2mms[22m[39m
@@ -129,12 +146,10 @@ DOMException [AbortError]: The operation was aborted.
  [32m✓[39m src/components/EmojiMenu.test.ts[2m > [22mwhat the : list hangs from[2m > [22mhangs from the colon while the shortcode is on one line[32m 0[2mms[22m[39m
  [32m✓[39m src/components/EmojiMenu.test.ts[2m > [22mwhat the : list hangs from[2m > [22mhangs from the caret's line once the shortcode wraps past the colon's line[32m 0[2mms[22m[39m
 
-[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 6 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 7 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
 
 [41m[1m FAIL [22m[49m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mnever opens in a link's address, bare, in <…> or after [text], with the caret mid-draft
-[31m[1mAssertionError[22m: [docs](
-  /files/(:fi)
-): expected { start: 18, query: 'fi' } to be null[39m
+[31m[1mAssertionError[22m: ftp://example.com/(:fi): expected { start: 19, query: 'fi' } to be null[39m
 
 [32m- Expected:[39m
 null
@@ -142,45 +157,56 @@ null
 [31m+ Received:[39m
 {
   "query": "fi",
-  "start": 18,
+  "start": 19,
 }
 
 [36m [2m❯[22m src/lib/emoji-shortcodes.test.ts:[2m72:65[22m[39m
 
 
-[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/6]⎯[22m[39m
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/7]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mopens after an escaped backtick, and stays shut after an open one
+[31m[1mAssertionError[22m: a backtick in a link's address: expected null to deeply equal { start: 14, query: 'fi' }[39m
+
+[32m- Expected:[39m
+{
+  "query": "fi",
+  "start": 14,
+}
+
+[31m+ Received:[39m
+null
+
+[36m [2m❯[22m src/lib/emoji-shortcodes.test.ts:[2m84:71[22m[39m
+    [90m 82|[39m     [34mexpect[39m([34mat[39m([32m"\\` literal :fi"[39m))[33m.[39m[34mtoEqual[39m({ start[33m:[39m [34m11[39m[33m,[39m query[33m:[39m [32m"fi"[39m })[33m;[39m
+    [90m 83|[39m     expect(at("x\\\\\\` :fi"), "an escaped backslash, then an escaped …
+    [90m 84|[39m     expect(at("[ref](/file`) :fi"), "a backtick in a link's address").…
+    [90m   |[39m                                                                       [31m^[39m
+    [90m 85|[39m     for (const text of ["`open :fi", "\\\\`open :fi"]) expect(at(text)…
+    [90m 86|[39m   })[33m;[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/7]⎯[22m[39m
 
 [41m[1m FAIL [22m[49m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves a link's address alone, and turns one in its words or after an escaped backtick
-[31m[1mAssertionError[22m: [docs](
-  /files/(:fire:)
-): expected { …(3) } to be null[39m
+[31m[1mAssertionError[22m: ftp://example.com/(:fire:): expected { Object (text, caret, ...) } to be null[39m
 
 [32m- Expected:[39m
 null
 
 [31m+ Received:[39m
 {
-  "caret": 20,
+  "caret": 21,
   "emoji": "🔥",
-  "text": "[docs](
-  /files/(🔥)
-)",
+  "text": "ftp://example.com/(🔥)",
 }
 
-[36m [2m❯[22m src/lib/emoji-shortcodes.test.ts:[2m155:74[22m[39m
-    [90m153|[39m   it("leaves a link's address alone, and turns one in its words or aft…
-    [90m154|[39m     for (const text of ["<https://example.com/(:fire:)>", "https://exa…
-    [90m155|[39m       expect(convertShortcodeAt(text, text.indexOf(":fire:") + 6), tex…
-    [90m   |[39m                                                                          [31m^[39m
-    [90m156|[39m     }
-    [90m157|[39m     expect(convertShortcodeAt("[ok :fire:](https://x.com)", 10)?.text)…
+[36m [2m❯[22m src/lib/emoji-shortcodes.test.ts:[2m158:74[22m[39m
 
-[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/6]⎯[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/7]⎯[22m[39m
 
 [41m[1m FAIL [22m[49m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick
-[31m[1mAssertionError[22m: [docs](
-  /files/(:fi)
-): expected <div id="_r_5_" …(4)>…(8)</div> to be null[39m
+[31m[1mAssertionError[22m: ftp://example.com/(:fi): expected <div id="_r_5_" …(4)>…(8)</div> to be null[39m
 
 [32m- Expected:[39m
 null
@@ -444,19 +470,12 @@ null
 </div>
 
 [36m [2m❯[22m src/components/Composer.emoji.test.ts:[2m139:28[22m[39m
-    [90m137|[39m     for (const text of ["<https://example.com/(:fi)>", "https://exampl…
-    [90m138|[39m       [34mshow[39m(draft[33m,[39m text[33m,[39m text[33m.[39m[34mindexOf[39m([32m":fi"[39m) [33m+[39m [34m3[39m)[33m;[39m
-    [90m139|[39m       [34mexpect[39m([34mlist[39m()[33m,[39m text)[33m.[39m[34mtoBeNull[39m()[33m;[39m
-    [90m   |[39m                            [31m^[39m
-    [90m140|[39m       [35mconst[39m full [33m=[39m text[33m.[39m[34mreplace[39m([32m":fi"[39m[33m,[39m [32m":fire:"[39m)[33m;[39m
-    [90m141|[39m       type(full.replace(":fire:", ":fire"), "insertText", text.indexOf…
 
-[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/7]⎯[22m[39m
 
 [41m[1m FAIL [22m[49m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick
-[31m[1mAssertionError[22m: [docs](
-  /files/(:fi)
-): expected <div id="_r_a_" …(4)>…(8)</div> to be null[39m
+[31m[1mAssertionError[22m: ftp://example.com/(:fi): expected <div id="_r_a_" …(4)>…(8)</div> to be null[39m
 
 [32m- Expected:[39m
 null
@@ -720,19 +739,12 @@ null
 </div>
 
 [36m [2m❯[22m src/components/Composer.emoji.test.ts:[2m139:28[22m[39m
-    [90m137|[39m     for (const text of ["<https://example.com/(:fi)>", "https://exampl…
-    [90m138|[39m       [34mshow[39m(draft[33m,[39m text[33m,[39m text[33m.[39m[34mindexOf[39m([32m":fi"[39m) [33m+[39m [34m3[39m)[33m;[39m
-    [90m139|[39m       [34mexpect[39m([34mlist[39m()[33m,[39m text)[33m.[39m[34mtoBeNull[39m()[33m;[39m
-    [90m   |[39m                            [31m^[39m
-    [90m140|[39m       [35mconst[39m full [33m=[39m text[33m.[39m[34mreplace[39m([32m":fi"[39m[33m,[39m [32m":fire:"[39m)[33m;[39m
-    [90m141|[39m       type(full.replace(":fire:", ":fire"), "insertText", text.indexOf…
 
-[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/7]⎯[22m[39m
 
 [41m[1m FAIL [22m[49m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick
-[31m[1mAssertionError[22m: [docs](
-  /files/(:fi)
-): expected <div id="_r_f_" …(4)>…(8)</div> to be null[39m
+[31m[1mAssertionError[22m: ftp://example.com/(:fi): expected <div id="_r_f_" …(4)>…(8)</div> to be null[39m
 
 [32m- Expected:[39m
 null
@@ -996,19 +1008,12 @@ null
 </div>
 
 [36m [2m❯[22m src/components/Composer.emoji.test.ts:[2m139:28[22m[39m
-    [90m137|[39m     for (const text of ["<https://example.com/(:fi)>", "https://exampl…
-    [90m138|[39m       [34mshow[39m(draft[33m,[39m text[33m,[39m text[33m.[39m[34mindexOf[39m([32m":fi"[39m) [33m+[39m [34m3[39m)[33m;[39m
-    [90m139|[39m       [34mexpect[39m([34mlist[39m()[33m,[39m text)[33m.[39m[34mtoBeNull[39m()[33m;[39m
-    [90m   |[39m                            [31m^[39m
-    [90m140|[39m       [35mconst[39m full [33m=[39m text[33m.[39m[34mreplace[39m([32m":fi"[39m[33m,[39m [32m":fire:"[39m)[33m;[39m
-    [90m141|[39m       type(full.replace(":fire:", ":fire"), "insertText", text.indexOf…
 
-[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/6]⎯[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/7]⎯[22m[39m
 
 [41m[1m FAIL [22m[49m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick
-[31m[1mAssertionError[22m: [docs](
-  /files/(:fi)
-): expected <div id="_r_k_" …(4)>…(8)</div> to be null[39m
+[31m[1mAssertionError[22m: ftp://example.com/(:fi): expected <div id="_r_k_" …(4)>…(8)</div> to be null[39m
 
 [32m- Expected:[39m
 null
@@ -1272,19 +1277,14 @@ null
 </div>
 
 [36m [2m❯[22m src/components/Composer.emoji.test.ts:[2m139:28[22m[39m
-    [90m137|[39m     for (const text of ["<https://example.com/(:fi)>", "https://exampl…
-    [90m138|[39m       [34mshow[39m(draft[33m,[39m text[33m,[39m text[33m.[39m[34mindexOf[39m([32m":fi"[39m) [33m+[39m [34m3[39m)[33m;[39m
-    [90m139|[39m       [34mexpect[39m([34mlist[39m()[33m,[39m text)[33m.[39m[34mtoBeNull[39m()[33m;[39m
-    [90m   |[39m                            [31m^[39m
-    [90m140|[39m       [35mconst[39m full [33m=[39m text[33m.[39m[34mreplace[39m([32m":fi"[39m[33m,[39m [32m":fire:"[39m)[33m;[39m
-    [90m141|[39m       type(full.replace(":fire:", ":fire"), "insertText", text.indexOf…
 
-[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/7]⎯[22m[39m
 
 
 [2m Test Files [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m2 passed[39m[22m[90m (4)[39m
-[2m      Tests [22m [1m[31m6 failed[39m[22m[2m | [22m[1m[32m69 passed[39m[22m[90m (75)[39m
-[2m   Start at [22m 17:50:22
-[2m   Duration [22m 6.20s[2m (transform 2.54s, setup 2.39s, import 2.02s, tests 1.09s, environment 184ms)[22m
+[2m      Tests [22m [1m[31m7 failed[39m[22m[2m | [22m[1m[32m68 passed[39m[22m[90m (75)[39m
+[2m   Start at [22m 17:58:39
+[2m   Duration [22m 5.79s[2m (transform 2.52s, setup 1.99s, import 1.99s, tests 1.12s, environment 182ms)[22m
 
 exit 1

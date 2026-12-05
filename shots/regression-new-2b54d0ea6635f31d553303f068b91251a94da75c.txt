@@ -4,39 +4,39 @@
 [90mstderr[2m | unknown test
 [22m[39mImporting from "vitest/runners" is deprecated since Vitest 4.1. Please use "vitest" instead.
 
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 86[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mturns a typed :fire: into 🔥[32m 34[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mleaves a code block in a quote or a list item alone[32m 69[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 41[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 93[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 22[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mturns a typed :fire: into 🔥[32m 18[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mleaves a code block in a quote or a list item alone[32m 52[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 30[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 71[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 15[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 87[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mturns a typed :fire: into 🔥[32m 33[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mleaves a code block in a quote or a list item alone[32m 70[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 42[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a one-to-one chat'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 137[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 24[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mturns a typed :fire: into 🔥[32m 17[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mleaves a code block in a quote or a list item alone[32m 45[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 34[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a bot\'s thread'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 101[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 22[2mms[22m[39m
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mturns a typed :fire: into 🔥[32m 10[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mleaves a code block in a quote or a list item alone[32m 31[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 17[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 52[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 14[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mturns a typed :fire: into 🔥[32m 11[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mleaves a code block in a quote or a list item alone[32m 30[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 20[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 45[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mmoves with the arrows and Tab, and Enter puts in the highlighted one[32m 34[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mleaves a code block in a quote or a list item alone[32m 28[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 18[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 68[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22moffers 🔥 for :fi, and Enter puts it in without sending[32m 13[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mturns a typed :fire: into 🔥[32m 15[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mleaves a code block in a quote or a list item alone[32m 29[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mnever opens for 10:30, https://x or `a:b`[32m 18[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in 'a room\'s thread'[2m > [22mleaves a link's address alone with the caret mid-draft, and opens in prose and after an escaped backtick[32m 64[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mmoves with the arrows and Tab, and Enter puts in the highlighted one[32m 36[2mms[22m[39m
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mtells a screen reader which row is highlighted while the focus stays in the box[32m 29[2mms[22m[39m
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mhangs from the caret's line when the shortcode wraps past the colon's line[32m 26[2mms[22m[39m
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mEsc shuts it and keeps the typed words[32m 21[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mkeeps the words after the shortcode, by Enter or a click[32m 32[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mstays shut with the caret inside a word, so Enter keeps the word whole[32m 11[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mturns :fire: into 🔥 when the closing colon is typed over a selection[32m 9[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mleaves a pasted closing colon as text[32m 13[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mleaves an undone or redone closing colon as text[32m 19[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mopens and converts in prose after a code block[32m 47[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22ma click puts the emoji in[32m 15[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mputs the emoji used most first, remembered on this device[32m 22[2mms[22m[39m
- [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mstays shut while the @ list is open[32m 20[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mkeeps the words after the shortcode, by Enter or a click[32m 31[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mstays shut with the caret inside a word, so Enter keeps the word whole[32m 13[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mturns :fire: into 🔥 when the closing colon is typed over a selection[32m 11[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mleaves a pasted closing colon as text[32m 15[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mleaves an undone or redone closing colon as text[32m 22[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mopens and converts in prose after a code block[32m 48[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22ma click puts the emoji in[32m 21[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mputs the emoji used most first, remembered on this device[32m 24[2mms[22m[39m
+ [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list's keys and clicks[2m > [22mstays shut while the @ list is open[32m 19[2mms[22m[39m
  [32m✓[39m src/components/Composer.emoji.test.ts[2m > [22mthe : list in the phone layout[2m > [22mputs 🔥 in for :fi[32m 18[2mms[22m[39m
 DOMException [AbortError]: The operation was aborted.
     at Fetch.onAsyncTaskManagerAbort (file:///home/runner/work/seira/seira/app/node_modules/.pnpm/happy-dom@21.0.4/node_modules/happy-dom/lib/fetch/Fetch.js:546:23)
@@ -96,18 +96,18 @@ DOMException [AbortError]: The operation was aborted.
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mopens in prose the chat shows outside a code block[32m 1[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mstays shut with the caret inside a word, so a pick never leaves half of it[32m 1[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mnever opens in a link's address, bare, in <…> or after [text], with the caret mid-draft[32m 7[2mms[22m[39m
- [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mopens after an escaped backtick, and stays shut after an open one[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mopens after an escaped backtick, and stays shut after an open one[32m 2[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mwhen : opens the emoji list[2m > [22mstops at a line break inside the query[32m 0[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22moffers 🔥 first for :fi[32m 1[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22mmatches the shortcode name and common aliases[32m 3[2mms[22m[39m
- [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22mputs a match at a word inside a name before a match anywhere else[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22mputs a match at a word inside a name before a match anywhere else[32m 2[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22mputs the emoji used most first[32m 1[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22moffers at most eight, and nothing for an unknown name[32m 1[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22mthe emoji the list offers[2m > [22mhas one emoji per code[32m 13[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mturns :fire: into 🔥 and puts the caret after it[32m 1[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves everything else alone[32m 0[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves a code block in a quote alone[32m 1[2mms[22m[39m
- [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves a code block in a list item alone[32m 1[2mms[22m[39m
+ [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves a code block in a list item alone[32m 2[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mleaves a link's address alone, and turns one in its words or after an escaped backtick[32m 3[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mturns a shortcode in prose outside a code block into its emoji[32m 1[2mms[22m[39m
  [32m✓[39m src/lib/emoji-shortcodes.test.ts[2m > [22ma typed :shortcode:[2m > [22mknows a closing colon was just put in at the caret, typed or over a selection[32m 0[2mms[22m[39m
@@ -135,7 +135,7 @@ DOMException [AbortError]: The operation was aborted.
 
 [2m Test Files [22m [1m[32m4 passed[39m[22m[90m (4)[39m
 [2m      Tests [22m [1m[32m75 passed[39m[22m[90m (75)[39m
-[2m   Start at [22m 17:50:29
-[2m   Duration [22m 5.85s[2m (transform 2.55s, setup 2.01s, import 2.00s, tests 1.16s, environment 178ms)[22m
+[2m   Start at [22m 17:58:45
+[2m   Duration [22m 5.92s[2m (transform 2.50s, setup 1.96s, import 2.00s, tests 1.29s, environment 177ms)[22m
 
 exit 0
