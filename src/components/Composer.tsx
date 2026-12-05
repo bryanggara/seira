@@ -39,7 +39,7 @@ import {
 import { DEVS_CHOICE, MentionMenu, teammateChoices, type MentionChoice } from "./MentionMenu"; import { useTeammates } from "@/state/team-people"; import { hiddenFromSidebar, useViewerEmail } from "@/lib/default-bot"; import { useMayAct } from "./SharedQueueLine";
 import { todoSlashCommand, useTodoCommand } from "./todo/TodoCommand";
 import { SlashCommandMenu } from "./SlashCommandMenu";
-import { MentionTextarea } from "./MentionTextarea";
+import { MentionTextarea } from "./MentionTextarea"; import { EmojiMenu, useEmojiShortcodes } from "./EmojiMenu";
 import { ComposerAttachments, pathForFile } from "./ComposerAttachments";
 import { PointedChips } from "./app/PointedChips"; import { SetupRequestChip, setupRequestPlaceholder } from "./SetupOffer";
 import { takePointedChips } from "@/lib/pointed-chips";
@@ -351,6 +351,7 @@ export function Composer({
   }, [mention, dismissedAt, bots, bot?.id, group, members, teammates, viewer, mentionTools]);
   const mentionEveryoneCount = (members ?? []).filter((member) => !member.hidden).length;
   const mentionPickerOpen = candidates.length > 0;
+  const emoji = useEmojiShortcodes({ text, caret, blocked: commandPickerOpen || mentionPickerOpen, inputRef, onEdit: (next, at) => { editText(next); setCaret(at); } });
   const commandMotion = useMenuMotion(commandPickerOpen);
   const mentionMotion = useMenuMotion(mentionPickerOpen);
 
@@ -787,6 +788,7 @@ export function Composer({
           onPick={pickCommand} onHighlight={setHighlight} />
         <MentionMenu listRef={mentionListRef} motion={mentionMotion} choices={candidates} highlight={highlight}
           everyoneCount={mentionEveryoneCount} onPick={pickMention} onHighlight={setHighlight} />
+        <EmojiMenu {...emoji.menu} />
         {approval && (
           <div className={cn("mb-2 overflow-hidden rounded-[18px]", advanced ? ELEVATED_FLOAT : ELEVATED_CARD)}>
             <PendingApprovalPanel
@@ -881,10 +883,10 @@ export function Composer({
           dir="auto"
           rows={1}
           value={text}
+          {...emoji.input}
           onChange={(e) => {
             if (recording) stopDictation();
-            editText(e.target.value);
-            setCaret(e.target.selectionStart ?? e.target.value.length);
+            emoji.change(e.target.value, e.target.selectionStart ?? e.target.value.length, (e.nativeEvent as Partial<InputEvent>).inputType);
             setDismissedAt(null);
             setDismissedSlashAt(null);
           }}
@@ -895,6 +897,7 @@ export function Composer({
             // An input method's confirming Enter and arrows pick its own candidates, not a mention or command.
             if (imeComposing(e.nativeEvent)) return;
             if (runComposerFormat(e, text, (edit) => { editText(edit.text); setCaret(edit.end); })) return;
+            if (emoji.keyDown(e)) return;
             if (commandPickerOpen) {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
