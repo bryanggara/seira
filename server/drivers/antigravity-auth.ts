@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 
 import { botBox } from "../bot-box/box.ts";
 import type { BoxRelay } from "../bot-box/relay.ts";
-import type { ProviderAuthenticationStart, ProviderAuthenticationStatus } from "../contracts.ts";
+import type { ProviderAuthenticationAcceptance, ProviderAuthenticationStart, ProviderAuthenticationStatus } from "../contracts.ts";
 import {
   AntigravityAcpClient,
   STARTUP_TIMEOUT_MS,
@@ -59,6 +59,13 @@ interface AuthFlow {
 export class AntigravityAuthController {
   private flow: AuthFlow | null = null;
   private ended: ProviderAuthenticationStatus | null = null;
+  /** The runtime's success for this sign-in (`flowId` null for one it finished at once) that the browser session which
+   * started it has not taken yet, until when it may, and the runtime that signed in. Cancelling or starting again drops
+   * it. */
+  private unaccepted: { flowId: string | null; expiresAt: number; runtime: AntigravityRuntime } | null = null;
+  /** The sign-in the browser session took last, so reading it again changes nothing. Starting again drops it. */
+  private taken: { flowId: string | null } | null = null;
+  /** The runtime finished signing in. That alone does not make the account signed in: the browser has to take it. */
   private readonly onSignedIn: () => void;
 
   constructor(onSignedIn: () => void = () => {}) {
@@ -67,6 +74,7 @@ export class AntigravityAuthController {
 
   async start(runtime: AntigravityRuntime, profile: AntigravityProfile): Promise<ProviderAuthenticationStart> {
     this.cancel();
+    this.taken = null;
     let foundUrl!: (value: ReturnType<typeof parseAntigravityAuthorizationUrl>) => void;
     let failUrl!: (error: Error) => void;
     const urlPromise = new Promise<ReturnType<typeof parseAntigravityAuthorizationUrl>>((resolveUrl, reject) => {
@@ -106,6 +114,7 @@ export class AntigravityAuthController {
       });
       if (outcome.kind === "done") {
         closeAll();
+        this.unaccepted = { flowId: null, expiresAt, runtime };
         this.onSignedIn();
         return { phase: "succeeded", flowId: null, authorizationUrl: null, expiresAt: null };
       }
@@ -115,7 +124,9 @@ export class AntigravityAuthController {
         relay,
         completed: authenticated.then(
           () => {
-            if (this.end(flow, "succeeded")) this.onSignedIn();
+            if (!this.end(flow, "succeeded")) return;
+            this.unaccepted = { flowId: flow.id, expiresAt: flow.expiresAt, runtime };
+            this.onSignedIn();
           },
           (error) => {
             const { phase, message } = failureLine(error);
@@ -159,7 +170,16 @@ export class AntigravityAuthController {
         expiresAt: new Date(flow.expiresAt).toISOString(),
       };
     }
-    if (this.ended?.flowId === flowId) return { ...this.ended };
+    const ended = this.ended;
+    if (ended && ended.flowId === flowId) {
+      const unaccepted = this.unaccepted;
+      if (ended.phase !== "succeeded" || !unaccepted || unaccepted.flowId !== flowId || Date.now() < unaccepted.expiresAt) return { ...ended };
+      // The runtime finished in time, but the browser came back for it too late.
+      this.unaccepted = null;
+      const expired: ProviderAuthenticationStatus = { phase: "expired", flowId, authorizationUrl: null, expiresAt: null, message: EXPIRED };
+      this.ended = expired;
+      return { ...expired };
+    }
     return { phase: "expired", flowId, authorizationUrl: null, expiresAt: null, message: EXPIRED };
   }
 
@@ -180,7 +200,33 @@ export class AntigravityAuthController {
     await flow.completed;
   }
 
+  /** The browser session that started the sign-in takes the runtime's success, and the runtime that signed in: accepted
+   * once and only before it expires; already for the one taken before. One taken too late reads expired from then on. */
+  accept(flowId: string | null): { acceptance: "accepted"; runtime: AntigravityRuntime } | { acceptance: Exclude<ProviderAuthenticationAcceptance, "accepted"> } {
+    const unaccepted = this.unaccepted;
+    if (unaccepted && unaccepted.flowId === flowId && Date.now() < unaccepted.expiresAt) {
+      this.unaccepted = null;
+      this.taken = { flowId };
+      return { acceptance: "accepted", runtime: unaccepted.runtime };
+    }
+    if (!unaccepted && this.taken && this.taken.flowId === flowId) return { acceptance: "already" };
+    if (unaccepted && unaccepted.flowId === flowId) {
+      this.unaccepted = null;
+      if (this.ended?.phase === "succeeded" && this.ended.flowId === flowId) {
+        this.ended = { phase: "expired", flowId, authorizationUrl: null, expiresAt: null, message: EXPIRED };
+      }
+    }
+    return { acceptance: "rejected" };
+  }
+
   cancel(): void {
+    const unaccepted = this.unaccepted;
+    this.unaccepted = null;
+    // A success the runtime gave but the browser has not taken yet ends cancelled too; one it took keeps reading succeeded.
+    const ended = this.ended;
+    if (unaccepted && ended && ended.phase === "succeeded" && ended.flowId === unaccepted.flowId) {
+      this.ended = { phase: "cancelled", flowId: ended.flowId, authorizationUrl: null, expiresAt: null, message: CANCELLED };
+    }
     const flow = this.flow;
     if (!flow || !this.end(flow, "cancelled", CANCELLED)) return;
     flow.client.close();
