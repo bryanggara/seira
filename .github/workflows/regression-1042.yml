@@ -1,6 +1,7 @@
 # Before/after run of server/request-failure.test.ts for seira-bot/seira#1042. Lives only on this evidence branch of the
 # fork; it never goes into a pull request. "Before" is the router catch as it was on upstream main b659b700a, moved
-# unchanged into request-failure.ts (evidence-1042/request-failure.before.ts); "after" is the fix commit as pushed.
+# unchanged into request-failure.ts (evidence-1042/request-failure.before.ts); "b60659e" is the request-failure.ts of the
+# revision review turned back (evidence-1042/request-failure.b60659e.ts); "after" is the fix commit as pushed.
 name: regression-1042
 
 on:
@@ -17,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      FIX_SHA: 031283ce3c3d335567f3f3c7553156ebf04c3e77
+      FIX_SHA: 65f92af9f5d598c93121c4f5132eb0fa46c70504
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,7 +39,7 @@ jobs:
           cache-dependency-path: app/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
         working-directory: app
-      - name: Run the new tests on the old catch, then on the fix
+      - name: Run the new tests on the old catch, on b60659e, then on the fix
         working-directory: app
         env:
           LOGS: ${{ github.workspace }}/logs
@@ -46,17 +47,20 @@ jobs:
           mkdir -p "$LOGS"
           test=server/request-failure.test.ts
           git rev-parse HEAD
-          cp ../.evidence/evidence-1042/request-failure.before.ts server/request-failure.ts
-          git diff --stat
           set +e
-          pnpm exec vitest run $test --reporter=verbose > "$LOGS/regression-old.txt" 2>&1
-          echo "exit $?" >> "$LOGS/regression-old.txt"
-          git checkout HEAD -- server/request-failure.ts
+          for variant in before b60659e; do
+            cp ../.evidence/evidence-1042/request-failure.$variant.ts server/request-failure.ts
+            git diff --stat
+            pnpm exec vitest run $test --reporter=verbose > "$LOGS/regression-$variant.txt" 2>&1
+            echo "exit $?" >> "$LOGS/regression-$variant.txt"
+            git checkout HEAD -- server/request-failure.ts
+          done
           git status --short
           pnpm exec vitest run $test --reporter=verbose > "$LOGS/regression-new-$FIX_SHA.txt" 2>&1
           new=$?
           echo "exit $new" >> "$LOGS/regression-new-$FIX_SHA.txt"
-          echo "===== old catch"; cat "$LOGS/regression-old.txt"
+          echo "===== old catch"; cat "$LOGS/regression-before.txt"
+          echo "===== b60659e"; cat "$LOGS/regression-b60659e.txt"
           echo "===== fix $FIX_SHA"; cat "$LOGS/regression-new-$FIX_SHA.txt"
           exit $new
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
