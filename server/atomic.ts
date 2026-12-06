@@ -66,6 +66,14 @@ export function writeFileAtomic(path: string, data: string | Uint8Array, options
 
 const tempPathFor = (path: string): string => `${path}.${process.pid}.${randomUUID()}.tmp`;
 
+/** Errors writeFileAtomic threw. Node gives a refused open the same error (`open`, EACCES) whether the file was opened to
+ * read or to write, so this is how a request's reply tells a failed save from a failed read (server/request-failure.ts). */
+const failedSaves = new WeakSet<object>();
+
+export function isFailedSave(error: unknown): boolean {
+  return typeof error === "object" && error !== null && failedSaves.has(error);
+}
+
 function writeWhole(path: string, data: string | Uint8Array, options: AtomicWriteOptions): void {
   const tmp = tempPathFor(path);
   let fd: number | null = null;
@@ -88,6 +96,7 @@ function writeWhole(path: string, data: string | Uint8Array, options: AtomicWrit
       unlinkSync(tmp);
     } catch {
     }
+    if (typeof e === "object" && e !== null) failedSaves.add(e);
     throw e;
   }
 }
