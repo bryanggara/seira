@@ -1,0 +1,67 @@
+# Before/after run of server/request-failure.test.ts for seira-bot/seira#1042. Lives only on this evidence branch of the
+# fork; it never goes into a pull request. "Before" is the router catch as it was on upstream main b659b700a, moved
+# unchanged into request-failure.ts (evidence-1042/request-failure.before.ts); "after" is the fix commit as pushed.
+name: regression-1042
+
+on:
+  push:
+    branches: [evidence/1042-regression]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: request-failure tests on the old and new catch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FIX_SHA: 031283ce3c3d335567f3f3c7553156ebf04c3e77
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .evidence
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.FIX_SHA }}
+          path: app
+          persist-credentials: false
+      - uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3 # v6.0.10
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: app
+      - name: Run the new tests on the old catch, then on the fix
+        working-directory: app
+        env:
+          LOGS: ${{ github.workspace }}/logs
+        run: |
+          mkdir -p "$LOGS"
+          test=server/request-failure.test.ts
+          git rev-parse HEAD
+          cp ../.evidence/evidence-1042/request-failure.before.ts server/request-failure.ts
+          git diff --stat
+          set +e
+          pnpm exec vitest run $test --reporter=verbose > "$LOGS/regression-old.txt" 2>&1
+          echo "exit $?" >> "$LOGS/regression-old.txt"
+          git checkout HEAD -- server/request-failure.ts
+          git status --short
+          pnpm exec vitest run $test --reporter=verbose > "$LOGS/regression-new-$FIX_SHA.txt" 2>&1
+          new=$?
+          echo "exit $new" >> "$LOGS/regression-new-$FIX_SHA.txt"
+          echo "===== old catch"; cat "$LOGS/regression-old.txt"
+          echo "===== fix $FIX_SHA"; cat "$LOGS/regression-new-$FIX_SHA.txt"
+          exit $new
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: regression-1042
+          path: logs/
+          retention-days: 30
