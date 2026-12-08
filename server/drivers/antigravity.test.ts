@@ -270,7 +270,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       const flow = await controller.start(runtime, profile);
       const redirect = new URL(flow.authorizationUrl!).searchParams.get("redirect_uri")!;
       await controller.complete(flow.flowId!, `${redirect}?state=fixture&code=pasted`);
-      expect(await antigravityProfileAuthenticated(profile)).toBe(true);
+      expect(existsSync(profile.tokenPath)).toBe(true);
       expect(signedIn).toHaveBeenCalledOnce();
     } finally {
       controller.cancel();
@@ -296,7 +296,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       const redirect = new URL(new URL(flow.authorizationUrl!).searchParams.get("redirect_uri")!);
       await controller.complete(flow.flowId!, `${redirect.href}?state=fixture&code=pasted`);
       expect(reach).toHaveBeenCalledWith(Number(redirect.port));
-      expect(await antigravityProfileAuthenticated(profile)).toBe(true);
+      expect(existsSync(profile.tokenPath)).toBe(true);
       await vi.waitFor(() => expect(existsSync(relay.socketPath)).toBe(false));
     } finally {
       controller.cancel();
@@ -858,6 +858,24 @@ describe("Antigravity driver over shared ACP", () => {
     expect(antigravityPermissionMode(true, "edits")).toBe("yolo");
   });
 
+  it("picks each approval's mode from the modes a session offers, and never a stronger one", () => {
+    const official = ["default", "yolo", "auto_edit"];
+    const cli = ["default", "accept-edits", "auto", "plan"];
+    expect(antigravityPermissionMode(false, "full", official)).toBe("yolo");
+    expect(antigravityPermissionMode(false, "edits", official)).toBe("auto_edit");
+    expect(antigravityPermissionMode(false, "ask", official)).toBe("default");
+    expect(antigravityPermissionMode(true, "ask", cli)).toBe("auto");
+    expect(antigravityPermissionMode(false, "full", cli)).toBe("auto");
+    expect(antigravityPermissionMode(false, "edits", cli)).toBe("accept-edits");
+    expect(antigravityPermissionMode(false, "auto", cli)).toBe("default");
+    expect(antigravityPermissionMode(false, "ask", cli)).toBe("default");
+    expect(antigravityPermissionMode(false, "full", ["default", "plan"])).toBe("default");
+    expect(antigravityPermissionMode(false, "edits", ["default"])).toBe("default");
+    expect(antigravityPermissionMode(false, "ask", ["plan"])).toBeNull();
+    expect(antigravityPermissionMode(true, undefined, ["yolo"])).toBe("yolo");
+    expect(antigravityPermissionMode(false, "ask", ["yolo", "auto"])).toBeNull();
+  });
+
   it("returns staging failures as rejected promises before dispatch", async () => {
     const fake = fakeRuntime();
     instance = await AntigravityDriver.create({
@@ -1249,6 +1267,115 @@ describe("Antigravity driver over shared ACP", () => {
     expect(recorder.events.some(
       (event) => event.type === "runtime.error" && /did not apply yolo permission mode/u.test(event.message),
     )).toBe(true);
+  });
+
+  it("sends the session's own name for each approval mode", async () => {
+    ensureDirs();
+    const fake = fakeRuntime();
+    const dump = join(fake.directory, "dump.json");
+    const instanceId = "antigravity-cli-modes";
+    const tokenDirectory = join(antigravityProfileDirectory(instanceId), "antigravity-acp");
+    mkdirSync(tokenDirectory, { recursive: true });
+    writeFileSync(join(tokenDirectory, "acp_token.json"), "{}", { mode: 0o600 });
+    instance = await AntigravityDriver.create({
+      instanceId,
+      displayName: "Antigravity",
+      environment: {
+        FAKE_ACP_AUTH_METHOD: "oauth-personal",
+        FAKE_ACP_MODELS: "gemini-3.8-flash",
+        FAKE_ACP_MODES: "default,accept-edits,auto,plan",
+        FAKE_ACP_DUMP: dump,
+      },
+      enabled: true,
+      config: { cli: fake.executable, fullAuto: false },
+    });
+    recorder = recordEvents(instance.adapter);
+    const sequence = [["full", "auto"], ["edits", "accept-edits"], ["auto", "default"], ["full", "auto"], ["ask", "default"]] as const;
+    for (const [index, [approvalMode]] of sequence.entries()) {
+      const { turnId } = await instance.adapter.sendTurn({
+        threadId: "thread-cli-modes",
+        text: `turn ${index}`,
+        approvalMode,
+        model: "gemini-3.8-flash",
+        cwd: fake.directory,
+        ...(index ? { resumeCursor: "fake-acp-session" } : {}),
+      });
+      expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId)).toMatchObject({ ok: true });
+    }
+    expect(readFileSync(`${dump}.prompts.jsonl`, "utf8").trim().split("\n").map((line) => JSON.parse(line).mode))
+      .toEqual(sequence.map(([, native]) => native));
+  });
+
+  async function runFullAccessTurn(instanceId: string, environment: Record<string, string>) {
+    ensureDirs();
+    const fake = fakeRuntime();
+    const requestFile = join(fake.directory, "config-requests.jsonl");
+    const rpcFile = join(fake.directory, "rpc.jsonl");
+    const tokenDirectory = join(antigravityProfileDirectory(instanceId), "antigravity-acp");
+    mkdirSync(tokenDirectory, { recursive: true });
+    writeFileSync(join(tokenDirectory, "acp_token.json"), "{}", { mode: 0o600 });
+    instance = await AntigravityDriver.create({
+      instanceId,
+      displayName: "Antigravity",
+      environment: {
+        FAKE_ACP_AUTH_METHOD: "oauth-personal",
+        FAKE_ACP_MODELS: "gemini-3.8-flash-high",
+        FAKE_ACP_CONFIG_REQUEST_FILE: requestFile,
+        FAKE_ACP_RPC_APPEND_FILE: rpcFile,
+        ...environment,
+      },
+      enabled: true,
+      config: { cli: fake.executable, fullAuto: true },
+    });
+    recorder = recordEvents(instance.adapter);
+    const { turnId } = await instance.adapter.sendTurn({ threadId: `thread-${instanceId}`, text: "hello", cwd: fake.directory });
+    const completed = await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId);
+    const lines = (file: string) => existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
+    return {
+      completed,
+      errors: recorder.events.flatMap((event) => event.type === "runtime.error" ? [event.message] : []),
+      modeRequests: lines(requestFile).filter((request) => request.configId === "mode").map((request) => request.value),
+      prompted: lines(rpcFile).some((request) => request.method === "session/prompt"),
+    };
+  }
+
+  const NO_USABLE_MODE: Array<{ session: string; environment: Record<string, string>; error: RegExp }> = [
+    { session: "offers no mode for the approval", environment: { FAKE_ACP_MODES: "plan" }, error: /offers no permission mode for full access/u },
+    {
+      session: "advertises the mode setting with no options",
+      environment: { FAKE_ACP_MODES: "default,yolo", FAKE_ACP_MODE_OPTIONS: "[]" },
+      error: /no mode Seira can read/u,
+    },
+    {
+      session: "advertises modes in a shape without readable values",
+      environment: {
+        FAKE_ACP_MODES: "default,yolo",
+        FAKE_ACP_MODE_OPTIONS: JSON.stringify([{ id: "default", label: "Default" }, "yolo", { options: "yolo" }]),
+      },
+      error: /no mode Seira can read/u,
+    },
+  ];
+
+  it.each(NO_USABLE_MODE)("fails the turn before any mode or prompt request when the session $session", async ({ environment, error }) => {
+    const run = await runFullAccessTurn("antigravity-no-usable-mode", environment);
+    expect(run.completed).toMatchObject({ ok: false });
+    expect(run.errors.some((message) => error.test(message))).toBe(true);
+    expect(run.modeRequests).toEqual([]);
+    expect(run.prompted).toBe(false);
+  });
+
+  it("reads modes the session lists in an ACP option group", async () => {
+    const run = await runFullAccessTurn("antigravity-grouped-modes", {
+      FAKE_ACP_MODES: "default,accept-edits,auto",
+      FAKE_ACP_MODE_OPTIONS: JSON.stringify([{
+        group: "permissions",
+        name: "Permissions",
+        options: [{ value: "default", name: "Default" }, { value: "accept-edits", name: "Accept edits" }, { value: "auto", name: "Auto" }],
+      }]),
+    });
+    expect(run.completed).toMatchObject({ ok: true });
+    expect(run.modeRequests).toEqual(["auto"]);
+    expect(run.prompted).toBe(true);
   });
 
   it("succeeds when ACP server does not advertise the mode config option", async () => {

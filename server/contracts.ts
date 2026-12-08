@@ -511,6 +511,10 @@ export interface ProviderAuthenticationStatus extends Omit<ProviderAuthenticatio
   message?: string;
 }
 
+/** What taking a sign-in's success did: `accepted` the first time, `already` when the same sign-in was taken before,
+ * `rejected` when it no longer holds (it expired or was cancelled meanwhile), so it does not count. */
+export type ProviderAuthenticationAcceptance = "accepted" | "already" | "rejected";
+
 export interface ModelCatalog {
   default: string;
   options: Array<{
@@ -670,6 +674,11 @@ export interface ProviderInstance {
   readonly getAuthentication?: (flowId: string) => Promise<ProviderAuthenticationStatus>;
   readonly completeAuthentication?: (flowId: string, callbackUrl: string) => Promise<void>;
   readonly cancelAuthentication?: () => Promise<void>;
+  /** The browser session that started this sign-in, still live, takes its success while it still owns it: `flowId` is
+   * the status's, null when the start itself succeeded. Not called for a sign-in that session lost or replaced. The
+   * provider checks that its result still holds and says so: only `accepted` announces the sign-in, and `rejected`
+   * reads as expired. */
+  readonly authenticationAccepted?: (flowId: string | null) => ProviderAuthenticationAcceptance;
   /** Remove the provider CLI's stored sign-in on this server; never touches another instance's home. */
   readonly signOut?: () => Promise<void>;
   readonly adapter: ProviderAdapter;

@@ -336,7 +336,8 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
     const authStatus = /^\/api\/instances\/([\w.-]+)\/auth\/status$/.exec(path);
     if (method === "GET" && authStatus) {
       res.setHeader("cache-control", "no-store");
-      const state = await providerAuthSessions.status(authStatus[1], auth.kind === "session" ? auth.session.id : "loopback", url.searchParams.get("flowId") ?? "");
+      const live = () => auth.kind !== "session" || sessions.isLive(auth.session.id);
+      const state = await providerAuthSessions.status(authStatus[1], auth.kind === "session" ? auth.session.id : "loopback", url.searchParams.get("flowId") ?? "", live);
       // A finished device sign-in changed what the engine reports; the page reads the engines next.
       if (state.phase !== "waiting") registry.forgetSnapshots();
       return json(res, 200, { auth: state });
@@ -349,6 +350,8 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
       const instanceId = instanceAction[1];
       const action = instanceAction[2];
       const owner = auth.kind === "session" ? auth.session.id : "loopback";
+      // Checked before the provider is asked and again when it answers: a session that ended takes nothing.
+      const live = () => auth.kind !== "session" || sessions.isLive(auth.session.id);
       if (action.startsWith("auth/")) res.setHeader("cache-control", "no-store");
       try {
         if (action === "check") {
@@ -388,13 +391,8 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
             }
             return json(res, 403, { error: "Continue with ChatGPT on the computer running Seira. Hosted Pro sign-in requires OpenAI's hosted-app approval." });
           }
-          const started = await providerAuthSessions.start(instance, owner);
+          const started = await providerAuthSessions.start(instance, owner, live);
           if (started.phase === "succeeded") registry.forgetSnapshots();
-          // Revocation can arrive while the CLI is obtaining a device code.
-          if (auth.kind === "session" && !sessions.isLive(auth.session.id)) {
-            providerAuthSessions.revokeOwner(owner);
-            return json(res, 401, { error: "Your session ended. Start a new sign-in." });
-          }
           return json(res, 200, { auth: started });
         }
         if (action === "auth/sign-out") {
@@ -410,7 +408,7 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
           // `code` for a pasted sign-in code (Claude), `callbackUrl` for a browser callback
           const callbackUrl = typeof body?.callbackUrl === "string" ? body.callbackUrl : typeof body?.code === "string" ? body.code : "";
           if (!flowId || !callbackUrl) return json(res, 400, { error: "flowId and a code or callbackUrl are required" });
-          await providerAuthSessions.complete(instanceId, owner, flowId, callbackUrl);
+          await providerAuthSessions.complete(instanceId, owner, flowId, callbackUrl, live);
           registry.forgetSnapshots();
           return json(res, 200, { ok: true });
         }
