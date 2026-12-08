@@ -10,5 +10,5 @@ export function prepareStartupDataDir(): void {
     migrateLegacyData({ home: dataHome(), dataDir: DATA_DIR });
     dataFormatAtStart("check", DATA_DIR, serverVersion());
     ensureDirs();
-  });
+  }, DATA_DIR);
 }

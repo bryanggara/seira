@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -11,6 +11,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { acquireDataDirLease, acquireDataDirLeaseOrExit, releaseOnceAtExit, runningServerLine } from "./data-dir-lease.ts";
 
 const MODULE_URL = pathToFileURL(join(process.cwd(), "server", "data-dir-lease.ts")).href;
+const DATA_DIR_MODULE_URL = pathToFileURL(join(process.cwd(), "server", "data-dir.ts")).href;
+const STARTUP_MODULE_URL = pathToFileURL(join(process.cwd(), "server", "data-dir-startup.ts")).href;
 const dirs: string[] = [];
 
 function tempDataDir(): string {
@@ -19,14 +21,14 @@ function tempDataDir(): string {
   return dir;
 }
 
-function leaseWorker(source: string) {
+function leaseWorker(source: string, env: NodeJS.ProcessEnv = process.env) {
   const child = spawn(process.execPath, [
     "--no-warnings",
     "--experimental-strip-types",
     "--input-type=module",
     "--eval",
     source,
-  ], { stdio: ["pipe", "pipe", "pipe"] });
+  ], { stdio: ["pipe", "pipe", "pipe"], env });
   let stderr = "";
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (chunk: string) => (stderr += chunk));
@@ -221,8 +223,8 @@ describe("startup when the data directory cannot be written", () => {
     const worker = leaseWorker(`
       const { prepareDataDirOrExit } = await import(${JSON.stringify(MODULE_URL)});
       prepareDataDirOrExit(() => {
-        throw Object.assign(new Error("cannot create " + ${JSON.stringify(dir)}), { code: "ENOSPC" });
-      });
+        throw Object.assign(new Error("cannot create " + ${JSON.stringify(dir)}), { code: "ENOSPC", path: ${JSON.stringify(dir)} });
+      }, ${JSON.stringify(dir)});
     `);
     const [exitCode, signal] = await once(worker.child, "close");
     expect({ exitCode, signal }).toEqual({ exitCode: 1, signal: null });
@@ -263,5 +265,118 @@ describe("startup when the data directory cannot be written", () => {
     expect(stderr.split("\n")).toHaveLength(1);
     expect(stderr).not.toContain(dir);
     expect(readFileSync(sentinel, "utf8")).toBe("{}\n");
+  });
+});
+
+describe("startup when the data directory path cannot be a folder", () => {
+  const posixNonRoot = process.platform !== "win32" && process.getuid?.() !== 0;
+
+  async function startWith(dataDir: string, prepare = `ensurePrivateDir(${JSON.stringify(dataDir)})`) {
+    const worker = leaseWorker(`
+      const { prepareDataDirOrExit } = await import(${JSON.stringify(MODULE_URL)});
+      const { ensurePrivateDir } = await import(${JSON.stringify(DATA_DIR_MODULE_URL)});
+      prepareDataDirOrExit(() => { ${prepare}; }, ${JSON.stringify(dataDir)});
+    `);
+    const [exitCode, signal] = await once(worker.child, "close");
+    return { exitCode, signal, stderr: worker.stderr().trimEnd() };
+  }
+
+  function expectOneLine(started: Awaited<ReturnType<typeof startWith>>, path: string, cause: string): void {
+    expect({ exitCode: started.exitCode, signal: started.signal }).toEqual({ exitCode: 1, signal: null });
+    expect(started.stderr.split("\n")).toHaveLength(1);
+    expect(started.stderr).toContain(JSON.stringify(path));
+    expect(started.stderr).toContain(cause);
+    expect(started.stderr).not.toMatch(/Error:|\bat \S+:\d+:\d+/);
+  }
+
+  it("names a regular file in place of the data directory and leaves it as it was", async () => {
+    const file = join(tempDataDir(), "data-file");
+    writeFileSync(file, "keep\n");
+    expectOneLine(await startWith(file), file, `its data directory ${JSON.stringify(file)} is a file, not a folder (EEXIST)`);
+    expect(readFileSync(file, "utf8")).toBe("keep\n");
+  });
+
+  it("keeps a line break in the path inside one quoted line", async () => {
+    const dataDir = join(tempDataDir(), "data\nfolder");
+    const started = await startWith(dataDir, `throw Object.assign(new Error("exists"), { code: "EEXIST", path: ${JSON.stringify(dataDir)} })`);
+    expectOneLine(started, dataDir, "(EEXIST)");
+  });
+
+  it.each([
+    ["EEXIST", "is a file, not a folder (EEXIST)"],
+    ["ENOTDIR", "is a file, not a folder (ENOTDIR)"],
+    ["ENOENT", "cannot be created, often because it is a broken symbolic link (ENOENT)"],
+    ["EACCES", "(EACCES)"],
+    ["EPERM", "(EPERM)"],
+    ["EROFS", "is on a read-only file system (EROFS)"],
+  ])("names a folder inside the data directory that fails with %s apart from the data directory", async (code, cause) => {
+    const dataDir = join(tempDataDir(), "data");
+    const inside = join(dataDir, "events");
+    const started = await startWith(dataDir, `throw Object.assign(new Error("refused"), { code: ${JSON.stringify(code)}, path: ${JSON.stringify(inside)} })`);
+    expectOneLine(started, inside, cause);
+    expect(started.stderr).toContain(`${JSON.stringify(inside)} in its data directory ${JSON.stringify(dataDir)}`);
+    expect(started.stderr).not.toContain(`its data directory ${JSON.stringify(inside)}`);
+    expect(started.stderr).not.toContain(`its data directory path ${JSON.stringify(inside)}`);
+  });
+
+  it.skipIf(process.platform === "win32")("names a broken symbolic link and does not create its target", async () => {
+    const dir = tempDataDir();
+    const target = join(dir, "missing");
+    const link = join(dir, "data");
+    symlinkSync(target, link);
+    expectOneLine(await startWith(link), link, "(ENOENT)");
+    expect(readlinkSync(link)).toBe(target);
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")("names a data directory below a file", async () => {
+    const file = join(tempDataDir(), "file");
+    writeFileSync(file, "keep\n");
+    const dataDir = join(file, "data");
+    expectOneLine(await startWith(dataDir), dataDir, "(ENOTDIR)");
+    expect(readFileSync(file, "utf8")).toBe("keep\n");
+  });
+
+  it.skipIf(!posixNonRoot)("names a data directory whose parent cannot be written", async () => {
+    const parent = join(tempDataDir(), "read-only");
+    mkdirSync(parent);
+    chmodSync(parent, 0o555);
+    const dataDir = join(parent, "data");
+    try {
+      expectOneLine(await startWith(dataDir), dataDir, "lacks permission to write to its data directory");
+      expect(existsSync(dataDir)).toBe(false);
+      expect(statSync(parent).mode & 0o777).toBe(0o555);
+    } finally {
+      chmodSync(parent, 0o755);
+    }
+  });
+
+  it.each(["EACCES", "EPERM", "EROFS"])("falls back to the configured path when %s carries none", async (code) => {
+    const dataDir = join(tempDataDir(), "data");
+    const started = await startWith(dataDir, `throw Object.assign(new Error("refused"), { code: ${JSON.stringify(code)} })`);
+    expectOneLine(started, dataDir, `(${code})`);
+  });
+
+  it("still throws an error it does not recognise", async () => {
+    const dataDir = join(tempDataDir(), "data");
+    const started = await startWith(dataDir, `throw Object.assign(new Error("unexpected failure"), { code: "EIO", path: ${JSON.stringify(dataDir)} })`);
+    expect(started.exitCode).toBe(1);
+    expect(started.stderr).toContain("Error: unexpected failure");
+  });
+
+  it("names the folder inside the data directory that startup could not create", async () => {
+    const home = tempDataDir();
+    const dataDir = join(home, "existing-data");
+    mkdirSync(dataDir, { mode: 0o700 });
+    const events = join(dataDir, "events");
+    writeFileSync(events, "keep\n");
+    const worker = leaseWorker(`
+      const { prepareStartupDataDir } = await import(${JSON.stringify(STARTUP_MODULE_URL)});
+      prepareStartupDataDir();
+    `, { ...process.env, HOME: home, USERPROFILE: home, SEIRA_DATA_DIR: dataDir });
+    const [exitCode, signal] = await once(worker.child, "close");
+    const started = { exitCode, signal, stderr: worker.stderr().trimEnd() };
+    expectOneLine(started, events, `${JSON.stringify(events)} in its data directory ${JSON.stringify(dataDir)} is a file, not a folder (EEXIST)`);
+    expect(readFileSync(events, "utf8")).toBe("keep\n");
   });
 });
