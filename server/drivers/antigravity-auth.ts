@@ -266,6 +266,14 @@ export class AntigravityAuthController {
     return { acceptance: "rejected" };
   }
 
+  /** The sign-in taken for `flowId` could not be stored, so it does not count: reading it again is rejected. */
+  untake(flowId: string | null): void {
+    if (this.taken?.flowId === flowId) this.taken = null;
+    if (this.ended?.phase === "succeeded" && this.ended.flowId === flowId) {
+      this.ended = { phase: "failed", flowId, authorizationUrl: null, expiresAt: null, message: "Google sign-in could not be saved. Sign in again in a moment." };
+    }
+  }
+
   cancel(): void {
     this.attempt++;
     const starting = this.stopStarting;

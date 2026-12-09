@@ -35,6 +35,7 @@ import {
 } from "./antigravity-acp.ts";
 import { antigravityLimitFacts, watchAntigravityPromptOutcome } from "./antigravity-turn-outcome.ts";
 import { AntigravityAuthController } from "./antigravity-auth.ts";
+import { antigravityModeTrusted, antigravityReleaseParts } from "./antigravity-permission-modes.ts";
 import {
   antigravityManagedInstallAvailable,
   installAntigravityRuntime,
@@ -75,12 +76,12 @@ function permissionLevel(fullAuto: boolean, approvalMode?: ApprovalMode): Permis
   return approvalMode === "edits" ? "auto-accepted edits" : "approval cards";
 }
 
-/** The mode to send for this approval. Given the modes a session offers, it is one of them, or `default` when none
- * matches; null when the session offers neither, since another mode could allow more than the approval does. */
-export function antigravityPermissionMode(fullAuto: boolean, approvalMode?: ApprovalMode, offered?: readonly string[]): string | null {
+/** The mode to send for this approval. Given the modes a session offers and its release, it is one of them that is
+ * trusted on that release; null when there is none, since another mode could allow more or less than the person chose. */
+export function antigravityPermissionMode(fullAuto: boolean, approvalMode?: ApprovalMode, offered?: readonly string[], version?: unknown): string | null {
   const names: readonly [string, ...string[]] = PERMISSION_MODES[permissionLevel(fullAuto, approvalMode)];
   if (!offered) return names[0];
-  return names.find((name) => offered.includes(name)) ?? (offered.includes("default") ? "default" : null);
+  return names.find((name) => offered.includes(name) && antigravityModeTrusted(name, version)) ?? null;
 }
 
 export { antigravitySignInError };
@@ -200,14 +201,17 @@ const support: AcpSupport = {
     }
   },
 
-  configureSession: async ({ request, sessionId, config, turn, configOptions }) => {
+  configureSession: async ({ request, sessionId, config, turn, configOptions, agentInfo }) => {
+    if (antigravityReleaseParts(agentInfo?.version) === null) {
+      throw new Error("Seira cannot confirm how this version of Antigravity applies permission modes, so it did not run the turn. Update Antigravity, or switch this bot to another AI.");
+    }
     if (!Array.isArray(configOptions) || !configOptions.some(option => option?.id === "mode")) {
       throw new Error(`Antigravity offers no permission mode setting, so Seira cannot apply ${permissionLevel(config.fullAuto, turn.approvalMode)}.`);
     }
     const offered = antigravityOfferedModes(configOptions);
     if (!offered.length) throw new Error("Antigravity lists a permission mode setting with no mode Seira can read.");
-    const wanted = antigravityPermissionMode(config.fullAuto, turn.approvalMode, offered);
-    if (!wanted) throw new Error(`Antigravity offers no permission mode for ${permissionLevel(config.fullAuto, turn.approvalMode)}.`);
+    const wanted = antigravityPermissionMode(config.fullAuto, turn.approvalMode, offered, agentInfo?.version);
+    if (!wanted) throw new Error(`Antigravity offers no permission mode for ${permissionLevel(config.fullAuto, turn.approvalMode)} that Seira can confirm on this version.`);
     const result = await request("session/set_config_option", {
       sessionId,
       configId: "mode",
@@ -293,7 +297,12 @@ export const AntigravityDriver: ProviderDriver<AcpConfig> = {
       authenticationAccepted: (flowId) => {
         const taken = auth.accept(flowId);
         if (taken.acceptance !== "accepted") return taken.acceptance;
-        confirmAntigravitySignIn(tokenPath, confirmation, taken.runtime, taken.key);
+        try {
+          confirmAntigravitySignIn(tokenPath, confirmation, taken.runtime, taken.key);
+        } catch (error) {
+          auth.untake(flowId);
+          throw error;
+        }
         // A read already under way joins this one; one that ended before may have found no sign-in to use.
         void base.refreshModels?.();
         return taken.acceptance;

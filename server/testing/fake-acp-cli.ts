@@ -29,6 +29,7 @@
 //   FAKE_ACP_GROK_NATIVE_MCP  _x.ai/mcp/list reports these comma-separated native servers after the session's accepted ones
 //   FAKE_ACP_MCP_TRANSPORTS  remote MCP transports advertised in initialize, e.g. "http,sse"
 //   FAKE_ACP_PERMISSION_OPTIONS  JSON options override in permission mode
+//   FAKE_ACP_AUTH_METHOD=oauth-personal  also answers agentInfo as agy_acp_server 1.4.3 (FAKE_ACP_AGENT_VERSION sets the version)
 //   FAKE_ACP_DUMP  path for {argv, env}; with FAKE_ACP_MODES or FAKE_ACP_MODELS also <dump>.prompts.jsonl
 //     and <dump>.initialize.json for the initialize params
 //   FAKE_ACP_LAUNCH_COUNT_FILE  process counter incremented at startup
@@ -850,7 +851,7 @@ function handle(msg: any) {
         authMethods,
         agentInfo: agentName
           ? { name: agentName, version: process.env.FAKE_ACP_AGENT_VERSION ?? "test" }
-          : undefined,
+          : process.env.FAKE_ACP_AUTH_METHOD === "oauth-personal" ? { name: "antigravity-acp", version: process.env.FAKE_ACP_AGENT_VERSION ?? "1.4.3" } : undefined,
         agentCapabilities: agentName || acceptsImages || mcpTransports.length || closesSessions || deletesSessions
           ? {
               ...(agentName ? { loadSession: true, sessionCapabilities: { resume: true }, auth: { logout: true } } : {}),

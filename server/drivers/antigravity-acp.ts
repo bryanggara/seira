@@ -31,7 +31,7 @@ import type { BoxRelay } from "../bot-box/relay.ts";
 import type { ModelCatalog } from "../contracts.ts";
 import type { ChildProcess } from "node:child_process";
 import type { AntigravityRuntime } from "./antigravity-runtime.ts";
-import { antigravitySignInSeen, noteAntigravitySignInRequired, forgetAntigravitySignIn, type AntigravitySignInSeen } from "./antigravity-sign-in-ledger.ts";
+import { AntigravitySignOutNotSaved, antigravitySignInSeen, noteAntigravitySignInRequired, forgetAntigravitySignIn, type AntigravitySignInSeen } from "./antigravity-sign-in-ledger.ts";
 export {
   dropAntigravitySignInMemory,
   antigravityRuntimeIdentity,
@@ -44,6 +44,7 @@ export {
   confirmAntigravitySignIn,
   forgetAntigravitySignIn,
   adoptAntigravitySignIn,
+  AntigravitySignOutNotSaved,
   antigravityProfileAuthenticated,
   type AntigravitySignInSeen,
 } from "./antigravity-sign-in-ledger.ts";
@@ -218,8 +219,9 @@ export function antigravityTokenPath(instanceId: string, baseDir = DATA_DIR): st
 /** Signing out forgets only this account's stored Google sign-in; its profile stays for the next sign-in. */
 export async function removeAntigravitySignIn(instanceId: string, baseDir = DATA_DIR): Promise<void> {
   const tokenPath = antigravityTokenPath(instanceId, baseDir);
-  forgetAntigravitySignIn(tokenPath);
+  const stored = forgetAntigravitySignIn(tokenPath);
   await rm(tokenPath, { force: true, maxRetries: 4, retryDelay: 250 });
+  if (!stored) throw new AntigravitySignOutNotSaved();
 }
 
 /** The runtime asked for a Google sign-in although a token file is stored (a revoked or ineligible account). */

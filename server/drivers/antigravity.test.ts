@@ -34,6 +34,7 @@ import {
   type AntigravityReleaseAsset,
 } from "./antigravity-release.ts";
 import { installAntigravityRuntime, resolveAntigravityRuntime } from "./antigravity-runtime.ts";
+import { antigravityModeTrusted } from "./antigravity-permission-modes.ts";
 import * as antigravityTemp from "./antigravity-temp.ts";
 import { VERIFICATION_TEMP_KEY, antigravityTempDir, sweepAntigravityTemp } from "./antigravity-temp.ts";
 import {
@@ -858,22 +859,37 @@ describe("Antigravity driver over shared ACP", () => {
     expect(antigravityPermissionMode(true, "edits")).toBe("yolo");
   });
 
-  it("picks each approval's mode from the modes a session offers, and never a stronger one", () => {
+  it("picks each approval's mode from the modes a session offers on a release it is trusted on, and never another", () => {
     const official = ["default", "yolo", "auto_edit"];
     const cli = ["default", "accept-edits", "auto", "plan"];
-    expect(antigravityPermissionMode(false, "full", official)).toBe("yolo");
-    expect(antigravityPermissionMode(false, "edits", official)).toBe("auto_edit");
-    expect(antigravityPermissionMode(false, "ask", official)).toBe("default");
-    expect(antigravityPermissionMode(true, "ask", cli)).toBe("auto");
-    expect(antigravityPermissionMode(false, "full", cli)).toBe("auto");
-    expect(antigravityPermissionMode(false, "edits", cli)).toBe("accept-edits");
-    expect(antigravityPermissionMode(false, "auto", cli)).toBe("default");
-    expect(antigravityPermissionMode(false, "ask", cli)).toBe("default");
-    expect(antigravityPermissionMode(false, "full", ["default", "plan"])).toBe("default");
-    expect(antigravityPermissionMode(false, "edits", ["default"])).toBe("default");
-    expect(antigravityPermissionMode(false, "ask", ["plan"])).toBeNull();
-    expect(antigravityPermissionMode(true, undefined, ["yolo"])).toBe("yolo");
-    expect(antigravityPermissionMode(false, "ask", ["yolo", "auto"])).toBeNull();
+    expect(antigravityPermissionMode(false, "full", official, "agy_acp_server_1.4.3")).toBe("yolo");
+    expect(antigravityPermissionMode(false, "edits", official, "1.4.5")).toBe("auto_edit");
+    expect(antigravityPermissionMode(false, "ask", official, "1.4.0")).toBe("default");
+    expect(antigravityPermissionMode(true, "ask", cli, "1.5.19")).toBe("auto");
+    expect(antigravityPermissionMode(false, "full", cli, "1.5.19")).toBe("auto");
+    expect(antigravityPermissionMode(false, "edits", cli, "1.5.0")).toBe("accept-edits");
+    expect(antigravityPermissionMode(false, "auto", cli, "1.5.19")).toBe("default");
+    expect(antigravityPermissionMode(false, "ask", cli, "1.5.19")).toBe("default");
+    expect(antigravityPermissionMode(false, "full", ["default", "plan"], "1.5.19")).toBeNull();
+    expect(antigravityPermissionMode(false, "edits", ["default"], "1.5.19")).toBeNull();
+    expect(antigravityPermissionMode(false, "ask", ["plan"], "1.5.19")).toBeNull();
+    expect(antigravityPermissionMode(true, undefined, ["yolo"], "1.4.3")).toBe("yolo");
+    expect(antigravityPermissionMode(false, "ask", ["yolo", "auto"], "1.5.19")).toBeNull();
+  });
+
+  it.each([
+    { mode: "yolo", version: "1.5.0", trusted: false },
+    { mode: "auto", version: "1.4.9", trusted: false },
+    { mode: "accept-edits", version: "1.4.9", trusted: false },
+    { mode: "default", version: "1.6.0", trusted: false },
+    { mode: "default", version: "1.3.9", trusted: false },
+    { mode: "default", version: undefined, trusted: false },
+    { mode: "default", version: "latest", trusted: false },
+    { mode: "plan", version: "1.5.19", trusted: false },
+    { mode: "default", version: "1.5.19", trusted: true },
+    { mode: "yolo", version: "agy_acp_server_1.4.2", trusted: true },
+  ])("trusts mode $mode on release $version: $trusted", ({ mode, version, trusted }) => {
+    expect(antigravityModeTrusted(mode, version)).toBe(trusted);
   });
 
   it("returns staging failures as rejected promises before dispatch", async () => {
@@ -1284,6 +1300,7 @@ describe("Antigravity driver over shared ACP", () => {
         FAKE_ACP_AUTH_METHOD: "oauth-personal",
         FAKE_ACP_MODELS: "gemini-3.8-flash",
         FAKE_ACP_MODES: "default,accept-edits,auto,plan",
+        FAKE_ACP_AGENT_VERSION: "1.5.19",
         FAKE_ACP_DUMP: dump,
       },
       enabled: true,
@@ -1341,6 +1358,8 @@ describe("Antigravity driver over shared ACP", () => {
 
   const NO_USABLE_MODE: Array<{ session: string; environment: Record<string, string>; error: RegExp }> = [
     { session: "offers no mode setting", environment: {}, error: /offers no permission mode setting/u },
+    { session: "is a release Seira has no evidence for", environment: { FAKE_ACP_MODES: "default,yolo", FAKE_ACP_AGENT_VERSION: "1.6.2" }, error: /offers no permission mode for full access that Seira can confirm/u },
+    { session: "reports a version Seira cannot read", environment: { FAKE_ACP_MODES: "default,yolo", FAKE_ACP_AGENT_VERSION: "nightly" }, error: /cannot confirm how this version/u },
     { session: "offers no mode for the approval", environment: { FAKE_ACP_MODES: "plan" }, error: /offers no permission mode for full access/u },
     {
       session: "advertises the mode setting with no options",
@@ -1368,6 +1387,7 @@ describe("Antigravity driver over shared ACP", () => {
   it("reads modes the session lists in an ACP option group", async () => {
     const run = await runFullAccessTurn("antigravity-grouped-modes", {
       FAKE_ACP_MODES: "default,accept-edits,auto",
+      FAKE_ACP_AGENT_VERSION: "1.5.19",
       FAKE_ACP_MODE_OPTIONS: JSON.stringify([{
         group: "permissions",
         name: "Permissions",

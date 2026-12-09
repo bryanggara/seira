@@ -264,7 +264,7 @@ export interface AcpSupport extends AcpDriverHooks {
     /** Last model acknowledged by session/new/load/set_model, preserved for pooled turns. */
     currentModelId?: string;
     /** session/new's or session/load's `configOptions`, verbatim. */
-    configOptions: Array<{ id?: unknown; currentValue?: unknown }>;
+    configOptions: Array<{ id?: unknown; currentValue?: unknown }>; agentInfo?: { name?: unknown; version?: unknown };
     /** Tell the person the session runs another model than the one picked. */
     notice: (message: string) => void;
   }): Promise<void>;
@@ -1324,7 +1324,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
                   sessionModels: Array.isArray(session.sessionConfigResult?.models?.availableModels)
                     ? session.sessionConfigResult.models.availableModels
                     : [],
-                  currentModelId: session.sessionConfigResult?.models?.currentModelId,
+                  currentModelId: session.sessionConfigResult?.models?.currentModelId, agentInfo: session.initResult?.agentInfo,
                   configOptions: Array.isArray(session.sessionConfigResult?.configOptions)
                     ? session.sessionConfigResult.configOptions
                     : [],
@@ -1576,14 +1576,14 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             loginNote: support.loginNote,
             clientCapabilitiesMeta: support.clientCapabilitiesMeta,
             ...(support.configureSession ? {
-              configure: ({ request, sessionId, session }) => support.configureSession!({
+              configure: ({ request, sessionId, session, agentInfo }) => support.configureSession!({
                 request,
                 sessionId,
                 env: spawnEnv,
                 config: turnConfig,
                 turn,
                 sessionModels: Array.isArray(session?.models?.availableModels) ? session.models.availableModels : [],
-                currentModelId: session?.models?.currentModelId,
+                currentModelId: session?.models?.currentModelId, agentInfo,
                 configOptions: Array.isArray(session?.configOptions) ? session.configOptions : [],
                 notice: () => undefined,
               }),

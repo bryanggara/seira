@@ -136,6 +136,8 @@ const signInRuntimes = new Map<string, Map<object, SignInRuntime>>();
 type SignInRuntime = { letGo: boolean; stopped: Promise<void> };
 
 const SIGN_IN_STOPPING = "An earlier Google sign-in for this account is still stopping. Try again in a moment.";
+const SIGN_IN_NOT_SAVED = "Google sign-in could not be saved. Sign in again in a moment.";
+const SIGN_OUT_NOT_SAVED = "Signing out could not be saved. Try again in a moment.";
 const SIGN_IN_UNAVAILABLE = "Google sign-in cannot start for this account right now. Try again in a moment.";
 const UNACCEPTED_TOKEN = "This Antigravity account still stores a token from a Google sign-in nobody accepted. Sign out of Antigravity, then sign in again.";
 
@@ -210,7 +212,9 @@ export function releaseAntigravitySignIn(tokenPath: string, key: object): void {
  * signed out until a sign-in stores its own; given `key`, neither does a sign-in that is not the one holding the profile. */
 export function confirmAntigravitySignIn(tokenPath: string, owner: object, runtime: AntigravityRuntime, key?: object): void {
   loadSignInState(tokenPath);
-  if (key !== undefined && signInsUnderWay.get(tokenPath)?.key !== key) return;
+  const held = signInsUnderWay.get(tokenPath);
+  if (key !== undefined && held?.key !== key) return;
+  const earlier = { refused: refusedTokens.get(tokenPath), unaccepted: unacceptedTokens.get(tokenPath), confirmed: confirmedSignIns.get(tokenPath) };
   refusedTokens.delete(tokenPath);
   signInsUnderWay.delete(tokenPath);
   nextSignInGeneration(tokenPath);
@@ -220,21 +224,39 @@ export function confirmAntigravitySignIn(tokenPath: string, owner: object, runti
   if (setAside || token?.usable) {
     if (confirmedSignIns.get(tokenPath)?.owner === owner) confirmedSignIns.delete(tokenPath);
   } else confirmedSignIns.set(tokenPath, { owner, runtime: antigravityRuntimeIdentity(runtime) });
+  if (persistSignInState(tokenPath)) return;
+  // Security: a sign-in that cannot be stored does not happen. What was refused stays refused, a token it wrote is set
+  // aside, and a restart finds the earlier stored state.
+  for (const [memory, value] of [[refusedTokens, earlier.refused], [unacceptedTokens, earlier.unaccepted]] as const) {
+    if (value) memory.set(tokenPath, value);
+    else memory.delete(tokenPath);
+  }
+  if (earlier.confirmed) confirmedSignIns.set(tokenPath, earlier.confirmed);
+  else confirmedSignIns.delete(tokenPath);
+  const stamp = currentTokenStamp(tokenPath);
+  if (stamp !== null && stamp !== held?.before) addStamp(unacceptedTokens, tokenPath, stamp);
   persistSignInState(tokenPath);
+  throw new PublicError(SIGN_IN_NOT_SAVED, 503);
 }
 
 /** Drops the confirmation, only `owner`'s when given: a provider instance that replaced it may hold its own by now. */
-export function forgetAntigravitySignIn(tokenPath: string, owner?: object): void {
+export function forgetAntigravitySignIn(tokenPath: string, owner?: object): boolean {
   loadSignInState(tokenPath);
   const confirmed = confirmedSignIns.get(tokenPath);
   if (owner !== undefined) {
     // The instance goes away, as at a restart: the confirmation stays for the next instance of this account.
     if (confirmed?.owner === owner) confirmed.owner = STORED_OWNER;
-    return;
+    return true;
   }
   confirmedSignIns.delete(tokenPath);
   nextSignInGeneration(tokenPath);
-  persistSignInState(tokenPath);
+  return persistSignInState(tokenPath);
+}
+
+export class AntigravitySignOutNotSaved extends PublicError {
+  constructor() {
+    super(SIGN_OUT_NOT_SAVED, 503);
+  }
 }
 
 /** A provider instance starts for the account. A confirmation stored by an earlier run, or by an instance that went

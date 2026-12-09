@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 /** What a restart must not forget about an account's Google sign-in. Token identities are the stamps of
@@ -37,20 +37,43 @@ export function readSignInState(tokenPath: string): SignInState | null {
   }
 }
 
-/** Stores the state, or removes the file when there is nothing to keep. False when it could not be stored. */
+function syncDirectory(directory: string): void {
+  // Windows cannot open a directory; its rename is already as durable as the file system makes it.
+  if (process.platform === "win32") return;
+  const fd = openSync(directory, "r");
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Stores the state durably, or removes the file when there is nothing to keep. The new contents are written to a
+ * scratch file and synced, the scratch file replaces the stored one, and the folder is synced: a reader after a crash
+ * finds the earlier state or this one, never a part of either. False when any step failed; the stored state is then
+ * the earlier one, or this one if only the last sync failed. */
 export function writeSignInState(tokenPath: string, state: SignInState): boolean {
   const file = stateFile(tokenPath);
+  const scratch = `${file}.${process.pid}.tmp`;
   try {
     if (!state.refused.length && !state.unaccepted.length && !state.pending && !state.confirmed) {
       rmSync(file, { force: true });
+      syncDirectory(dirname(file));
       return true;
     }
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    const scratch = `${file}.${process.pid}.tmp`;
-    writeFileSync(scratch, JSON.stringify(state), { mode: 0o600 });
+    const fd = openSync(scratch, "w", 0o600);
+    try {
+      writeSync(fd, JSON.stringify(state));
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(scratch, file);
+    syncDirectory(dirname(file));
     return true;
   } catch {
+    try { rmSync(scratch, { force: true }); } catch {}
     return false;
   }
 }
