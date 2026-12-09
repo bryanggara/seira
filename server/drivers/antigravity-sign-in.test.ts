@@ -19,6 +19,7 @@ import {
   antigravitySignInSeen,
   antigravityTokenPath,
   confirmAntigravitySignIn,
+  dropAntigravitySignInMemory,
   forgetAntigravitySignIn,
   linuxCaBundle,
   noteAntigravitySignInRequired,
@@ -467,6 +468,89 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
     renameSync(aside, profile.tokenPath);
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+  });
+
+  describe("after a restart of the server", () => {
+    it("keeps a token stored before any sign-in state existed, and a token a sign-in took", async () => {
+      const fake = fakeRuntime();
+      const runtime = await resolveAntigravityRuntime(fake.executable);
+      const profile = await prepareAntigravityProfile({ instanceId: "restart-stored", runtime, baseDir: fake.directory });
+      writeFileSync(profile.tokenPath, "{}");
+      dropAntigravitySignInMemory();
+      expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+
+      const key = {};
+      acp.holdAntigravitySignIn(profile.tokenPath, key);
+      writeFileSync(profile.tokenPath, JSON.stringify({ fixture: "a new sign-in" }));
+      confirmAntigravitySignIn(profile.tokenPath, {}, runtime, key);
+      dropAntigravitySignInMemory();
+      expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    });
+
+    it("keeps a refused token refused", async () => {
+      const { runtime, profile } = await refusedProfile("restart-refused");
+      dropAntigravitySignInMemory();
+      expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    });
+
+    it("keeps unavailable a token that an interrupted sign-in wrote and no browser took", async () => {
+      const fake = fakeRuntime();
+      const runtime = await resolveAntigravityRuntime(fake.executable);
+      const profile = await prepareAntigravityProfile({ instanceId: "restart-interrupted", runtime, baseDir: fake.directory });
+      writeFileSync(profile.tokenPath, "{}");
+      dropAntigravitySignInMemory();
+      acp.holdAntigravitySignIn(profile.tokenPath, {});
+      writeFileSync(profile.tokenPath, JSON.stringify({ fixture: "written by the interrupted sign-in" }));
+      dropAntigravitySignInMemory();
+      expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+      expect(() => acp.holdAntigravitySignIn(profile.tokenPath, {})).toThrowError(SET_ASIDE);
+      await acp.removeAntigravitySignIn("restart-interrupted", fake.directory);
+      writeFileSync(profile.tokenPath, JSON.stringify({ fixture: "a later sign-in" }));
+      const key = {};
+      acp.holdAntigravitySignIn(profile.tokenPath, key);
+      confirmAntigravitySignIn(profile.tokenPath, {}, runtime, key);
+      expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    });
+
+    it("sets the stored token aside when the stored state cannot be read", async () => {
+      const fake = fakeRuntime();
+      const runtime = await resolveAntigravityRuntime(fake.executable);
+      const profile = await prepareAntigravityProfile({ instanceId: "restart-unreadable", runtime, baseDir: fake.directory });
+      writeFileSync(profile.tokenPath, "{}");
+      writeFileSync(join(dirname(dirname(profile.tokenPath)), "seira-sign-in.json"), "not json");
+      dropAntigravitySignInMemory();
+      expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    });
+
+    it("keeps a sign-in confirmed without a token, on its runtime only, until the account signs out", async () => {
+      ensureDirs();
+      const { executable } = fakeRuntime(runtimeSource("reply(message.id, { result: {} });"));
+      const instanceId = "antigravity-restart-confirmed";
+      const first = await create(instanceId, executable);
+      expect(await new ProviderAuthSessions().start(first, "browser-1")).toMatchObject({ phase: "succeeded" });
+      expect((await first.snapshot()).authenticated).toBe(true);
+
+      dropAntigravitySignInMemory();
+      const second = await create(instanceId, executable);
+      expect((await second.snapshot()).authenticated).toBe(true);
+      await second.dispose();
+      instances.splice(instances.indexOf(second), 1);
+      const third = await create(instanceId, executable);
+      expect((await third.snapshot()).authenticated).toBe(true);
+
+      await third.signOut!();
+      dropAntigravitySignInMemory();
+      const fourth = await create(instanceId, executable);
+      expect((await fourth.snapshot()).authenticated).toBe(false);
+    }, 60_000);
+
+    it("keeps a sign-in the browser never took unavailable", async () => {
+      const { instance } = await confirmedNotRead("antigravity-restart-untaken", undefined, "rewritten");
+      dropAntigravitySignInMemory();
+      const restarted = await create(instance.instanceId, fakeRuntime().executable);
+      expect((await restarted.snapshot()).authenticated).toBe(false);
+      await expect(new ProviderAuthSessions().start(restarted, "browser-1")).rejects.toMatchObject({ status: 409, message: SET_ASIDE });
+    }, 60_000);
   });
 
   // Windows does not replace a file that is open.

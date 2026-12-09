@@ -24,6 +24,7 @@ import {
   antigravityTokenPath,
   authorizationUrlFromLine,
   confirmAntigravitySignIn,
+  adoptAntigravitySignIn,
   forgetAntigravitySignIn,
   noteAntigravitySignInRequired,
   prepareAntigravityProfile,
@@ -201,7 +202,7 @@ const support: AcpSupport = {
 
   configureSession: async ({ request, sessionId, config, turn, configOptions }) => {
     if (!Array.isArray(configOptions) || !configOptions.some(option => option?.id === "mode")) {
-      return;
+      throw new Error(`Antigravity offers no permission mode setting, so Seira cannot apply ${permissionLevel(config.fullAuto, turn.approvalMode)}.`);
     }
     const offered = antigravityOfferedModes(configOptions);
     if (!offered.length) throw new Error("Antigravity lists a permission mode setting with no mode Seira can read.");
@@ -228,9 +229,10 @@ export const AntigravityDriver: ProviderDriver<AcpConfig> = {
     scheduleAntigravityTempSweep(input.instanceId);
     scheduleAntigravityTempSweep(VERIFICATION_TEMP_KEY);
     const tokenPath = antigravityTokenPath(input.instanceId);
-    // A sign-in confirmed without a token holds for this instance only: one this replaces, under the same id, leaves none.
+    // A sign-in confirmed without a token is stored and held by the instance of its account: one this replaces while it
+    // still runs, under the same id, leaves none.
     const confirmation = {};
-    forgetAntigravitySignIn(tokenPath);
+    adoptAntigravitySignIn(tokenPath, confirmation);
     // The runtime finishing a sign-in changes nothing here until the browser session that started it takes it.
     const auth = new AntigravityAuthController();
     let signingOut: Promise<void> = Promise.resolve();

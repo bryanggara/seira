@@ -1340,6 +1340,7 @@ describe("Antigravity driver over shared ACP", () => {
   }
 
   const NO_USABLE_MODE: Array<{ session: string; environment: Record<string, string>; error: RegExp }> = [
+    { session: "offers no mode setting", environment: {}, error: /offers no permission mode setting/u },
     { session: "offers no mode for the approval", environment: { FAKE_ACP_MODES: "plan" }, error: /offers no permission mode for full access/u },
     {
       session: "advertises the mode setting with no options",

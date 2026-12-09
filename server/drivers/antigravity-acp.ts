@@ -27,6 +27,7 @@ import { DATA_DIR, stripWorkspaceCredentialEnv } from "../config.ts";
 import { writeFileAtomic } from "../atomic.ts";
 import { killCliTree, spawnCli } from "../procs.ts";
 import { ownNode } from "../proxy-paths.ts";
+import { readSignInState, writeSignInState } from "./antigravity-sign-in-state.ts";
 import { PublicError } from "../public-error.ts";
 import type { BoxRelay } from "../bot-box/relay.ts";
 import type { ModelCatalog } from "../contracts.ts";
@@ -263,6 +264,47 @@ const confirmedSignIns = new Map<string, { owner: object; runtime: string }>();
 const signInGenerations = new Map<string, number>();
 const nextSignInGeneration = (tokenPath: string) => signInGenerations.set(tokenPath, (signInGenerations.get(tokenPath) ?? 0) + 1);
 
+/** Stands for the provider instance of an earlier run in a confirmation read back from disk, until an instance adopts it. */
+const STORED_OWNER = {};
+const loadedStates = new Set<string>();
+
+/** Security: the refusals, the tokens set aside, the sign-in under way and the confirmation of each account survive a
+ * restart. A sign-in that was under way when the process ended counts as interrupted: the token it wrote, which no
+ * browser session took, is set aside. A state file that cannot be read sets the stored token aside too, since nothing
+ * says it was accepted. A token stored before this state existed has no entry and stays usable. */
+function loadSignInState(tokenPath: string): void {
+  if (loadedStates.has(tokenPath)) return;
+  loadedStates.add(tokenPath);
+  const state = readSignInState(tokenPath);
+  const interrupted = state === null ? { before: null } : state.pending;
+  for (const stamp of state?.refused ?? []) refuseToken(tokenPath, stamp);
+  for (const stamp of state?.unaccepted ?? []) addStamp(unacceptedTokens, tokenPath, stamp);
+  if (state?.confirmed) confirmedSignIns.set(tokenPath, { owner: STORED_OWNER, runtime: state.confirmed.runtime });
+  if (!interrupted) return;
+  const stamp = currentTokenStamp(tokenPath);
+  if (stamp !== null && stamp !== interrupted.before) addStamp(unacceptedTokens, tokenPath, stamp);
+  persistSignInState(tokenPath);
+}
+
+function persistSignInState(tokenPath: string): boolean {
+  const held = signInsUnderWay.get(tokenPath);
+  const confirmed = confirmedSignIns.get(tokenPath);
+  const saved = writeSignInState(tokenPath, {
+    refused: [...(refusedTokens.get(tokenPath) ?? [])],
+    unaccepted: [...(unacceptedTokens.get(tokenPath) ?? [])],
+    pending: held ? { before: held.before } : null,
+    confirmed: confirmed ? { runtime: confirmed.runtime } : null,
+  });
+  if (!saved) console.warn("antigravity: could not store the sign-in state of an account");
+  return saved;
+}
+
+/** Forgets what this process holds about every account, as a restart does. The stored state stays. */
+export function dropAntigravitySignInMemory(): void {
+  for (const memory of [refusedTokens, unacceptedTokens, signInsUnderWay, confirmedSignIns, signInGenerations, signInRuntimes]) memory.clear();
+  loadedStates.clear();
+}
+
 /** A runtime by the executable and harness the resolver chose, and the version it reported. */
 export function antigravityRuntimeIdentity(runtime: Pick<AntigravityRuntime, "executablePath" | "harnessPath" | "version">): string {
   return JSON.stringify([runtime.executablePath, runtime.harnessPath, runtime.version]);
@@ -275,6 +317,7 @@ export interface AntigravitySignInSeen {
 }
 
 export function antigravitySignInSeen(tokenPath: string): AntigravitySignInSeen {
+  loadSignInState(tokenPath);
   return { generation: signInGenerations.get(tokenPath) ?? 0, stamp: currentTokenStamp(tokenPath) };
 }
 
@@ -287,6 +330,7 @@ export function noteAntigravitySignInRequired(
   refusedBy: Pick<AntigravityRuntime, "executablePath" | "harnessPath" | "version"> | undefined,
   seen?: AntigravitySignInSeen,
 ): void {
+  loadSignInState(tokenPath);
   if (seen && seen.generation !== (signInGenerations.get(tokenPath) ?? 0)) return;
   if (!refusedBy) {
     confirmedSignIns.delete(tokenPath);
@@ -294,6 +338,7 @@ export function noteAntigravitySignInRequired(
   } else if (confirmedSignIns.get(tokenPath)?.runtime === antigravityRuntimeIdentity(refusedBy)) confirmedSignIns.delete(tokenPath);
   const stamp = currentTokenStamp(tokenPath);
   if (stamp !== null && (!seen || seen.stamp === stamp)) refuseToken(tokenPath, stamp);
+  persistSignInState(tokenPath);
 }
 
 /** Security: sign-in runtimes that have not exited yet, by token path and the sign-in's key, from every provider instance
@@ -302,14 +347,17 @@ const signInRuntimes = new Map<string, Map<object, SignInRuntime>>();
 type SignInRuntime = { letGo: boolean; stopped: Promise<void> };
 
 const SIGN_IN_STOPPING = "An earlier Google sign-in for this account is still stopping. Try again in a moment.";
+const SIGN_IN_UNAVAILABLE = "Google sign-in cannot start for this account right now. Try again in a moment.";
 const UNACCEPTED_TOKEN = "This Antigravity account still stores a token from a Google sign-in nobody accepted. Sign out of Antigravity, then sign in again.";
 
 function setAsideSignIn(tokenPath: string, key: object): void {
+  loadSignInState(tokenPath);
   const held = signInsUnderWay.get(tokenPath);
   if (held?.key !== key) return;
   signInsUnderWay.delete(tokenPath);
   const stamp = currentTokenStamp(tokenPath);
   if (stamp !== null && stamp !== held.before) addStamp(unacceptedTokens, tokenPath, stamp);
+  persistSignInState(tokenPath);
 }
 
 /** Settles once no sign-in runtime is left on the profile, from whichever provider instance started it, or after
@@ -333,10 +381,15 @@ export async function antigravitySignInsStopped(tokenPath: string, timeoutMs: nu
  * not while another sign-in or a sign-in runtime that has not exited holds the profile, nor over a token set aside from
  * a sign-in nobody took, which the new runtime would read. Nothing is removed: a stored token can be the account's own. */
 export function holdAntigravitySignIn(tokenPath: string, key: object): void {
+  loadSignInState(tokenPath);
   if (signInsUnderWay.has(tokenPath) || signInRuntimes.get(tokenPath)?.size) throw new PublicError(SIGN_IN_STOPPING, 409);
   const before = currentTokenStamp(tokenPath);
   if (before !== null && unacceptedTokens.get(tokenPath)?.has(before)) throw new PublicError(UNACCEPTED_TOKEN, 409);
   signInsUnderWay.set(tokenPath, { key, before });
+  if (!persistSignInState(tokenPath)) {
+    signInsUnderWay.delete(tokenPath);
+    throw new PublicError(SIGN_IN_UNAVAILABLE, 503);
+  }
 }
 
 /** The runtime of the sign-in named by `key`: the profile counts it as running until `exited` settles. */
@@ -367,6 +420,7 @@ export function releaseAntigravitySignIn(tokenPath: string, key: object): void {
  * Security: one that left in place a token written by a sign-in nobody took confirms nothing, so the account reads
  * signed out until a sign-in stores its own; given `key`, neither does a sign-in that is not the one holding the profile. */
 export function confirmAntigravitySignIn(tokenPath: string, owner: object, runtime: AntigravityRuntime, key?: object): void {
+  loadSignInState(tokenPath);
   if (key !== undefined && signInsUnderWay.get(tokenPath)?.key !== key) return;
   refusedTokens.delete(tokenPath);
   signInsUnderWay.delete(tokenPath);
@@ -376,16 +430,31 @@ export function confirmAntigravitySignIn(tokenPath: string, owner: object, runti
   if (!setAside) unacceptedTokens.delete(tokenPath);
   if (setAside || token?.usable) {
     if (confirmedSignIns.get(tokenPath)?.owner === owner) confirmedSignIns.delete(tokenPath);
-    return;
-  }
-  confirmedSignIns.set(tokenPath, { owner, runtime: antigravityRuntimeIdentity(runtime) });
+  } else confirmedSignIns.set(tokenPath, { owner, runtime: antigravityRuntimeIdentity(runtime) });
+  persistSignInState(tokenPath);
 }
 
 /** Drops the confirmation, only `owner`'s when given: a provider instance that replaced it may hold its own by now. */
 export function forgetAntigravitySignIn(tokenPath: string, owner?: object): void {
-  if (owner !== undefined && confirmedSignIns.get(tokenPath)?.owner !== owner) return;
+  loadSignInState(tokenPath);
+  const confirmed = confirmedSignIns.get(tokenPath);
+  if (owner !== undefined) {
+    // The instance goes away, as at a restart: the confirmation stays for the next instance of this account.
+    if (confirmed?.owner === owner) confirmed.owner = STORED_OWNER;
+    return;
+  }
   confirmedSignIns.delete(tokenPath);
   nextSignInGeneration(tokenPath);
+  persistSignInState(tokenPath);
+}
+
+/** A provider instance starts for the account. A confirmation stored by an earlier run, or by an instance that went
+ * away, is its own; one held by an instance that is still running is not carried over. */
+export function adoptAntigravitySignIn(tokenPath: string, owner: object): void {
+  loadSignInState(tokenPath);
+  const confirmed = confirmedSignIns.get(tokenPath);
+  if (confirmed?.owner === STORED_OWNER) confirmed.owner = owner;
+  else if (confirmed) forgetAntigravitySignIn(tokenPath);
 }
 
 const SIGN_IN_WORDS = /\bauthenticat|\bunauthenticated\b|\bsign(?:ed)?[ -]?in\b|\blog(?:ged)?[ -]?in\b|\bcredentials?\b/iu;
@@ -469,6 +538,7 @@ export async function prepareAntigravityProfile(input: {
 export async function antigravityProfileAuthenticated(profile: AntigravityProfile, runtime?: AntigravityRuntime): Promise<boolean> {
   // Security: nothing here awaits, so the token, its refusals and the sign-ins under way are read as one state.
   const { tokenPath } = profile;
+  loadSignInState(tokenPath);
   const confirmed = confirmedSignIns.get(tokenPath);
   if (confirmed && runtime && confirmed.runtime === antigravityRuntimeIdentity(runtime)) return true;
   const token = tokenSnapshot(tokenPath);
