@@ -109,9 +109,38 @@ function persistSignInState(tokenPath: string): boolean {
 
 /** Forgets what this process holds about every account, as a restart does. The stored state stays. */
 export function dropAntigravitySignInMemory(): void {
-  for (const memory of [refusedTokens, unacceptedTokens, acceptedTokens, signInsUnderWay, confirmedSignIns, signInGenerations, signInRuntimes]) memory.clear();
+  for (const memory of [refusedTokens, unacceptedTokens, acceptedTokens, tokenWatchers, signInsUnderWay, confirmedSignIns, signInGenerations, signInRuntimes]) memory.clear();
   loadedStates.clear();
   accountsWithState.clear();
+}
+
+/** Runtime processes of an account that started on its accepted token, by token path: each holds that token's stamp. */
+const tokenWatchers = new Map<string, Set<{ stamp: string }>>();
+
+/** An account runtime process starts. A token it rewrites while running (a refresh) stays the accepted one, once its
+ * runtime has stored it, and only while the account has no sign-in under way and nothing refused or set aside it. */
+export function watchAntigravityAccountRuntime(tokenPath: string, exited: Promise<void>): void {
+  loadSignInState(tokenPath);
+  const stamp = acceptedTokens.get(tokenPath) ?? null;
+  if (stamp === null || currentTokenStamp(tokenPath) !== stamp) return;
+  const watcher = { stamp };
+  const watchers = tokenWatchers.get(tokenPath) ?? new Set<{ stamp: string }>();
+  watchers.add(watcher);
+  tokenWatchers.set(tokenPath, watchers);
+  void exited.then(() => {
+    acceptRefreshedToken(tokenPath);
+    watchers.delete(watcher);
+    if (!watchers.size && tokenWatchers.get(tokenPath) === watchers) tokenWatchers.delete(tokenPath);
+  });
+}
+
+function acceptRefreshedToken(tokenPath: string): void {
+  const accepted = acceptedTokens.get(tokenPath) ?? null;
+  if (accepted === null || signInsUnderWay.has(tokenPath) || ![...tokenWatchers.get(tokenPath) ?? []].some((watcher) => watcher.stamp === accepted)) return;
+  const token = tokenSnapshot(tokenPath);
+  if (!token?.usable || token.stamp === accepted || refusedTokens.get(tokenPath)?.has(token.stamp) || unacceptedTokens.get(tokenPath)?.has(token.stamp)) return;
+  acceptedTokens.set(tokenPath, token.stamp);
+  if (!persistSignInState(tokenPath)) acceptedTokens.set(tokenPath, accepted);
 }
 
 /** A runtime by the executable and harness the resolver chose, and the version it reported. */
@@ -309,6 +338,7 @@ export async function antigravityProfileAuthenticated(profile: { tokenPath: stri
   if (confirmed && runtime && confirmed.runtime === antigravityRuntimeIdentity(runtime)) return true;
   const token = tokenSnapshot(tokenPath);
   if (!token?.usable || refusedTokens.get(tokenPath)?.has(token.stamp) || unacceptedTokens.get(tokenPath)?.has(token.stamp)) return false;
+  acceptRefreshedToken(tokenPath);
   if (accountsWithState.has(tokenPath) && acceptedTokens.get(tokenPath) !== token.stamp) return false;
   const held = signInsUnderWay.get(tokenPath);
   return !held || held.before === token.stamp;

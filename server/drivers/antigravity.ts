@@ -26,6 +26,7 @@ import {
   confirmAntigravitySignIn,
   adoptAntigravitySignIn,
   forgetAntigravitySignIn,
+  watchAntigravityAccountRuntime,
   noteAntigravitySignInRequired,
   prepareAntigravityProfile,
   probeAntigravityModels,
@@ -159,7 +160,10 @@ const support: AcpSupport = {
     // every runtime and ends any sign-in confirmed without a token here.
     required: (instanceId) => noteAntigravitySignInRequired(antigravityTokenPath(instanceId), undefined),
   },
-  processStarted: (child, instanceId) => runtimeProcesses.track(instanceId, child),
+  processStarted: (child, instanceId) => {
+    runtimeProcesses.track(instanceId, child);
+    watchAntigravityAccountRuntime(antigravityTokenPath(instanceId), new Promise<void>((resolve) => { child.once("close", () => resolve()); }));
+  },
   sessionSetupParams: antigravitySessionSetup,
   // One model family's quota is not the account's: Gemini and the models that share another allowance keep running.
   limitFacts: (_text, model) => antigravityLimitFacts(model, [...support.models.options.map((option) => option.id), ...offeredModels]),

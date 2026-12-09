@@ -40,6 +40,7 @@ export {
   antigravitySignInsStopped,
   holdAntigravitySignIn,
   watchAntigravitySignInRuntime,
+  watchAntigravityAccountRuntime,
   releaseAntigravitySignIn,
   confirmAntigravitySignIn,
   forgetAntigravitySignIn,
