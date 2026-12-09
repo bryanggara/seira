@@ -2,7 +2,7 @@ import { closeSync, constants, fstatSync, openSync, readSync, type Stats } from 
 
 import { PublicError } from "../public-error.ts";
 import type { AntigravityRuntime } from "./antigravity-runtime.ts";
-import { readSignInState, writeSignInState } from "./antigravity-sign-in-state.ts";
+import { clearSignInScratch, readSignInState, writeSignInState } from "./antigravity-sign-in-state.ts";
 
 /** Token identities a runtime refused: they read signed out until a sign-in is accepted. A status read never clears one. */
 const refusedTokens = new Map<string, Set<string>>();
@@ -10,6 +10,11 @@ const refusedTokens = new Map<string, Set<string>>();
  * sign-in does not clear one: only a token of its own, or none, replaces it. */
 const unacceptedTokens = new Map<string, Set<string>>();
 const addStamp = (stamps: Map<string, Set<string>>, tokenPath: string, stamp: string) => stamps.set(tokenPath, (stamps.get(tokenPath) ?? new Set<string>()).add(stamp));
+/** Security: the stamp of the one stored token a sign-in accepted, by token path. Once an account has stored state, no
+ * other token is usable after a restart, whatever the token file looks like. */
+const acceptedTokens = new Map<string, string | null>();
+/** Accounts with stored state, or with state this process tried to store. An account without it predates the state. */
+const accountsWithState = new Set<string>();
 const refuseToken = (tokenPath: string, stamp: string) => addStamp(refusedTokens, tokenPath, stamp);
 const usableTokenEntry = (info: Stats) => info.isFile() && info.size > 0 && info.size <= 1024 * 1024;
 const tokenStamp = (info: Stats) => `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}`;
@@ -57,15 +62,27 @@ const nextSignInGeneration = (tokenPath: string) => signInGenerations.set(tokenP
 const STORED_OWNER = {};
 const loadedStates = new Set<string>();
 
-/** Security: the refusals, the tokens set aside, the sign-in under way and the confirmation of each account survive a
- * restart. A sign-in that was under way when the process ended counts as interrupted: the token it wrote, which no
- * browser session took, is set aside. A state file that cannot be read sets the stored token aside too, since nothing
- * says it was accepted. A token stored before this state existed has no entry and stays usable. */
+/** Security: the accepted token, the refusals, the tokens set aside, the sign-in under way and the confirmation of each
+ * account survive a restart. After a restart a stored token is usable only when the stored state names it as accepted,
+ * or when the account has no stored state at all (it predates the state, and its token becomes the accepted one). A
+ * sign-in that was under way when the process ended counts as interrupted: the token it wrote, which no browser session
+ * took, is set aside. A state file that cannot be read, or that a commit that did not finish left a scratch file for,
+ * makes every stored token unusable until a new sign-in is accepted. */
 function loadSignInState(tokenPath: string): void {
   if (loadedStates.has(tokenPath)) return;
   loadedStates.add(tokenPath);
-  const state = readSignInState(tokenPath);
+  const stored = readSignInState(tokenPath);
+  if (stored.kind === "absent") {
+    const token = tokenSnapshot(tokenPath);
+    if (!token?.usable) return;
+    acceptedTokens.set(tokenPath, token.stamp);
+    persistSignInState(tokenPath);
+    return;
+  }
+  accountsWithState.add(tokenPath);
+  const state = stored.kind === "stored" ? stored.state : null;
   const interrupted = state === null ? { before: null } : state.pending;
+  acceptedTokens.set(tokenPath, state?.accepted ?? null);
   for (const stamp of state?.refused ?? []) refuseToken(tokenPath, stamp);
   for (const stamp of state?.unaccepted ?? []) addStamp(unacceptedTokens, tokenPath, stamp);
   if (state?.confirmed) confirmedSignIns.set(tokenPath, { owner: STORED_OWNER, runtime: state.confirmed.runtime });
@@ -78,7 +95,9 @@ function loadSignInState(tokenPath: string): void {
 function persistSignInState(tokenPath: string): boolean {
   const held = signInsUnderWay.get(tokenPath);
   const confirmed = confirmedSignIns.get(tokenPath);
+  accountsWithState.add(tokenPath);
   const saved = writeSignInState(tokenPath, {
+    accepted: acceptedTokens.get(tokenPath) ?? null,
     refused: [...(refusedTokens.get(tokenPath) ?? [])],
     unaccepted: [...(unacceptedTokens.get(tokenPath) ?? [])],
     pending: held ? { before: held.before } : null,
@@ -90,8 +109,9 @@ function persistSignInState(tokenPath: string): boolean {
 
 /** Forgets what this process holds about every account, as a restart does. The stored state stays. */
 export function dropAntigravitySignInMemory(): void {
-  for (const memory of [refusedTokens, unacceptedTokens, signInsUnderWay, confirmedSignIns, signInGenerations, signInRuntimes]) memory.clear();
+  for (const memory of [refusedTokens, unacceptedTokens, acceptedTokens, signInsUnderWay, confirmedSignIns, signInGenerations, signInRuntimes]) memory.clear();
   loadedStates.clear();
+  accountsWithState.clear();
 }
 
 /** A runtime by the executable and harness the resolver chose, and the version it reported. */
@@ -126,7 +146,10 @@ export function noteAntigravitySignInRequired(
     nextSignInGeneration(tokenPath);
   } else if (confirmedSignIns.get(tokenPath)?.runtime === antigravityRuntimeIdentity(refusedBy)) confirmedSignIns.delete(tokenPath);
   const stamp = currentTokenStamp(tokenPath);
-  if (stamp !== null && (!seen || seen.stamp === stamp)) refuseToken(tokenPath, stamp);
+  if (stamp !== null && (!seen || seen.stamp === stamp)) {
+    refuseToken(tokenPath, stamp);
+    if (acceptedTokens.get(tokenPath) === stamp) acceptedTokens.set(tokenPath, null);
+  }
   persistSignInState(tokenPath);
 }
 
@@ -214,23 +237,30 @@ export function confirmAntigravitySignIn(tokenPath: string, owner: object, runti
   loadSignInState(tokenPath);
   const held = signInsUnderWay.get(tokenPath);
   if (key !== undefined && held?.key !== key) return;
-  const earlier = { refused: refusedTokens.get(tokenPath), unaccepted: unacceptedTokens.get(tokenPath), confirmed: confirmedSignIns.get(tokenPath) };
+  const earlier = { accepted: acceptedTokens.get(tokenPath) ?? null, refused: refusedTokens.get(tokenPath), unaccepted: unacceptedTokens.get(tokenPath), confirmed: confirmedSignIns.get(tokenPath) };
   refusedTokens.delete(tokenPath);
   signInsUnderWay.delete(tokenPath);
   nextSignInGeneration(tokenPath);
   const token = tokenSnapshot(tokenPath);
   const setAside = token !== null && unacceptedTokens.get(tokenPath)?.has(token.stamp) === true;
-  if (!setAside) unacceptedTokens.delete(tokenPath);
+  if (!setAside) {
+    unacceptedTokens.delete(tokenPath);
+    acceptedTokens.set(tokenPath, token?.usable ? token.stamp : null);
+  }
   if (setAside || token?.usable) {
     if (confirmedSignIns.get(tokenPath)?.owner === owner) confirmedSignIns.delete(tokenPath);
   } else confirmedSignIns.set(tokenPath, { owner, runtime: antigravityRuntimeIdentity(runtime) });
-  if (persistSignInState(tokenPath)) return;
+  if (persistSignInState(tokenPath)) {
+    clearSignInScratch(tokenPath);
+    return;
+  }
   // Security: a sign-in that cannot be stored does not happen. What was refused stays refused, a token it wrote is set
   // aside, and a restart finds the earlier stored state.
   for (const [memory, value] of [[refusedTokens, earlier.refused], [unacceptedTokens, earlier.unaccepted]] as const) {
     if (value) memory.set(tokenPath, value);
     else memory.delete(tokenPath);
   }
+  acceptedTokens.set(tokenPath, earlier.accepted);
   if (earlier.confirmed) confirmedSignIns.set(tokenPath, earlier.confirmed);
   else confirmedSignIns.delete(tokenPath);
   const stamp = currentTokenStamp(tokenPath);
@@ -249,6 +279,7 @@ export function forgetAntigravitySignIn(tokenPath: string, owner?: object): bool
     return true;
   }
   confirmedSignIns.delete(tokenPath);
+  acceptedTokens.set(tokenPath, null);
   nextSignInGeneration(tokenPath);
   return persistSignInState(tokenPath);
 }
@@ -278,6 +309,7 @@ export async function antigravityProfileAuthenticated(profile: { tokenPath: stri
   if (confirmed && runtime && confirmed.runtime === antigravityRuntimeIdentity(runtime)) return true;
   const token = tokenSnapshot(tokenPath);
   if (!token?.usable || refusedTokens.get(tokenPath)?.has(token.stamp) || unacceptedTokens.get(tokenPath)?.has(token.stamp)) return false;
+  if (accountsWithState.has(tokenPath) && acceptedTokens.get(tokenPath) !== token.stamp) return false;
   const held = signInsUnderWay.get(tokenPath);
   return !held || held.before === token.stamp;
 }

@@ -27,7 +27,6 @@ vi.mock("node:fs", async (importOriginal) => {
     writeSync: vi.fn(real.writeSync),
     fsyncSync: vi.fn(real.fsyncSync),
     renameSync: vi.fn(real.renameSync),
-    rmSync: vi.fn(real.rmSync),
   };
 });
 
@@ -35,7 +34,7 @@ const real = await vi.importActual<typeof import("node:fs")>("node:fs");
 const runtime: AntigravityRuntime = { executablePath: "/fixture/agy", harnessPath: "/fixture/harness", source: "managed", version: "1.5.19" };
 const scratch: string[] = [];
 
-const state = (overrides: Partial<SignInState> = {}): SignInState => ({ refused: [], unaccepted: [], pending: null, confirmed: null, ...overrides });
+const state = (overrides: Partial<SignInState> = {}): SignInState => ({ accepted: null, refused: [], unaccepted: [], pending: null, confirmed: null, ...overrides });
 const stateFileOf = (tokenPath: string) => join(dirname(dirname(tokenPath)), "seira-sign-in.json");
 const stored = (tokenPath: string) => JSON.parse(readFileSync(stateFileOf(tokenPath), "utf8")) as SignInState;
 const errno = (code: string) => Object.assign(new Error(code), { code });
@@ -50,7 +49,7 @@ function account(id: string) {
 }
 
 /** Makes one step of the save fail for the state file only. */
-function failing(step: "write" | "file sync" | "rename" | "folder sync" | "remove", code = "EIO") {
+function failing(step: "write" | "file sync" | "rename" | "folder sync", code = "EIO") {
   const isStateScratch = (path: unknown) => typeof path === "string" && path.includes("seira-sign-in.json");
   const openedState = new Set<number>();
   vi.mocked(fs.openSync).mockImplementation(((path: any, ...rest: any[]) => {
@@ -77,12 +76,6 @@ function failing(step: "write" | "file sync" | "rename" | "folder sync" | "remov
       return real.renameSync(from, to);
     }) as typeof fs.renameSync);
   }
-  if (step === "remove") {
-    vi.mocked(fs.rmSync).mockImplementation(((path: any, ...rest: any[]) => {
-      if (isStateScratch(path)) throw errno(code);
-      return (real.rmSync as any)(path, ...rest);
-    }) as typeof fs.rmSync);
-  }
 }
 
 beforeEach(() => dropAntigravitySignInMemory());
@@ -92,9 +85,23 @@ afterEach(async () => {
   vi.mocked(fs.writeSync).mockReset().mockImplementation(real.writeSync);
   vi.mocked(fs.fsyncSync).mockReset().mockImplementation(real.fsyncSync);
   vi.mocked(fs.renameSync).mockReset().mockImplementation(real.renameSync);
-  vi.mocked(fs.rmSync).mockReset().mockImplementation(real.rmSync);
   while (scratch.length) await removeTempDir(scratch.pop()!);
 });
+
+const restart = () => dropAntigravitySignInMemory();
+const tmpFilesIn = (tokenPath: string) => readdirSync(dirname(stateFileOf(tokenPath))).filter((name) => name.endsWith(".tmp"));
+const stampOf = (tokenPath: string) => {
+  const info = real.statSync(tokenPath);
+  return `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}`;
+};
+
+/** A sign-in that its browser session accepted, with a token the runtime wrote: the account's credential. */
+function signIn(tokenPath: string, contents = "{}") {
+  const key = {};
+  holdAntigravitySignIn(tokenPath, key);
+  writeFileSync(tokenPath, contents);
+  confirmAntigravitySignIn(tokenPath, {}, runtime, key);
+}
 
 describe("storing the sign-in state", () => {
   it("syncs the file, replaces the stored one and syncs the folder, in that order", () => {
@@ -105,7 +112,7 @@ describe("storing the sign-in state", () => {
     expect(writeSignInState(tokenPath, state({ refused: ["a"] }))).toBe(true);
     expect(order).toEqual(process.platform === "win32" ? ["fsync", "rename"] : ["fsync", "rename", "fsync"]);
     expect(stored(tokenPath)).toEqual(state({ refused: ["a"] }));
-    expect(readdirSync(dirname(stateFileOf(tokenPath))).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    expect(tmpFilesIn(tokenPath)).toEqual([]);
   });
 
   it.each([
@@ -118,36 +125,166 @@ describe("storing the sign-in state", () => {
     failing(step, code);
     expect(writeSignInState(tokenPath, state({ confirmed: { runtime: "new" } }))).toBe(false);
     expect(stored(tokenPath)).toEqual(state({ refused: ["earlier"] }));
-    expect(readSignInState(tokenPath)).toEqual(state({ refused: ["earlier"] }));
-    expect(readdirSync(dirname(stateFileOf(tokenPath))).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    expect(readSignInState(tokenPath)).toEqual({ kind: "stored", state: state({ refused: ["earlier"] }) });
+    expect(tmpFilesIn(tokenPath)).toEqual([]);
   });
 
   it.skipIf(process.platform === "win32")("reports a failed folder sync, with the replaced file on disk", () => {
     const { tokenPath } = account("fail-folder");
     failing("folder sync");
     expect(writeSignInState(tokenPath, state({ refused: ["a"] }))).toBe(false);
-    expect(readSignInState(tokenPath)).toEqual(state({ refused: ["a"] }));
+    expect(readSignInState(tokenPath)).toEqual({ kind: "stored", state: state({ refused: ["a"] }) });
   });
 
-  it("reports a state that could not be removed, and keeps the file", () => {
-    const { tokenPath } = account("fail-remove");
-    expect(writeSignInState(tokenPath, state({ refused: ["a"] }))).toBe(true);
-    failing("remove");
-    expect(writeSignInState(tokenPath, state())).toBe(false);
-    expect(stored(tokenPath)).toEqual(state({ refused: ["a"] }));
+  it("keeps the file when nothing is held, since its absence means an account from before the state", () => {
+    const { tokenPath } = account("empty");
+    expect(readSignInState(tokenPath)).toEqual({ kind: "absent" });
+    expect(writeSignInState(tokenPath, state({ accepted: "x" }))).toBe(true);
+    expect(writeSignInState(tokenPath, state())).toBe(true);
+    expect(stored(tokenPath)).toEqual(state());
   });
 
-  it("reads the earlier state after a commit that stopped before the rename", () => {
+  it("does not trust a state next to the scratch file of a commit that did not finish", () => {
     const { tokenPath } = account("interrupted");
-    expect(writeSignInState(tokenPath, state({ refused: ["earlier"] }))).toBe(true);
+    expect(writeSignInState(tokenPath, state({ accepted: "earlier" }))).toBe(true);
     writeFileSync(`${stateFileOf(tokenPath)}.4242.tmp`, JSON.stringify(state({ confirmed: { runtime: "never committed" } })));
-    expect(readSignInState(tokenPath)).toEqual(state({ refused: ["earlier"] }));
+    expect(readSignInState(tokenPath)).toEqual({ kind: "untrusted" });
   });
 
-  it("reads no confirmation after a first commit that stopped before the rename", () => {
+  it("does not trust a missing state next to the scratch file of a first commit that did not finish", () => {
     const { tokenPath } = account("interrupted-first");
-    writeFileSync(`${stateFileOf(tokenPath)}.4242.tmp`, JSON.stringify(state({ confirmed: { runtime: "never committed" } })));
-    expect(readSignInState(tokenPath)?.confirmed).toBeNull();
+    writeFileSync(`${stateFileOf(tokenPath)}.4242.tmp`, JSON.stringify(state({ accepted: "never committed" })));
+    expect(readSignInState(tokenPath)).toEqual({ kind: "untrusted" });
+  });
+
+  it.each([
+    { file: "not json {", why: "cannot be parsed" },
+    { file: JSON.stringify({ refused: [], unaccepted: [], pending: null, confirmed: null }), why: "has no accepted record field" },
+    { file: JSON.stringify({ ...state(), accepted: 4 }), why: "has an accepted record of the wrong kind" },
+    { file: "null", why: "holds nothing" },
+  ])("does not trust a state file that $why", ({ file }) => {
+    const { tokenPath } = account("invalid");
+    writeFileSync(stateFileOf(tokenPath), file);
+    expect(readSignInState(tokenPath)).toEqual({ kind: "untrusted" });
+  });
+});
+
+describe("the stored credential after a restart", () => {
+  it("is usable after a sign-in was accepted, and the accepted record is on disk", async () => {
+    const { tokenPath, profile } = account("accept-restart");
+    signIn(tokenPath);
+    expect(stored(tokenPath)).toEqual(state({ accepted: stampOf(tokenPath) }));
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    expect(stored(tokenPath).accepted).toBe(stampOf(tokenPath));
+  });
+
+  it("is usable when the account predates the stored state, and the accepted record is written", async () => {
+    const { tokenPath, profile } = account("legacy");
+    writeFileSync(tokenPath, "{}");
+    expect(existsSync(stateFileOf(tokenPath))).toBe(false);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    expect(stored(tokenPath)).toEqual(state({ accepted: stampOf(tokenPath) }));
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+  });
+
+  it("stays usable for an account that predates the stored state when the record cannot be written", async () => {
+    const { tokenPath, profile } = account("legacy-unwritable");
+    writeFileSync(tokenPath, "{}");
+    failing("rename");
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    expect(existsSync(stateFileOf(tokenPath))).toBe(false);
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+  });
+
+  it("is unusable when the state exists and names no accepted token", async () => {
+    const { tokenPath, profile } = account("no-record");
+    writeFileSync(tokenPath, "{}");
+    expect(writeSignInState(tokenPath, state())).toBe(true);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+  });
+
+  it("is unusable when the state names another token as accepted", async () => {
+    const { tokenPath, profile } = account("other-token");
+    writeFileSync(tokenPath, "{}");
+    expect(writeSignInState(tokenPath, state({ accepted: "1:2:3:4" }))).toBe(true);
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+  });
+
+  it("is unusable when the state file cannot be read, until a sign-in is accepted", async () => {
+    const { baseDir, tokenPath, profile, id } = account("unreadable");
+    signIn(tokenPath);
+    writeFileSync(stateFileOf(tokenPath), "{ torn");
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    await removeAntigravitySignIn(id, baseDir);
+    signIn(tokenPath, '{"new":true}');
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+  });
+
+  it("is unusable after a commit left its scratch file, until a sign-in is accepted and clears it", async () => {
+    const { baseDir, tokenPath, profile, id } = account("scratch-left");
+    signIn(tokenPath);
+    writeFileSync(`${stateFileOf(tokenPath)}.4242.tmp`, JSON.stringify(state()));
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    await removeAntigravitySignIn(id, baseDir);
+    signIn(tokenPath, '{"new":true}');
+    expect(tmpFilesIn(tokenPath)).toEqual([]);
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+  });
+
+  it("is unusable after a sign-in under way when the process ended", async () => {
+    const { tokenPath, profile } = account("pending");
+    signIn(tokenPath);
+    holdAntigravitySignIn(tokenPath, {});
+    writeFileSync(tokenPath, '{"written":"by the sign-in"}');
+    expect(stored(tokenPath).pending).not.toBeNull();
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+  });
+
+  it("keeps the earlier credential after a sign-in under way that wrote nothing", async () => {
+    const { tokenPath, profile } = account("pending-untouched");
+    signIn(tokenPath);
+    holdAntigravitySignIn(tokenPath, {});
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+  });
+
+  it("is unusable after a refusal, on disk and after a restart", async () => {
+    const { tokenPath, profile } = account("refused");
+    signIn(tokenPath);
+    noteAntigravitySignInRequired(tokenPath, runtime);
+    expect(stored(tokenPath)).toMatchObject({ accepted: null, refused: [stampOf(tokenPath)] });
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+  });
+
+  it("is unusable after a sign-out, on disk and after a restart, even if a runtime writes a token again", async () => {
+    const { baseDir, tokenPath, profile, id } = account("signed-out");
+    signIn(tokenPath);
+    await removeAntigravitySignIn(id, baseDir);
+    expect(stored(tokenPath)).toEqual(state());
+    expect(existsSync(tokenPath)).toBe(false);
+    writeFileSync(tokenPath, '{"written":"as a runtime exits"}');
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
   });
 });
 
@@ -164,43 +301,68 @@ describe("an authentication transition that cannot be stored", () => {
 
   it.each([
     { written: "no token", step: "rename" },
-    { written: "a token the sign-in wrote", step: "remove" },
-  ] as const)("does not count a sign-in with $written, and a restart reads it signed out", async ({ written, step }) => {
-    const { tokenPath, profile } = account(`confirm-fails-${step}`);
+    { written: "a token the sign-in wrote", step: "write" },
+    { written: "a token the sign-in wrote", step: "file sync" },
+  ] as const)("does not count a sign-in with $written when the $step fails, and a restart reads it signed out", async ({ written, step }) => {
+    const { tokenPath, profile } = account(`confirm-fails-${step}-${written.length}`);
     const key = {};
     holdAntigravitySignIn(tokenPath, key);
     if (written !== "no token") writeFileSync(tokenPath, "{}");
     failing(step, "ENOSPC");
     expect(() => confirmAntigravitySignIn(tokenPath, {}, runtime, key)).toThrowError(/could not be saved/u);
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
-    expect(readSignInState(tokenPath)?.confirmed ?? null).toBeNull();
+    expect(stored(tokenPath).accepted).toBeNull();
+    expect(stored(tokenPath).confirmed).toBeNull();
 
-    dropAntigravitySignInMemory();
+    restart();
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
     vi.mocked(fs.renameSync).mockImplementation(real.renameSync);
-    vi.mocked(fs.rmSync).mockImplementation(real.rmSync);
+    vi.mocked(fs.writeSync).mockImplementation(real.writeSync);
+    vi.mocked(fs.fsyncSync).mockImplementation(real.fsyncSync);
     if (written !== "no token") expect(() => holdAntigravitySignIn(tokenPath, {})).toThrowError(/nobody accepted/u);
     else expect(() => holdAntigravitySignIn(tokenPath, {})).not.toThrow();
   });
 
-  it("keeps a refused token refused in memory when the refusal cannot be stored", async () => {
-    const { tokenPath, profile } = account("refusal-fails");
-    writeFileSync(tokenPath, "{}");
-    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+  it("keeps a token that was never accepted unusable after a restart when its refusal cannot be stored", async () => {
+    const { baseDir, tokenPath, profile, id } = account("refusal-fails");
+    signIn(tokenPath);
+    await removeAntigravitySignIn(id, baseDir);
+    writeFileSync(tokenPath, '{"written":"by a runtime nobody signed in"}');
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
     failing("file sync");
+    noteAntigravitySignInRequired(tokenPath, runtime);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    expect(stored(tokenPath).accepted).toBeNull();
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+  });
+
+  it("keeps an accepted token that is refused unavailable in memory when the refusal cannot be stored", async () => {
+    const { tokenPath, profile } = account("accepted-refusal-fails");
+    signIn(tokenPath);
+    failing("rename");
     noteAntigravitySignInRequired(tokenPath, runtime);
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
   });
 
-  it("reports a sign-out whose state cannot be stored, and still reads signed out", async () => {
-    const { baseDir, tokenPath, profile, id } = account("signout-fails");
-    const key = {};
-    holdAntigravitySignIn(tokenPath, key);
-    confirmAntigravitySignIn(tokenPath, {}, runtime, key);
+  it.each(["rename", "file sync", "write"] as const)("reports a sign-out whose state cannot be stored (%s), and the credential is gone", async (step) => {
+    const { baseDir, tokenPath, profile, id } = account(`signout-fails-${step}`);
+    signIn(tokenPath);
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
-    failing("remove");
+    failing(step);
     await expect(removeAntigravitySignIn(id, baseDir)).rejects.toThrowError(/Signing out could not be saved/u);
+    expect(existsSync(tokenPath)).toBe(false);
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    restart();
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    writeFileSync(tokenPath, '{"written":"as a runtime exits"}');
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+  });
+
+  it("reports a sign-out that cannot be stored, and still reads signed out", () => {
+    const { tokenPath } = account("forget-fails");
+    signIn(tokenPath);
+    failing("rename");
     expect(forgetAntigravitySignIn(tokenPath)).toBe(false);
   });
 });

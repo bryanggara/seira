@@ -1,9 +1,11 @@
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 /** What a restart must not forget about an account's Google sign-in. Token identities are the stamps of
  * `antigravity-acp.ts`. `pending` is a sign-in that began and was neither taken nor set aside. */
 export interface SignInState {
+  /** The stamp of the one token a sign-in accepted. Written only by the durable commit of that acceptance. */
+  accepted: string | null;
   refused: string[];
   unaccepted: string[];
   pending: { before: string | null } | null;
@@ -14,27 +16,55 @@ const stateFile = (tokenPath: string) => join(dirname(dirname(tokenPath)), "seir
 
 const stampList = (value: unknown): string[] | null => (Array.isArray(value) && value.every((entry) => typeof entry === "string") ? value : null);
 
-/** The stored state, an empty one when none was stored, and null when the file cannot be trusted. */
-export function readSignInState(tokenPath: string): SignInState | null {
+const scratchPrefix = (file: string) => `${basename(file)}.`;
+const scratchLeft = (file: string): boolean => {
+  try {
+    return readdirSync(dirname(file)).some((name) => name.startsWith(scratchPrefix(file)) && name.endsWith(".tmp"));
+  } catch {
+    return false;
+  }
+};
+
+/** `absent`: no state was ever stored, an account from before the state existed. `untrusted`: a file that cannot be
+ * read or parsed, or a scratch file of a commit that did not finish: what the stored file says may be out of date. */
+export type StoredSignInState = { kind: "absent" } | { kind: "untrusted" } | { kind: "stored"; state: SignInState };
+
+export function readSignInState(tokenPath: string): StoredSignInState {
+  const file = stateFile(tokenPath);
   let text: string;
   try {
-    text = readFileSync(stateFile(tokenPath), "utf8");
+    text = readFileSync(file, "utf8");
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? { refused: [], unaccepted: [], pending: null, confirmed: null } : null;
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return { kind: "untrusted" };
+    return scratchLeft(file) ? { kind: "untrusted" } : { kind: "absent" };
   }
+  if (scratchLeft(file)) return { kind: "untrusted" };
   try {
     const value = JSON.parse(text) as Record<string, any> | null;
     const refused = stampList(value?.refused);
     const unaccepted = stampList(value?.unaccepted);
+    const accepted = value?.accepted;
     const pending = value?.pending;
     const confirmed = value?.confirmed;
-    if (!refused || !unaccepted) return null;
-    if (pending !== null && !(typeof pending?.before === "string" || pending?.before === null)) return null;
-    if (confirmed !== null && typeof confirmed?.runtime !== "string") return null;
-    return { refused, unaccepted, pending: pending === null ? null : { before: pending.before }, confirmed: confirmed === null ? null : { runtime: confirmed.runtime } };
+    if (!refused || !unaccepted) return { kind: "untrusted" };
+    if (accepted !== null && typeof accepted !== "string") return { kind: "untrusted" };
+    if (pending !== null && !(typeof pending?.before === "string" || pending?.before === null)) return { kind: "untrusted" };
+    if (confirmed !== null && typeof confirmed?.runtime !== "string") return { kind: "untrusted" };
+    return {
+      kind: "stored",
+      state: { accepted, refused, unaccepted, pending: pending === null ? null : { before: pending.before }, confirmed: confirmed === null ? null : { runtime: confirmed.runtime } },
+    };
   } catch {
-    return null;
+    return { kind: "untrusted" };
   }
+}
+
+/** Removes the scratch files of commits that did not finish. Only after a state that replaces everything is stored. */
+export function clearSignInScratch(tokenPath: string): void {
+  const file = stateFile(tokenPath);
+  try {
+    for (const name of readdirSync(dirname(file))) if (name.startsWith(scratchPrefix(file)) && name.endsWith(".tmp")) rmSync(join(dirname(file), name), { force: true });
+  } catch {}
 }
 
 function syncDirectory(directory: string): void {
@@ -48,7 +78,8 @@ function syncDirectory(directory: string): void {
   }
 }
 
-/** Stores the state durably, or removes the file when there is nothing to keep. The new contents are written to a
+/** Stores the state durably; the file stays even when nothing is held, since its absence means an account from before
+ * the state existed. The new contents are written to a
  * scratch file and synced, the scratch file replaces the stored one, and the folder is synced: a reader after a crash
  * finds the earlier state or this one, never a part of either. False when any step failed; the stored state is then
  * the earlier one, or this one if only the last sync failed. */
@@ -56,11 +87,6 @@ export function writeSignInState(tokenPath: string, state: SignInState): boolean
   const file = stateFile(tokenPath);
   const scratch = `${file}.${process.pid}.tmp`;
   try {
-    if (!state.refused.length && !state.unaccepted.length && !state.pending && !state.confirmed) {
-      rmSync(file, { force: true });
-      syncDirectory(dirname(file));
-      return true;
-    }
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     const fd = openSync(scratch, "w", 0o600);
     try {
