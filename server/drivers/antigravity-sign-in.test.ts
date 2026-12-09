@@ -581,8 +581,19 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
   });
 
+  it("keeps a stored sign-in confirmed without a token for the next provider when the provider that confirmed it goes away", async () => {
+    const fake = fakeRuntime();
+    const runtime = await resolveAntigravityRuntime(fake.executable);
+    const profile = await prepareAntigravityProfile({ instanceId: "released-sign-in", runtime, baseDir: fake.directory });
+    const owner = {};
+    confirmAntigravitySignIn(profile.tokenPath, owner, runtime);
+    forgetAntigravitySignIn(profile.tokenPath, owner);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    acp.adoptAntigravitySignIn(profile.tokenPath, {});
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+  }, 60_000);
+
   it.each([
-    { by: "the provider that confirmed it", owned: true },
     { by: "a sign-out", owned: false },
   ])("ends a sign-in confirmed without a token when $by forgets it, and moves the account on", async ({ owned }) => {
     const fake = fakeRuntime();
@@ -1087,7 +1098,7 @@ describe("signing out of Antigravity", () => {
       if (args[2]?.cwd === fake.directory) children.push(child);
       return child;
     });
-    const instance = await create(instanceId, fake.executable, { FAKE_ACP_MODELS: "gemini-3.8-flash" });
+    const instance = await create(instanceId, fake.executable, { FAKE_ACP_MODELS: "gemini-3.8-flash", FAKE_ACP_MODES: "default,yolo" });
     const recorder = recordEvents(instance.adapter);
     const { turnId } = await instance.adapter.sendTurn({ threadId: "pooled", text: "hello", approvalMode: "full", cwd: fake.directory });
     await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId);

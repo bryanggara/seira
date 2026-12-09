@@ -1379,7 +1379,7 @@ describe("Antigravity driver over shared ACP", () => {
     expect(run.prompted).toBe(true);
   });
 
-  it("succeeds when ACP server does not advertise the mode config option", async () => {
+  it("fails the turn when ACP server does not advertise the mode config option", async () => {
     ensureDirs();
     const fake = fakeRuntime();
     const instanceId = "antigravity-unadvertised-mode";
@@ -1403,7 +1403,7 @@ describe("Antigravity driver over shared ACP", () => {
       cwd: fake.directory,
     });
     expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId)).toMatchObject({
-      ok: true,
+      ok: false,
     });
   });
 
