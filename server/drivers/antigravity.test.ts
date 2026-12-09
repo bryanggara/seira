@@ -34,7 +34,6 @@ import {
   type AntigravityReleaseAsset,
 } from "./antigravity-release.ts";
 import { installAntigravityRuntime, resolveAntigravityRuntime } from "./antigravity-runtime.ts";
-import { antigravityModeTrusted } from "./antigravity-permission-modes.ts";
 import * as antigravityTemp from "./antigravity-temp.ts";
 import { VERIFICATION_TEMP_KEY, antigravityTempDir, sweepAntigravityTemp } from "./antigravity-temp.ts";
 import {
@@ -850,46 +849,22 @@ describe("Antigravity driver over shared ACP", () => {
     expect(AntigravityDriver.defaultConfig()).toEqual({ cli: "agy", fullAuto: false, workspace: undefined });
     expect(AntigravityDriver.install?.docsUrl).toContain("antigravity-acp");
     if (resolveAntigravityReleaseAsset()) expect(AntigravityDriver.install?.managed?.downloadBytes).toBeGreaterThan(0);
-    expect(antigravityPermissionMode(false)).toBe("default");
-    expect(antigravityPermissionMode(false, "ask")).toBe("default");
-    expect(antigravityPermissionMode(false, "auto")).toBe("default");
-    expect(antigravityPermissionMode(false, "edits")).toBe("auto_edit");
-    expect(antigravityPermissionMode(false, "full")).toBe("yolo");
-    expect(antigravityPermissionMode(true)).toBe("yolo");
-    expect(antigravityPermissionMode(true, "edits")).toBe("yolo");
   });
 
-  it("picks each approval's mode from the modes a session offers on a release it is trusted on, and never another", () => {
+  it("picks the most permissive Full access mode a session offers, and no mode for any other approval", () => {
     const official = ["default", "yolo", "auto_edit"];
     const cli = ["default", "accept-edits", "auto", "plan"];
-    expect(antigravityPermissionMode(false, "full", official, "agy_acp_server_1.4.3")).toBe("yolo");
-    expect(antigravityPermissionMode(false, "edits", official, "1.4.5")).toBe("auto_edit");
-    expect(antigravityPermissionMode(false, "ask", official, "1.4.0")).toBe("default");
-    expect(antigravityPermissionMode(true, "ask", cli, "1.5.19")).toBe("auto");
-    expect(antigravityPermissionMode(false, "full", cli, "1.5.19")).toBe("auto");
-    expect(antigravityPermissionMode(false, "edits", cli, "1.5.0")).toBe("accept-edits");
-    expect(antigravityPermissionMode(false, "auto", cli, "1.5.19")).toBe("default");
-    expect(antigravityPermissionMode(false, "ask", cli, "1.5.19")).toBe("default");
-    expect(antigravityPermissionMode(false, "full", ["default", "plan"], "1.5.19")).toBeNull();
-    expect(antigravityPermissionMode(false, "edits", ["default"], "1.5.19")).toBeNull();
-    expect(antigravityPermissionMode(false, "ask", ["plan"], "1.5.19")).toBeNull();
-    expect(antigravityPermissionMode(true, undefined, ["yolo"], "1.4.3")).toBe("yolo");
-    expect(antigravityPermissionMode(false, "ask", ["yolo", "auto"], "1.5.19")).toBeNull();
-  });
-
-  it.each([
-    { mode: "yolo", version: "1.5.0", trusted: false },
-    { mode: "auto", version: "1.4.9", trusted: false },
-    { mode: "accept-edits", version: "1.4.9", trusted: false },
-    { mode: "default", version: "1.6.0", trusted: false },
-    { mode: "default", version: "1.3.9", trusted: false },
-    { mode: "default", version: undefined, trusted: false },
-    { mode: "default", version: "latest", trusted: false },
-    { mode: "plan", version: "1.5.19", trusted: false },
-    { mode: "default", version: "1.5.19", trusted: true },
-    { mode: "yolo", version: "agy_acp_server_1.4.2", trusted: true },
-  ])("trusts mode $mode on release $version: $trusted", ({ mode, version, trusted }) => {
-    expect(antigravityModeTrusted(mode, version)).toBe(trusted);
+    expect(antigravityPermissionMode(false, "full", official)).toBe("yolo");
+    expect(antigravityPermissionMode(true, undefined, official)).toBe("yolo");
+    expect(antigravityPermissionMode(true, "edits", cli)).toBe("auto");
+    expect(antigravityPermissionMode(false, "full", cli)).toBe("auto");
+    expect(antigravityPermissionMode(false, "full", ["yolo", "auto"])).toBe("yolo");
+    expect(antigravityPermissionMode(false, "full", ["default", "plan"])).toBeNull();
+    for (const approval of [undefined, "ask", "auto", "edits"] as const) {
+      for (const offered of [official, cli, ["yolo", "auto", "auto_edit", "accept-edits", "default"]]) {
+        expect(antigravityPermissionMode(false, approval, offered)).toBeNull();
+      }
+    }
   });
 
   it("returns staging failures as rejected promises before dispatch", async () => {
@@ -1285,7 +1260,7 @@ describe("Antigravity driver over shared ACP", () => {
     )).toBe(true);
   });
 
-  it("sends the session's own name for each approval mode", async () => {
+  it("sends the session's own Full access mode and fails every other approval before the prompt", async () => {
     ensureDirs();
     const fake = fakeRuntime();
     const dump = join(fake.directory, "dump.json");
@@ -1307,8 +1282,8 @@ describe("Antigravity driver over shared ACP", () => {
       config: { cli: fake.executable, fullAuto: false },
     });
     recorder = recordEvents(instance.adapter);
-    const sequence = [["full", "auto"], ["edits", "accept-edits"], ["auto", "default"], ["full", "auto"], ["ask", "default"]] as const;
-    for (const [index, [approvalMode]] of sequence.entries()) {
+    const sequence = [["full", true], ["edits", false], ["auto", false], ["full", true], ["ask", false]] as const;
+    for (const [index, [approvalMode, allowed]] of sequence.entries()) {
       const { turnId } = await instance.adapter.sendTurn({
         threadId: "thread-cli-modes",
         text: `turn ${index}`,
@@ -1317,10 +1292,13 @@ describe("Antigravity driver over shared ACP", () => {
         cwd: fake.directory,
         ...(index ? { resumeCursor: "fake-acp-session" } : {}),
       });
-      expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId)).toMatchObject({ ok: true });
+      expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId)).toMatchObject({ ok: allowed });
+      if (!allowed) {
+        expect(recorder.events.some((event) => event.type === "runtime.error" && event.turnId === turnId
+          && /cannot confirm that it will ask before it acts/u.test(event.message) && /Full access/u.test(event.message))).toBe(true);
+      }
     }
-    expect(readFileSync(`${dump}.prompts.jsonl`, "utf8").trim().split("\n").map((line) => JSON.parse(line).mode))
-      .toEqual(sequence.map(([, native]) => native));
+    expect(readFileSync(`${dump}.prompts.jsonl`, "utf8").trim().split("\n").map((line) => JSON.parse(line).mode)).toEqual(["auto", "auto"]);
   });
 
   async function runFullAccessTurn(instanceId: string, environment: Record<string, string>) {
@@ -1357,10 +1335,8 @@ describe("Antigravity driver over shared ACP", () => {
   }
 
   const NO_USABLE_MODE: Array<{ session: string; environment: Record<string, string>; error: RegExp }> = [
-    { session: "offers no mode setting", environment: {}, error: /offers no permission mode setting/u },
-    { session: "is a release Seira has no evidence for", environment: { FAKE_ACP_MODES: "default,yolo", FAKE_ACP_AGENT_VERSION: "1.6.2" }, error: /offers no permission mode for full access that Seira can confirm/u },
-    { session: "reports a version Seira cannot read", environment: { FAKE_ACP_MODES: "default,yolo", FAKE_ACP_AGENT_VERSION: "nightly" }, error: /cannot confirm how this version/u },
-    { session: "offers no mode for the approval", environment: { FAKE_ACP_MODES: "plan" }, error: /offers no permission mode for full access/u },
+    { session: "offers no mode setting", environment: {}, error: /offers no permission setting/u },
+    { session: "offers no mode for the approval", environment: { FAKE_ACP_MODES: "plan" }, error: /offers no mode that gives Full access/u },
     {
       session: "advertises the mode setting with no options",
       environment: { FAKE_ACP_MODES: "default,yolo", FAKE_ACP_MODE_OPTIONS: "[]" },

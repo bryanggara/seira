@@ -35,7 +35,6 @@ import {
 } from "./antigravity-acp.ts";
 import { antigravityInvalidToolHistory, antigravityLimitFacts, watchAntigravityPromptOutcome } from "./antigravity-turn-outcome.ts";
 import { AntigravityAuthController } from "./antigravity-auth.ts";
-import { antigravityModeTrusted, antigravityReleaseParts } from "./antigravity-permission-modes.ts";
 import {
   antigravityManagedInstallAvailable,
   installAntigravityRuntime,
@@ -61,27 +60,19 @@ export function normalizeAntigravityTurn(turn: SendTurnInput, offeredModels: rea
     : turn;
 }
 
-/** Each approval's session mode by the names runtimes give it, preferred first: agy_acp_server offers `yolo` and
- * `auto_edit`, `agy acp` 1.5.19 offers `auto` and `accept-edits`. Auto runs as `default`: Antigravity has no reviewer
- * for it. */
-const PERMISSION_MODES = {
-  "full access": ["yolo", "auto"],
-  "auto-accepted edits": ["auto_edit", "accept-edits"],
-  "approval cards": ["default"],
-} as const satisfies Record<string, readonly [string, ...string[]]>;
-type PermissionLevel = keyof typeof PERMISSION_MODES;
+/** The session modes that give Full access, by the names runtimes use, preferred first: agy_acp_server offers `yolo`,
+ * `agy acp` 1.5.19 offers `auto`, which still asks before risky actions. No other mode is sent: Seira has no runtime
+ * evidence of what a mode that promises approval or read-only behaviour enforces. */
+const FULL_ACCESS_MODES = ["yolo", "auto"] as const;
 
-function permissionLevel(fullAuto: boolean, approvalMode?: ApprovalMode): PermissionLevel {
-  if (fullAuto || approvalMode === "full") return "full access";
-  return approvalMode === "edits" ? "auto-accepted edits" : "approval cards";
+function grantsFullAccess(fullAuto: boolean, approvalMode?: ApprovalMode): boolean {
+  return fullAuto || approvalMode === "full";
 }
 
-/** The mode to send for this approval. Given the modes a session offers and its release, it is one of them that is
- * trusted on that release; null when there is none, since another mode could allow more or less than the person chose. */
-export function antigravityPermissionMode(fullAuto: boolean, approvalMode?: ApprovalMode, offered?: readonly string[], version?: unknown): string | null {
-  const names: readonly [string, ...string[]] = PERMISSION_MODES[permissionLevel(fullAuto, approvalMode)];
-  if (!offered) return names[0];
-  return names.find((name) => offered.includes(name) && antigravityModeTrusted(name, version)) ?? null;
+/** The mode to send for this approval: the most permissive mode a session offers for Full access, and null for every
+ * other approval, which fails the turn. */
+export function antigravityPermissionMode(fullAuto: boolean, approvalMode: ApprovalMode | undefined, offered: readonly string[]): string | null {
+  return grantsFullAccess(fullAuto, approvalMode) ? FULL_ACCESS_MODES.find((name) => offered.includes(name)) ?? null : null;
 }
 
 export { antigravitySignInError };
@@ -202,17 +193,17 @@ const support: AcpSupport = {
     }
   },
 
-  configureSession: async ({ request, sessionId, config, turn, configOptions, agentInfo }) => {
-    if (antigravityReleaseParts(agentInfo?.version) === null) {
-      throw new Error("Seira cannot confirm how this version of Antigravity applies permission modes, so it did not run the turn. Update Antigravity, or switch this bot to another AI.");
+  configureSession: async ({ request, sessionId, config, turn, configOptions }) => {
+    if (!grantsFullAccess(config.fullAuto, turn.approvalMode)) {
+      throw new Error("Antigravity cannot confirm that it will ask before it acts, so Seira did not run this turn. Choose Full access for this agent, or use another engine.");
     }
     if (!Array.isArray(configOptions) || !configOptions.some(option => option?.id === "mode")) {
-      throw new Error(`Antigravity offers no permission mode setting, so Seira cannot apply ${permissionLevel(config.fullAuto, turn.approvalMode)}.`);
+      throw new Error("Antigravity offers no permission setting, so Seira cannot apply Full access. Use another engine.");
     }
     const offered = antigravityOfferedModes(configOptions);
-    if (!offered.length) throw new Error("Antigravity lists a permission mode setting with no mode Seira can read.");
-    const wanted = antigravityPermissionMode(config.fullAuto, turn.approvalMode, offered, agentInfo?.version);
-    if (!wanted) throw new Error(`Antigravity offers no permission mode for ${permissionLevel(config.fullAuto, turn.approvalMode)} that Seira can confirm on this version.`);
+    if (!offered.length) throw new Error("Antigravity lists a permission setting with no mode Seira can read. Use another engine.");
+    const wanted = antigravityPermissionMode(config.fullAuto, turn.approvalMode, offered);
+    if (!wanted) throw new Error("Antigravity offers no mode that gives Full access. Use another engine.");
     const result = await request("session/set_config_option", {
       sessionId,
       configId: "mode",
