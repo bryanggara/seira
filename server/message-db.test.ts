@@ -10,6 +10,7 @@ import { closeMessageDb,
   indexMemoryFile,
   indexedMemoryFiles,
   insertMessage,
+  threadCarriesAttachment,
   insertNotificationLog,
   lastRowAt,
   liveAppRows,
@@ -65,6 +66,19 @@ describe("message-db", () => {
     const thread = readThread("t1", legacy("t1"));
     expect(thread.messages.map((m) => m.text)).toEqual(["hello, edited", "world"]);
     expect(thread.activeLeafId).toBe("m2");
+  });
+
+  it("finds a file only in the attachments of a message of the same thread", () => {
+    insertMessage("t1", msg("m1", "see other.png and /api/attachments/other.png"));
+    insertMessage("t1", msg("m2", "photo", { attachments: [{ kind: "image", path: "/api/attachments/mine.png", mime: "image/png" }] } as Partial<Message>));
+    insertMessage("t1", msg("m3", "file", { attachments: [{ kind: "file", path: "doc-1.pdf", mime: "application/pdf", name: "doc.pdf" }] } as Partial<Message>));
+    insertMessage("t2", msg("m4", "photo", { attachments: [{ kind: "image", path: "/api/attachments/theirs.png", mime: "image/png" }] } as Partial<Message>));
+    expect(threadCarriesAttachment("t1", "mine.png")).toBe(true);
+    expect(threadCarriesAttachment("t1", "doc-1.pdf")).toBe(true);
+    expect(threadCarriesAttachment("t1", "other.png")).toBe(false);
+    expect(threadCarriesAttachment("t1", "theirs.png")).toBe(false);
+    expect(threadCarriesAttachment("t1", "mine")).toBe(false);
+    expect(threadCarriesAttachment("t2", "mine.png")).toBe(false);
   });
 
   it("lists the live pages, newest first, up to the limit", () => {

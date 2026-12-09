@@ -202,8 +202,8 @@ function dropBoxUploadCopies(names: readonly string[], dataDir = DATA_DIR): void
   }
 }
 
-/** Every removal of a file saveImage/saveFile created must come through here, or the cache overcounts and rejects uploads. */
-export function deleteAttachment(path: string): void {
+/** Every removal of a file saveImage/saveFile created must come through here, or the cache overcounts and rejects uploads. Returns true when the file is no longer on disk. */
+export function deleteAttachment(path: string): boolean {
   try {
     const size = committedAttachmentBytes !== null ? statSync(path).size : 0;
     unlinkSync(path);
@@ -212,9 +212,10 @@ export function deleteAttachment(path: string): void {
     }
   } catch (error) {
     // An upload still on disk (a busy file on Windows) keeps its box copies; one already gone loses them.
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return;
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
   }
   if (resolve(dirname(path)) === resolve(ATTACHMENTS_DIR)) dropBoxUploadCopies([basename(path)]);
+  return true;
 }
 
 /** Settings → General: what the store holds against its ceiling, rescanned so files removed outside the app count. */

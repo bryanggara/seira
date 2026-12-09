@@ -8,6 +8,8 @@ export function createAllWindowsClosedQuit({ app, platform = process.platform, a
     app.quit();
   };
   app.on("window-all-closed", maybeQuit);
+  // Electron: window-all-closed waits for every BrowserWindow, and the hidden Glance visor and Talk panel never close.
+  app.on("browser-window-created", (_event, win) => win.once("closed", maybeQuit));
   return {
     // window-all-closed does not repeat for an already-empty set, so the drained check runs here too.
     settleStartup: () => {

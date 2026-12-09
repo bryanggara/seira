@@ -32,7 +32,7 @@ function onBackdrop(dialog: HTMLDialogElement, event: { target: EventTarget; cli
 
 /** The native modal supplies focus containment, Escape, an inert background and focus restoration. A click on the dim
  * area around it closes it too, but only when the press started there, so a text selection dragged out of it does not. */
-export function TableDialog({ title, onClose, children, returnFocus }: { title: string; onClose: () => void; children: ReactNode; returnFocus: HTMLElement | null }) {
+export function TableDialog({ title, onClose, children, returnFocus, closeLabel }: { title: string; onClose: () => void; children: ReactNode; returnFocus: HTMLElement | null; closeLabel?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const pressedOnBackdrop = useRef(false);
   const id = useId();
@@ -49,7 +49,7 @@ export function TableDialog({ title, onClose, children, returnFocus }: { title: 
       className="m-auto flex max-h-[94dvh] w-[min(96vw,1400px)] max-w-none flex-col overflow-hidden rounded-2xl border border-hairline bg-panel p-0 text-ink shadow-2xl backdrop:bg-black/55">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline/40 px-4 py-3">
         <h2 id={id} className="min-w-0 truncate text-sm font-medium">{title}</h2>
-        <button type="button" autoFocus onClick={onClose} className="table-action -my-2 -me-2 size-11" aria-label={t("table.close")}><X size={16} /></button>
+        <button type="button" autoFocus onClick={onClose} className="table-action -my-2 -me-2 size-11" aria-label={closeLabel ?? t("table.close")}><X size={16} /></button>
       </header>
       <div className="min-h-0 overflow-auto p-3 sm:p-5">{children}</div>
     </dialog>, document.body,

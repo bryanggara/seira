@@ -5,7 +5,7 @@ import { PASS, type RouteHandler } from "./table.ts";
 
 export interface RhythmRouteDeps {
   isOwner(auth: RequestAuth): boolean;
-  rhythm: Pick<OwnerRhythm, "view" | "forget" | "restore"> & {
+  rhythm: Pick<OwnerRhythm, "view" | "forget" | "restore" | "restorable"> & {
     /** False when the change could not be saved. */
     setLearning(on: boolean): boolean;
   };
@@ -13,7 +13,7 @@ export interface RhythmRouteDeps {
   morning(): RhythmView["morning"];
 }
 
-/** GET /api/rhythm: what Seira learned of when the owner is around. DELETE /api/rhythm: forget all of it at once, or 500 when that could not be saved. PUT /api/rhythm with { learning: boolean }: turn learning off or on, 400 for any other body, or 500 when that could not be saved. POST /api/rhythm/restore: put back what
+/** GET /api/rhythm: what Seira learned of when the owner is around. DELETE /api/rhythm: forget all of it at once and say in `undo` whether anything can be put back, or 500 when that could not be saved. PUT /api/rhythm with { learning: boolean }: turn learning off or on, 400 for any other body, or 500 when that could not be saved. POST /api/rhythm/restore: put back what
  * was forgotten in the last 30 seconds, else 409, or 500 when what was put back could not be saved. Only the owner; a place that records no rhythm (a Team Cloud, a hosted workspace) answers 404. */
 export function createRhythmRoutes(deps: RhythmRouteDeps): RouteHandler {
   return async ({ req, res, path, method, auth, json, readBody }) => {
@@ -33,7 +33,7 @@ export function createRhythmRoutes(deps: RhythmRouteDeps): RouteHandler {
       return result === "none" ? json(res, 409, { error: "Nothing to restore" }) : json(res, 500, { ok: false });
     }
     if (method === "DELETE") {
-      return deps.rhythm.forget() ? json(res, 200, { ok: true }) : json(res, 500, { ok: false });
+      return deps.rhythm.forget() ? json(res, 200, { ok: true, undo: deps.rhythm.restorable() }) : json(res, 500, { ok: false });
     }
     const view = deps.rhythm.view()!, morning = deps.morning();
     return json(res, 200, { ...view, ...(morning ? { morning } : {}) });

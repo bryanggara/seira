@@ -8,14 +8,15 @@ const OWNER: RequestAuth = { kind: "loopback", scopes: ["admin", "client"] };
 const GUEST: RequestAuth = { kind: "loopback", scopes: ["client"], trust: "service" };
 const VIEW = { daysCounted: 6, daysLeft: 0, heatmap: [], today: "-" };
 
-function call(method: string, options: { auth?: RequestAuth; view?: unknown; morning?: unknown; path?: string; restored?: "restored" | "none" | "unsaved"; forgot?: boolean; body?: unknown; saved?: boolean } = {}) {
+function call(method: string, options: { auth?: RequestAuth; view?: unknown; morning?: unknown; path?: string; restored?: "restored" | "none" | "unsaved"; forgot?: boolean; undo?: boolean; body?: unknown; saved?: boolean } = {}) {
   const answers: Array<[number, unknown]> = [];
   const forget = vi.fn(() => options.forgot ?? true);
   const restore = vi.fn(() => options.restored ?? "none");
+  const restorable = vi.fn(() => options.undo ?? true);
   const setLearning = vi.fn(() => options.saved ?? true);
   const path = options.path ?? "/api/rhythm";
   const view = "view" in options ? options.view : VIEW;
-  const route = createRhythmRoutes({ isOwner: (who) => who.scopes.includes("admin"), rhythm: { view: () => view, forget, restore, setLearning } as never, morning: () => options.morning as never });
+  const route = createRhythmRoutes({ isOwner: (who) => who.scopes.includes("admin"), rhythm: { view: () => view, forget, restore, restorable, setLearning } as never, morning: () => options.morning as never });
   const done = route({
     req: {} as never, res: {} as never, url: new URL(`http://x${path}`), path, method, auth: options.auth ?? OWNER,
     json: ((_res: unknown, status: number, value: unknown) => { answers.push([status, value]); }) as never, readBody: (async () => options.body) as never,
@@ -36,7 +37,12 @@ describe("the rhythm routes", () => {
     const one = call("DELETE");
     await one.done;
     expect(one.forget).toHaveBeenCalledOnce();
-    expect(one.answers).toEqual([[200, { ok: true }]]);
+    expect(one.answers).toEqual([[200, { ok: true, undo: true }]]);
+  });
+  it("says there is no Undo when forgetting held nothing to put back", async () => {
+    const one = call("DELETE", { undo: false });
+    await one.done;
+    expect(one.answers).toEqual([[200, { ok: true, undo: false }]]);
   });
   it("answers 500 when forgetting could not be saved", async () => {
     const one = call("DELETE", { forgot: false });

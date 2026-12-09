@@ -1,0 +1,24 @@
+{
+  "id": "app-mockups",
+  "name": "App Mockups",
+  "version": "1.0.0",
+  "description": "Draw app screens in phone frames that you can click through, and capture each screen as a PNG.",
+  "defaultEnabled": true,
+  "triggerTerms": [
+    "mockup",
+    "mock-up",
+    "app screens",
+    "app screen for",
+    "app screen of",
+    "app mockup",
+    "layar aplikasi",
+    "layar hp",
+    "tampilan aplikasi",
+    "wireframe",
+    "ui design",
+    "desain ui",
+    "prototipe",
+    "clickable prototype"
+  ],
+  "requiredCapabilities": []
+}

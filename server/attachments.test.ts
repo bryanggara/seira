@@ -751,6 +751,19 @@ describe("clearing attachments from Settings", () => {
     rmSync(boxUploads, { recursive: true, force: true });
   });
 
+  it("tells whether the file is gone: true after a removal or for a missing file, false when it cannot be removed", () => {
+    const saved = saveImage(Buffer.from("gone"), "image/png");
+    expect(deleteAttachment(saved.path)).toBe(true);
+    expect(existsSync(saved.path)).toBe(false);
+    expect(deleteAttachment(saved.path)).toBe(true);
+    const stuck = join(ATTACHMENTS_DIR, "stuck.png");
+    mkdirSync(stuck);
+    writeFileSync(join(stuck, "inner"), "x");
+    expect(deleteAttachment(stuck)).toBe(false);
+    expect(existsSync(stuck)).toBe(true);
+    rmSync(stuck, { recursive: true, force: true });
+  });
+
   it("keeps an upload's box copies while the upload itself could not be deleted", () => {
     const busy = saveImage(Buffer.from("busy"), "image/png");
     const dir = join(dirname(ATTACHMENTS_DIR), "box-uploads", "bot-a", "thread-1");

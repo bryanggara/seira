@@ -2552,3 +2552,20 @@ describe("Release workflow", () => {
     });
   });
 });
+
+describe("server sandbox e2e workflow images", () => {
+  const text = texts.get("server-sandbox-e2e.yml")!;
+  const DIGEST = /@sha256:[0-9a-f]{64}$/;
+  const registry = [...text.matchAll(/docker run\b[^\n]*?\s(registry:[^\s]+)/g)].map((match) => match[1]!);
+  const builder = [...text.matchAll(/--driver-opt\s+(?:[\w-]+=[^\s,]+,)*image=([^\s,]+)/g)].map((match) => match[1]!);
+
+  it("starts the registry from an image pinned by digest", () => {
+    expect(registry).toHaveLength(1);
+    expect(registry[0]).toMatch(DIGEST);
+  });
+
+  it("sets the buildkit image of the builder, pinned by digest", () => {
+    expect(builder).toHaveLength(1);
+    expect(builder[0]).toMatch(/^moby\/buildkit:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/);
+  });
+});

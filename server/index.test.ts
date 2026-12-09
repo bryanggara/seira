@@ -337,6 +337,20 @@ const readJsonFileWhenReady = async <T = unknown>(file: string, timeout = 5_000)
   return parsed as T;
 };
 
+// Claude Code announces its permission mode in init before it can ask anything; the fake CLI writes its turn dump before init.
+const untilServerReadsClaudeInit = async (threadId: string): Promise<void> => {
+  const nativeLog = join(home, ".seira", "native", `${threadId}.ndjson`);
+  const isInit = (line: string) => {
+    try {
+      const entry = JSON.parse(line) as { dir?: unknown; msg?: { type?: unknown; subtype?: unknown } };
+      return entry.dir === "in" && entry.msg?.type === "system" && entry.msg.subtype === "init";
+    } catch {
+      return false;
+    }
+  };
+  await expect.poll(() => existsSync(nativeLog) && readFileSync(nativeLog, "utf8").split("\n").some(isInit), { timeout: 5_000 }).toBe(true);
+};
+
 const storedMessageCount = (threadId: string): number => {
   const db = new DatabaseSync(join(home, ".seira", "messages.db"), { readOnly: true });
   try {
@@ -7367,6 +7381,7 @@ describe("harness HTTP API", () => {
         mcpConfig: z.object({ mcpServers: z.object({ ogb: z.object({ args: z.array(z.string()) }) }) }),
       }).parse(await readJsonFileWhenReady(fakeClaudeDump));
       const socketPath = dump.mcpConfig.mcpServers.ogb.args[1];
+      await untilServerReadsClaudeInit(bot.threadId);
       const raise = async (
         id: string,
         command: string,

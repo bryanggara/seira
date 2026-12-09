@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePageRequest } from "@/lib/page-requests";
 import { Plus } from "lucide-react";
 
 import { AUTOMATION_VIEWS } from "../../shared/automation-views";
@@ -106,6 +107,8 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
     if (all.some((automation) => automation.id === startId)) { setOpenId(startId); setOccurrence(picked ? { id: startId, ...picked } : null); return; }
     dispatch({ type: "showRoutines", view: "workflows", workflowId: calendarAll.find((automation) => automation.id === automationId)?.workflowId });
   };
+  usePageRequest("new-automation", () => setNewText(""));
+  usePageRequest("new-workflow", () => { if (!workflows.unavailable) void createWorkflow(); });
   const closeNew = () => { setNewText(null); setNewSlot(undefined); };
   const sentenceOf = (automation: Automation) => {
     const workflow = automation.workflowId ? workflows.workflows.find((candidate) => candidate.id === automation.workflowId) : undefined;

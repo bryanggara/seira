@@ -112,6 +112,11 @@ describe("what the app may do", () => {
     ["GET", "/api/threads/th_1/export"],
     ["POST", "/api/threads/th_1/respond"],
     ["GET", "/api/search"],
+    ["GET", "/api/whiteboards"],
+    ["GET", "/api/whiteboards/board_1"],
+    ["GET", "/api/whiteboards/board_1/changes"],
+    ["GET", "/api/whiteboards/board_1/thumbnail"],
+    ["GET", "/api/whiteboards/board_1/pages/p1/svg"],
     ["GET", "/api/bots/bot_123/skills"],
     ["POST", "/api/attachments"],
     ["GET", "/api/attachments/avatar-123.webp"],
@@ -214,6 +219,14 @@ describe("what it may not", () => {
   it("does not list phones to a phone", () => {
     expect(ask("GET", "/api/phones")?.status).toBe(404);
     expect(ask("DELETE", "/api/phones/companion%3Ad1")?.status).toBe(404);
+  });
+
+  it("reads whiteboards and never changes one", () => {
+    for (const [method, path] of [
+      ["POST", "/api/whiteboards"], ["POST", "/api/whiteboards/board_1/write"], ["POST", "/api/whiteboards/board_1/typing"],
+      ["POST", "/api/whiteboards/board_1/restore"], ["PATCH", "/api/whiteboards/board_1"], ["DELETE", "/api/whiteboards/board_1"],
+      ["POST", "/api/whiteboards/writes/w1/undo"], ["GET", "/api/whiteboards/board_1/write"], ["GET", "/api/whiteboards/board_1/pages/p1/svg/x"],
+    ] as Array<[string, string]>) expect(ask(method, path)?.status, `${method} ${path}`).toBe(404);
   });
 
   it("refuses host configuration, and says where it happens", () => {

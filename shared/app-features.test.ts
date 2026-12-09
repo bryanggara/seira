@@ -130,3 +130,20 @@ describe("findAppFeatures", () => {
     }
   });
 });
+
+describe("whiteboard feature (AC-47)", () => {
+  const feature = APP_FEATURES.find((one) => one.id === "whiteboard")!;
+
+  it("lists the Whiteboard place, the whiteboard tool and the composer menu row", () => {
+    expect(feature.name).toBe("Whiteboard");
+    expect(feature.tools).toEqual(["whiteboard"]);
+    expect(feature.place).toContain("The + button of the message box, then Whiteboard");
+    expect(feature.place).toContain("the Library tab of a bot's panel");
+    expect(feature.place).toContain("Open whiteboard in the search box");
+  });
+
+  it("names the composer row the menu really has", () => {
+    const menu = readFileSync(new URL("../src/components/ComposerPlusMenu.tsx", import.meta.url), "utf8");
+    expect(menu).toMatch(/key: "whiteboard",\s+ui: ui\("composer\.whiteboard"\)/);
+  });
+});

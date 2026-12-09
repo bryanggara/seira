@@ -23,6 +23,7 @@ vi.mock("@/state/store", () => ({
 vi.mock("@/lib/app-links", () => ({ openExternalLink: vi.fn(async () => {}) }));
 vi.mock("@/lib/mcp-servers", () => ({ updateMcpServers: vi.fn() }));
 
+import { requestPage } from "@/lib/page-requests";
 import { McpServersPanel, SWITCH_SETTLE_MS } from "./McpServersPanel";
 
 const ID = "id-7f3a9c2e1b.access";
@@ -102,6 +103,21 @@ afterEach(async () => {
 });
 
 describe("Adding an MCP server from one paste box", () => {
+  it("opens the add form when another page asks", async () => {
+    expect(host.querySelector("[data-mcp-editor]")).toBeNull();
+    await act(async () => { requestPage("add-mcp"); });
+    expect(host.querySelector("[data-mcp-editor]")).not.toBeNull();
+  });
+
+  it("leaves the request to a panel that shows the form: the hosted cards do not take it", async () => {
+    await act(async () => root.render(createElement(() => McpServersPanel({ hostedCards: { shown: () => false, onConnections: () => {} } }))));
+    await settle();
+    await act(async () => { requestPage("add-mcp"); });
+    await act(async () => root.render(createElement(() => McpServersPanel({ embedded: true }))));
+    await settle();
+    expect(host.querySelector("[data-mcp-editor]")).not.toBeNull();
+  });
+
   it("reads a pasted claude mcp add command, asks only for the two variables, then saves, connects and turns it on", async () => {
     await click("Add server");
     expect(host.querySelector("[data-mcp-editor] input")).toBeNull();

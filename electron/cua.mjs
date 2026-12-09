@@ -1,7 +1,7 @@
 // Packaged: an embedded cua-driver daemon, so macOS TCC grants attribute to Seira; dev attaches to CuaDriver.app.
 // Agents use the stdio MCP proxy, which executes nothing; the host-owned daemon does.
 
-import { app, ipcMain } from "electron";
+import { app, ipcMain, systemPreferences } from "electron";
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
 import { promisify } from "node:util";
@@ -17,6 +17,7 @@ import { driverFailure } from "./cua-failure.mjs";
 import { createHelperRestarts, followLinuxConnection } from "./cua-restart.mjs";
 import { watchDriver } from "./cua-watch.mjs";
 import { missingPermissions } from "./lent-screen-failures.mjs";
+import { macControlPermissions } from "./mac-control-permissions.mjs";
 
 const { localOnly } = localOriginModule;
 
@@ -266,13 +267,13 @@ function embeddedSocketPath() {
   return preferred.length < 100 ? preferred : `/tmp/cua-seira-${process.pid}.sock`;
 }
 
-async function startEmbedded(binary, signal) {
+async function startEmbedded(binary, signal, ask) {
   // The packaged app ships no general node_modules, so a bare package import only works in dev.
   const sdk = await loadEmbeddedSdk();
   signal.throwIfAborted();
   // CUA's embedding contract needs grants before the daemon starts, asked from Electron main so macOS attributes them here.
   if (process.platform === "darwin") {
-    const permissionStatus = sdk.requestMacOSPermissions();
+    const permissionStatus = macControlPermissions({ ask, sdk, systemPreferences });
     if (!sdk.hasRequiredMacOSPermissions(permissionStatus)) {
       const missing = [
         !permissionStatus.accessibility && "Accessibility",
@@ -317,7 +318,7 @@ async function startEmbedded(binary, signal) {
   }
 }
 
-export async function startCua({ attempt = 0 } = {}) {
+export async function startCua({ attempt = 0, ask = false } = {}) {
   if (process.platform === "linux") return (await ensureLinuxRuntime()).initialize();
   clearTimeout(retryTimer);
   retryTimer = null;
@@ -339,7 +340,7 @@ export async function startCua({ attempt = 0 } = {}) {
 
   if (wantEmbedded) {
     try {
-      nextConnection = await startEmbedded(binary, signal);
+      nextConnection = await startEmbedded(binary, signal, ask);
     } catch (err) {
       signal.throwIfAborted();
       try {
@@ -479,7 +480,7 @@ function restartCua() {
       const generation = lifecycleGeneration;
       await stopping;
       if (generation !== lifecycleGeneration) throw new Error("Computer use restart cancelled");
-      const connection = await startCua();
+      const connection = await startCua({ ask: true });
       const ready = connection?.mode === "embedded" || connection?.mode === "standalone";
       return {
         enabled: ready,

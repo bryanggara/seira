@@ -200,6 +200,12 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "GET", path: /^\/api\/threads\/[\w-]+\/export$/ },
   { method: "POST", path: /^\/api\/threads\/[\w-]+\/respond$/ },
   { method: "GET", path: /^\/api\/search$/ },
+  // Whiteboards are read-only on a phone: the list, one board, its changes, and its pictures.
+  { method: "GET", path: /^\/api\/whiteboards$/ },
+  { method: "GET", path: /^\/api\/whiteboards\/[\w-]+$/ },
+  { method: "GET", path: /^\/api\/whiteboards\/[\w-]+\/changes$/ },
+  { method: "GET", path: /^\/api\/whiteboards\/[\w-]+\/thumbnail$/ },
+  { method: "GET", path: /^\/api\/whiteboards\/[\w-]+\/pages\/[\w.~:@+-]{1,40}\/svg$/ },
 
   // Upload is image-only and capped by the harness; GET is a single generated
   // filename, never a path.

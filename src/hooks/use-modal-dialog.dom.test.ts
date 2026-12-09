@@ -48,4 +48,22 @@ describe("modal dialog focus trap", () => {
     expect(tab(true).defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(named("Source"));
   });
+
+  it("leaves Esc to the text field while a word is still being composed", () => {
+    const closed: string[] = [];
+    function Closing() {
+      const ref = useRef<HTMLDivElement>(null);
+      useModalDialog(ref, () => closed.push("closed"));
+      return createElement("div", { ref, role: "dialog", tabIndex: -1 }, createElement("input", { "aria-label": "Name" }));
+    }
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    flushSync(() => root!.render(createElement(Closing)));
+    const field = document.querySelector("input")!;
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true }));
+    expect(closed).toEqual([]);
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect(closed).toEqual(["closed"]);
+  });
 });

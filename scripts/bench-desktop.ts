@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node --experimental-strip-types
 // The desktop app's performance baseline, on isolated fixtures only: a temporary HOME and data folder per server, the
 // fake engine, and a headless Chrome with its own profile. Prints one JSON object, so a change can show before/after.
-//   node --experimental-strip-types scripts/bench-desktop.ts [--only bundle,server,start,screens,idle,stream,big,routines]
+//   node --experimental-strip-types scripts/bench-desktop.ts [--only bundle,server,start,screens,idle,stream,big,routines,whiteboard]
 //     [--chrome PATH] [--idle-seconds 30] [--bots 150] [--threads 300] [--messages 2000] [--advanced] [--out FILE] [--keep]
 //     [--screenshots DIR] [--budgets FILE] [--budget-kinds count,time,memory]
 // With --budgets, the run exits 1 when a measured metric is above its limit; --budget-kinds checks only those kinds.
@@ -15,6 +15,8 @@
 // big: a seeded workspace (bots, threads, one long conversation): start-up routes, page load, scrolling, memory,
 //   thread switch and read-marker writes, and a streamed reply there.
 // routines: routines.json with a full run history: its route, and the bytes one run rewrites.
+// whiteboard: the whiteboard pane open on a generated board with nothing happening (idle), and panned across a board of
+//   4,000 elements (pan4000): React commits, elements mounted, frame times and long tasks.
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readdirSync, readFileSync, statSync, writeFileSync, createReadStream } from "node:fs";
 import { createServer, request as httpRequest, type Server } from "node:http";
@@ -27,13 +29,14 @@ import { gzipSync } from "node:zlib";
 
 import { runControlSeira, verificationServerArgs, verificationServerEnvironment } from "./control-seira.ts";
 import { budgetExitCode, checkBudgets, formatReport, loadBudgets, parseKinds } from "./testing/bench-budgets.ts";
+import { BENCH_BOARD_ID, benchBoard, benchBoardAnswer, openWhiteboardHook } from "./testing/bench-desktop-whiteboard.ts";
 import { installedChrome } from "./testing/control-seira-ui.ts";
 import { FRAMES_START, FRAMES_STOP, launchChrome, switchExpression, TRANSCRIPT_BOX, type Chrome, type Page } from "./testing/bench-desktop-page.ts";
 import { removeTempDir, waitForExit } from "../server/testing/cleanup.ts";
 import { freePortBlock } from "../server/testing/ports.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const PHASES = ["bundle", "server", "start", "screens", "idle", "stream", "big", "routines"] as const;
+const PHASES = ["bundle", "server", "start", "screens", "idle", "stream", "big", "routines", "whiteboard"] as const;
 const { values } = parseArgs({
   options: {
     only: { type: "string" },
@@ -48,6 +51,7 @@ const { values } = parseArgs({
     screenshots: { type: "string" },
     budgets: { type: "string" },
     "budget-kinds": { type: "string" },
+    "profile-pan": { type: "boolean", default: false },
   },
 });
 const only = new Set((values.only ?? PHASES.join(",")).split(",").map((phase) => phase.trim()).filter(Boolean));
@@ -191,10 +195,21 @@ function tallyDelta(before: Tally, after: Tally) {
 
 const CONTENT_TYPES: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json", ".wasm": "application/wasm" };
 /** Serves a build folder and forwards /api and the environment probe to the fixture, as the dev preview does. */
-async function serveDist(dir: string, target: string): Promise<{ url: string; close(): Promise<void> }> {
+async function serveDist(dir: string, target: string, answer?: (path: string) => unknown): Promise<{ url: string; close(): Promise<void> }> {
   const upstream = new URL(target);
   const server: Server = createServer((req, res) => {
     const path = (req.url ?? "/").split("?")[0]!;
+    const stub = answer?.(req.url ?? "/");
+    if (typeof stub === "string") {
+      res.writeHead(200, { "content-type": "image/svg+xml" });
+      res.end(stub);
+      return;
+    }
+    if (stub !== undefined) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(stub));
+      return;
+    }
     if (path.startsWith("/api") || path.startsWith("/.well-known/seira")) {
       const forward = httpRequest({ host: upstream.hostname, port: upstream.port, path: req.url, method: req.method, headers: req.headers }, (answer) => {
         res.writeHead(answer.statusCode ?? 502, answer.headers);
@@ -244,7 +259,13 @@ const packageOf = (id: string) => {
   return shared >= 0 ? "shared" : "other";
 };
 
-async function buildUi(outDir: string, profiling: boolean) {
+/** The lazy chunks that hold the whiteboard pane and its drawing library: what opening a board downloads. */
+function whiteboardChunks(lazy: ChunkInfo[]) {
+  const mine = lazy.filter((chunk) => Object.keys(chunk.modules).some((id) => /\/src\/components\/whiteboard\/|\/perfect-freehand\//.test(id)));
+  return { chunks: mine.map((chunk) => ({ file: chunk.fileName, kb: kb(chunk.bytes), gzipKb: kb(chunk.gzip) })), gzipKb: kb(mine.reduce((total, chunk) => total + chunk.gzip, 0)) };
+}
+
+async function buildUi(outDir: string, profiling: boolean, extraPlugins: unknown[] = []) {
   const { build } = await import("vite");
   const chunks: ChunkInfo[] = [];
   const assets: Array<{ fileName: string; bytes: number }> = [];
@@ -253,7 +274,7 @@ async function buildUi(outDir: string, profiling: boolean) {
     configFile: join(ROOT, "vite.config.ts"), root: ROOT, logLevel: "warn", mode: "production",
     build: { outDir, emptyOutDir: true, reportCompressedSize: false, chunkSizeWarningLimit: 100_000 },
     ...(profiling ? { resolve: { alias: [{ find: /^react-dom\/client$/, replacement: "react-dom/profiling" }] }, esbuild: { keepNames: true } } : {}),
-    plugins: [{
+    plugins: [...extraPlugins as never[], {
       name: "bench-stats",
       generateBundle(_options: unknown, bundle: Record<string, any>) {
         for (const output of Object.values(bundle)) {
@@ -315,6 +336,7 @@ async function buildUi(outDir: string, profiling: boolean) {
     },
     signInPage: { jsKb: kb(sum(entryOnly, "bytes")), jsGzipKb: kb(sum(entryOnly, "gzip")) },
     heavyLibraries: heavy,
+    whiteboard: whiteboardChunks(chunks.filter((chunk) => !initial.has(chunk.fileName))),
     largestLazyChunks: chunks.filter((chunk) => !initial.has(chunk.fileName)).sort((a, b) => b.bytes - a.bytes).slice(0, 10)
       .map((chunk) => ({ file: chunk.fileName, kb: kb(chunk.bytes), top: [...new Set(Object.keys(chunk.modules).map(packageOf))].slice(0, 4) })),
     fontsAndImagesKb: kb(assets.filter((asset) => /\.(woff2?|ttf|png|svg|jpg|webp)$/.test(asset.fileName)).reduce((total, asset) => total + asset.bytes, 0)),
@@ -507,7 +529,7 @@ async function main() {
   try { commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim(); } catch { /* not a checkout */ }
   const chromePath = values.chrome ?? installedChrome() ?? "";
   result.meta = { commit, date: new Date().toISOString(), node: process.version, platform: `${process.platform}-${process.arch}`, cpu: cpus()[0]?.model, cores: cpus().length, memoryGb: round(totalmem() / 2 ** 30), chrome: chromePath, mode: values.advanced ? "advanced" : "simple", idleSeconds: IDLE_MS / 1000 };
-  const needsUi = ["start", "screens", "idle", "stream", "big"].some((phase) => only.has(phase));
+  const needsUi = ["start", "screens", "idle", "stream", "big", "whiteboard"].some((phase) => only.has(phase));
   const dist = join(work, "dist");
   const profileDist = join(work, "dist-profile");
   if (only.has("bundle") || needsUi) {
@@ -787,6 +809,99 @@ async function main() {
     await preview.close();
     await fixture.close();
     result.big = big;
+  }
+
+  if (chrome && only.has("whiteboard")) {
+    log("whiteboard: building the app with the board hook");
+    const hooked = join(work, "dist-whiteboard");
+    await buildUi(hooked, false, [openWhiteboardHook]);
+    const fixture = await startFixture({ staticDir: hooked });
+    await newBot(fixture, "Pepper");
+    const threadId = (await fixture.api("GET", "/api/bots?messages=0")).body.bots[0].threadId as string;
+    const openBoard = async (count: number) => {
+      const board = benchBoard(count, threadId);
+      const preview = await serveDist(hooked, fixture.url, (url) => benchBoardAnswer(url, board));
+      const page = await chrome!.newPage({ storage: STORAGE });
+      await pageLoad(page, preview.url);
+      await page.evaluate(`window.__benchOpenWhiteboard(${JSON.stringify(threadId)}, { boardId: ${JSON.stringify(BENCH_BOARD_ID)} })`);
+      const shown = await page.waitFor(`document.querySelectorAll("[data-wb-id]").length > 0`, 60_000);
+      await sleep(2_000);
+      return { preview, page, shown };
+    };
+    const mounted = (page: Page) => page.evaluate<number>(`document.querySelectorAll("[data-wb-id]").length`);
+    const whiteboard: Record<string, unknown> = {};
+    {
+      log(`whiteboard: idle ${IDLE_MS / 1000}s, 400 elements`);
+      const { preview, page, shown } = await openBoard(400);
+      whiteboard.idle = { ...await idleWindow(chrome, { app: page }, fixture), shown, elements: 400, mounted: await mounted(page) };
+      await page.close();
+      await preview.close();
+    }
+    {
+      log("whiteboard: pan across 4000 elements");
+      const { preview, page, shown } = await openBoard(4000);
+      const canvasBox = await page.evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector("[data-wb-canvas]").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      const camera = () => page.evaluate<string>(`document.querySelector("[data-wb-world]").style.transform`);
+      const topSelfTime = (profile: { nodes: Array<{ id: number; callFrame: { functionName: string; url: string; lineNumber: number } }>; samples: number[]; timeDeltas: number[] }) => {
+        const byNode = new Map<number, number>();
+        profile.samples.forEach((id, index) => byNode.set(id, (byNode.get(id) ?? 0) + (profile.timeDeltas[index] ?? 0)));
+        const byFrame = new Map<string, number>();
+        for (const node of profile.nodes) {
+          const frame = node.callFrame;
+          const name = `${frame.functionName || "(anonymous)"} ${frame.url.split("/").at(-1) ?? ""}:${frame.lineNumber}`;
+          byFrame.set(name, (byFrame.get(name) ?? 0) + (byNode.get(node.id) ?? 0));
+        }
+        return [...byFrame.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, micros]) => `${round(micros / 1000)} ms ${name}`);
+      };
+      const pan = async (deltaX: number, wheelEvents = 300) => {
+        if (values["profile-pan"]) { await page.send("Profiler.enable"); await page.send("Profiler.start"); }
+        await page.evaluate("window.__bench.reset()");
+        await page.evaluate(FRAMES_START);
+        const counts: number[] = [];
+        let overviewSamples = 0;
+        const panStarted = performance.now();
+        const windowStart = await page.evaluate<number>("performance.now()");
+        for (let i = 0; i < wheelEvents; i++) {
+          await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: canvasBox.x, y: canvasBox.y, deltaX, deltaY: 0 });
+          if (i % 5 === 0 && await page.evaluate<boolean>(`document.querySelector("[data-wb-overview]") !== null`)) overviewSamples++;
+          if (i % 25 === 0) { counts.push(await mounted(page)); log(`whiteboard pan: ${i} wheel events, ${counts.at(-1)} mounted, ${Math.round(performance.now() - panStarted)} ms`); }
+          await sleep(16);
+        }
+        const windowEnd = await page.evaluate<number>("performance.now()");
+        const topFunctions = values["profile-pan"] ? topSelfTime((await page.send("Profiler.stop") as { profile: Parameters<typeof topSelfTime>[0] }).profile) : undefined;
+        await sleep(1_000);
+        const svgEnds = await page.evaluate<number[]>(`performance.getEntriesByType("resource").filter((entry) => entry.name.includes("/pages/") && entry.name.includes("/svg")).map((entry) => Math.round(entry.responseEnd))`);
+        const recorded = await page.evaluate<{ frames: number[]; longTasks: Array<[number, number]>; nodes: number }>(FRAMES_STOP);
+        const snapshot = await benchSnapshot(page);
+        const elementRenders = Object.entries({ ...snapshot.renders, ...snapshot.mounts }).filter(([name]) => name.startsWith("WhiteboardElement")).reduce((sum, [name]) => sum + (snapshot.renders[name] ?? 0) + (snapshot.mounts[name] ?? 0), 0);
+        return {
+          mountedMax: Math.max(...counts), overviewSamples, wheelEvents, frames: recorded.frames.length,
+          frameMsP50: round(percentile(recorded.frames, 50)), frameMsP95: round(percentile(recorded.frames, 95)), frameMsMax: round(Math.max(...recorded.frames)),
+          longTasks: recorded.longTasks.length, longestTaskMs: Math.max(0, ...recorded.longTasks.map((task) => task[1])),
+          reactCommits: snapshot.commits, elementRenders, domNodesAfter: recorded.nodes,
+          ...(topFunctions ? { topFunctions } : {}),
+          timing: { window: [Math.round(windowStart), Math.round(windowEnd)], svgResponseEnd: svgEnds, svgInsideWindow: svgEnds.some((end) => end >= windowStart && end <= windowEnd), longTaskStarts: recorded.longTasks.map(([start, duration]) => [start, duration]) },
+        };
+      };
+      await page.evaluate(`document.querySelector("[data-wb-canvas]").dispatchEvent(new WheelEvent("wheel", { deltaY: -384, ctrlKey: true, clientX: ${canvasBox.x}, clientY: ${canvasBox.y}, bubbles: true, cancelable: true }))`);
+      await sleep(1_000);
+      const zoomed = { camera: await camera(), mounted: await mounted(page) };
+      const moving = await pan(20);
+      // The page's own cost of one wheel event, without the time Chrome needs to paint it.
+      const handlerMs = await page.evaluate<number[]>(`(() => { const area = document.querySelector("[data-wb-canvas]"); const times = [];
+        for (let i = 0; i < 200; i++) { const at = performance.now(); area.dispatchEvent(new WheelEvent("wheel", { deltaX: -30, deltaY: 0, bubbles: true, cancelable: true })); times.push(performance.now() - at); }
+        return times; })()`);
+      await page.evaluate(`document.querySelector("[data-wb-canvas]").focus()`);
+      await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "0", text: "0" });
+      await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "0" });
+      await sleep(2_000);
+      const atFit = { camera: await camera(), mounted: await mounted(page), ...await pan(4, 100) };
+      whiteboard.pan4000 = { shown, elements: 4000, atFit, zoomed, ...moving, wheelHandlerMsP95: round(percentile(handlerMs, 95), 2), jsHeapMb: round((await page.metrics()).JSHeapUsedSize! / 1048576) };
+      await page.close();
+      await preview.close();
+    }
+    await fixture.close();
+    result.whiteboard = whiteboard;
   }
 
   if (only.has("routines")) {

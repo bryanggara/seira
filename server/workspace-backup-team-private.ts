@@ -148,7 +148,7 @@ function uploadedByMembers(root: string): string[] {
 }
 
 /** A member's file stays only if something the team keeps uses it: a line left in the snapshot, or a bot's or room's picture. */
-export function teamPrivateAttachments(root: string, messages: string, privacy: TeamPrivacy): ReadonlySet<string> {
+export function teamPrivateAttachments(root: string, messages: string, privacy: TeamPrivacy, whiteboards?: string): ReadonlySet<string> {
   const candidates = new Set(uploadedByMembers(root));
   const kept = new Set<string>();
   for (const file of ["bots.json", "groups.json"]) {
@@ -163,12 +163,25 @@ export function teamPrivateAttachments(root: string, messages: string, privacy: 
       }
     } finally { db.close(); }
   }
+  if (whiteboards && existsSync(whiteboards)) {
+    const db = new DatabaseSync(whiteboards, { readOnly: true });
+    try {
+      const boards = hasTable(db, "boards") ? db.prepare("SELECT id, thread_id AS thread FROM boards").all() : [];
+      const threadOf = new Map(boards.map((row) => [String(row.id), String(row.thread)]));
+      const note = (board: unknown, name: unknown) => {
+        if (typeof name !== "string" || !name) return;
+        (privacy.threads.has(threadOf.get(String(board)) ?? "") ? candidates : kept).add(name);
+      };
+      if (hasTable(db, "board_attachments")) for (const row of db.prepare("SELECT board_id, name FROM board_attachments").all()) note(row.board_id, row.name);
+      if (hasTable(db, "elements")) for (const row of db.prepare("SELECT board_id, attachment FROM elements WHERE attachment IS NOT NULL").all()) note(row.board_id, row.attachment);
+    } finally { db.close(); }
+  }
   return new Set([...candidates].filter((name) => !kept.has(name)));
 }
 
 /** The snapshot copies of the message and runtime databases, without the private conversations. */
 /** Returns the ids of the workflow runs it removed: each is also a routine run id. */
-export function stripTeamPrivate(snapshot: { messages: string; runtime: string; workflows?: string }, privacy: TeamPrivacy): Set<string> {
+export function stripTeamPrivate(snapshot: { messages: string; runtime: string; workflows?: string; whiteboards?: string }, privacy: TeamPrivacy): Set<string> {
   const threads = [...privacy.threads];
   strip(snapshot.messages, (db) => {
     for (const table of ["messages", "thread_state", "chat_followups", "notification_log"]) deleteWhereIn(db, table, "thread_id", threads);
@@ -187,6 +200,11 @@ export function stripTeamPrivate(snapshot: { messages: string; runtime: string; 
     deleteWhereIn(db, "inbox", "assignment_id", assignments);
     deleteWhereIn(db, "inbox", "owner_thread_id", threads);
     deleteWhereIn(db, "assignments", "id", assignments);
+  });
+  if (snapshot.whiteboards) strip(snapshot.whiteboards, (db) => {
+    const boards = selectWhereIn(db, "boards", "id", "thread_id", threads);
+    for (const table of ["elements", "board_attachments", "tombstones", "writes"]) deleteWhereIn(db, table, "board_id", boards);
+    deleteWhereIn(db, "boards", "id", boards);
   });
   const removed = new Set<string>();
   if (snapshot.workflows) strip(snapshot.workflows, (db) => { for (const id of stripWorkflows(db, privacy)) removed.add(id); });

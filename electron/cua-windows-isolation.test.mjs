@@ -7,6 +7,7 @@ const fixture = vi.hoisted(() => ({ home: "", packaged: false, hosts: [], start:
 vi.mock("electron", () => ({
   app: { get isPackaged() { return fixture.packaged; }, getPath: () => fixture.home, getAppPath: () => fixture.home },
   ipcMain: { handle: (name, handler) => fixture.handlers.set(name, handler) },
+  systemPreferences: { isTrustedAccessibilityClient: () => false, getMediaAccessStatus: () => "denied" },
 }));
 vi.mock("@trycua/cua-driver/embedded", () => ({
   EmbeddedCuaDriverHost: class {

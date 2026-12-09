@@ -151,14 +151,19 @@ export function clearToast(): void {
   }
 }
 
-export function showToast(text: string, { ok = false, actions = [], ttl = 3200 }: { ok?: boolean; actions?: ToastAction[]; ttl?: number } = {}): void {
+/** Shows `text` in place of any other toast and returns its id, for `dismissToast`. */
+export function showToast(text: string, { ok = false, actions = [], ttl = 3200 }: { ok?: boolean; actions?: ToastAction[]; ttl?: number } = {}): number {
   clearToast();
   toast = { id: ++toastId, text, ok, actions };
   const shown = toast.id;
-  toastTimer = setTimeout(() => {
-    if (toast?.id === shown) clearToast();
-  }, ttl);
+  toastTimer = setTimeout(() => dismissToast(shown), ttl);
   emit();
+  return shown;
+}
+
+/** Clears the toast with this id, and leaves a later toast in place. */
+export function dismissToast(id: number): void {
+  if (toast?.id === id) clearToast();
 }
 
 export interface PowerDeps {

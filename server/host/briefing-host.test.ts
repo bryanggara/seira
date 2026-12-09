@@ -580,4 +580,27 @@ describe("learning switched off through the host", () => {
     expect(host.ownerThread("chat-off")).toBe(false);
     expect(existsSync(join(dir, OWNER_THREADS_FILE))).toBe(false);
   });
+
+  it("reports a saved Off through the route when the deck write fails, and retries the deck", async () => {
+    let failDeck = true;
+    const seed = setup();
+    const deckPath = join(seed.dir, DECK_FILE);
+    writeFileSync(deckPath, JSON.stringify({ version: 1, day: "2026-11-27", hidden: {}, suggestion: { day: "2026-11-27", botId: "bot-a", start: 540 } }));
+    const { host } = setup({ dir: seed.dir, writeFile: (path, data, options) => {
+      if (path === deckPath && failDeck) throw new Error("deck unavailable");
+      writeFileSync(path, data, options);
+    } });
+    const answers: Array<[number, unknown]> = [];
+    await host.routes[1]!({
+      req: {} as never, res: {} as never, url: new URL("http://x/api/rhythm"), path: "/api/rhythm", method: "PUT", auth: OWNER,
+      json: ((_res: unknown, status: number, value: unknown) => { answers.push([status, value]); }) as never,
+      readBody: (async () => ({ learning: false })) as never,
+    });
+    expect(answers).toEqual([[200, { ok: true }]]);
+    expect(setup({ dir: seed.dir }).host.rhythm.learning()).toBe(false);
+    expect(JSON.parse(readFileSync(deckPath, "utf8")).suggestion).toBeDefined();
+    failDeck = false;
+    host.start();
+    expect(JSON.parse(readFileSync(deckPath, "utf8")).suggestion).toBeUndefined();
+  });
 });

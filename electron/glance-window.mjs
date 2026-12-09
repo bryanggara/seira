@@ -20,6 +20,13 @@ export function glanceBounds(display, platform, size, topInset = 0) {
 
 /** A display added, removed or changed can move the visor: its saved display may be gone, or back. */
 const SCREEN_EVENTS = Object.freeze(["display-metrics-changed", "display-added", "display-removed"]);
+
+const visors = new WeakSet();
+
+export function isGlanceWindow(win) {
+  return visors.has(win);
+}
+
 const inRange = (value, max) => typeof value === "number" && Number.isFinite(value) && value >= 1 && value <= max;
 const DRAG_FAR = 100_000;
 const dragStep = (request) => Boolean(request) && typeof request === "object" && Number.isSafeInteger(request.round) && Number.isSafeInteger(request.gesture) && request.gesture > 0 && [request.dx, request.dy].every((value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= DRAG_FAR);
@@ -91,6 +98,7 @@ export function createGlanceWindow({ BrowserWindow, screen, platform = process.p
       hiddenInMissionControl: true,
       webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, preload },
     });
+    visors.add(target);
     target.excludedFromShownWindowsMenu = true;
     target.setAlwaysOnTop(true, "screen-saver");
     // Electron/macOS: skipTransformProcessType keeps the Dock icon.

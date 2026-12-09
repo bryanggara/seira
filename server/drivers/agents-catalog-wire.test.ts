@@ -87,37 +87,37 @@ const FULL = "skills+shared+voice+x+team+images+hosting";
 
 /** Bytes when the budget was last set; a profile may move at most 2% either way (lower it to lock in a win). Every profile gained 308 bytes on purpose: app_settings now lists show_place, its description and its place parameter. Most profiles gained 1029 bytes more from suggest_replies, suggest_tasks then added 998 bytes to most profiles, and every baseline equalled its measured size. The four todo tools then added 3210 bytes to every profile. */
 const BUDGET_BASELINE: Record<string, number> = {
-  "default": 69618,
-  "voice": 70399,
-  "shared": 71883,
-  "shared+voice": 72664,
-  "skills": 71939,
-  "skills+voice": 72720,
-  "skills+shared": 74204,
-  "skills+shared+voice": 74985,
-  "non-chief": 59732,
-  "voice+non-chief": 60513,
-  "shared+non-chief": 61997,
-  "shared+voice+non-chief": 62778,
-  "skills+non-chief": 62053,
-  "skills+voice+non-chief": 62834,
-  "skills+shared+non-chief": 64318,
-  "skills+shared+voice+non-chief": 65099,
-  "skills+shared+voice+cloud-home": 74751,
-  "skills+shared+voice+non-chief+cloud-home": 64865,
-  "default+legacy-switches": 69618,
-  "default+seira": 70269,
-  "skills+shared+voice+seira": 75636,
-  "skills+shared+voice+x": 78824,
-  "skills+shared+voice+x+team": 78824,
-  "default+no-computer-pick": 67937,
-  "default+room": 64933,
-  "non-chief+room": 55528,
-  "skills+shared+voice+x+team+images": 80766,
-  "default+images": 71560,
-  "skills+shared+voice+x+team+images+hosting": 82629,
-  "default+hosting": 71481,
-  "default+tools-off": 64827,
+  "default": 71703,
+  "voice": 72484,
+  "shared": 73968,
+  "shared+voice": 74749,
+  "skills": 74024,
+  "skills+voice": 74805,
+  "skills+shared": 76289,
+  "skills+shared+voice": 77070,
+  "non-chief": 61817,
+  "voice+non-chief": 62598,
+  "shared+non-chief": 64082,
+  "shared+voice+non-chief": 64863,
+  "skills+non-chief": 64138,
+  "skills+voice+non-chief": 64919,
+  "skills+shared+non-chief": 66403,
+  "skills+shared+voice+non-chief": 67184,
+  "skills+shared+voice+cloud-home": 76836,
+  "skills+shared+voice+non-chief+cloud-home": 66950,
+  "default+legacy-switches": 71703,
+  "default+seira": 72354,
+  "skills+shared+voice+seira": 77721,
+  "skills+shared+voice+x": 80909,
+  "skills+shared+voice+x+team": 80909,
+  "default+no-computer-pick": 70503,
+  "default+room": 67499,
+  "non-chief+room": 57613,
+  "skills+shared+voice+x+team+images": 82851,
+  "default+images": 73645,
+  "skills+shared+voice+x+team+images+hosting": 84714,
+  "default+hosting": 73566,
+  "default+tools-off": 65308,
 };
 
 const RPC_PREFIX = '{"jsonrpc":"2.0","id":1,"result":';
@@ -287,7 +287,7 @@ describe("agents proxy tools/list golden", () => {
 
   it("leaves out only the tools of the groups a bot has off", () => {
     const names = (wire: string) => toolsOf(wire).map((tool) => tool.name);
-    const PAGE_TOOLS = ["show_html", "publish_page", "unpublish_page", "share"];
+    const PAGE_TOOLS = ["show_html", "whiteboard", "publish_page", "unpublish_page", "share"];
     expect(names(wires["default+tools-off"]!)).toEqual(names(wires.default!).filter((tool) => !PAGE_TOOLS.includes(tool)));
     for (const [name, profile] of Object.entries(PROFILES)) {
       expect(names(wires[name]!).includes("show_html"), name).toBe(profile.env.SEIRA_TOOLS_OFF === undefined);

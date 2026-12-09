@@ -228,7 +228,7 @@ import {
   type GoalStepOutcome,
 } from "./group-goal-run.ts";
 import type { GroupGoalRunStatus } from "../shared/group-goal-run.ts";
-import { createGoalTurns } from "./host/goal-turns.ts";
+import { createGoalTurns, showsText } from "./host/goal-turns.ts";
 import { createGoalCards, type LiveGoalRun } from "./host/goal-cards.ts";
 import { createOneOnOneGoals } from "./host/one-on-one-goals.ts";
 
@@ -327,7 +327,7 @@ import { narrateTool, toUtterances } from "./tts/speech-text.ts";
 import { createTtsRoutes } from "./routes/tts.ts"; import { createCallVoicePreviewRoutes } from "./routes/call-voice-preview.ts";
 import { turnStartLogLine } from "./turn-log.ts";
 import { TurnStops, outwardActions, stoppedTurnOutcome, turnEvidence } from "./turn-outcome.ts";
-import { buildRecoveryText, buildTurnContext, engineIsFresh, replaysNatively } from "./turn-context.ts";
+import { buildRecoveryText, buildTurnContext, engineIsFresh, recordProviderSession, replaysNatively } from "./turn-context.ts";
 import { Handoffs, handedStateUsable, isContextMessage, recordHanded, renderUnseen, sessionStart, unseenMessages, withUnseenMessages, type ContextMessage } from "./delta-context.ts"; import { isFreshStart, sinceFreshStart } from "./fresh-start.ts";
 import { extractReplayImages, extractTurnImages, videoFramesWithin } from "./turn-images.ts";
 import { callTitleExcerpt } from "./thread-title.ts";
@@ -660,6 +660,7 @@ import { createLoginMailCodes } from "./host/login-mail-codes.ts"; import { crea
 import { onThreadSeen, personAsks as personAskAt, sawThread } from "./thread-presence.ts"; import { createWarmSummaryHost, HARNESS_IDLE_FRACTION } from "./host/warm-summary-host.ts";
 import { PHONE_WIRE_NAMES, acceptsWireName, sentWireName } from "../electron/phone-wire-names.mjs";
 import { openSetupCode, takeSetupCode } from "./setup-code.ts";
+import { boardThreadsOf, createWhiteboards, dropWhiteboardsOf, endWhiteboardTurn } from "./host/whiteboard-wiring.ts";
 
 const setupCodeRaw = takeSetupCode(process.env);
 
@@ -1179,7 +1180,7 @@ async function answeringCardAs(auth: RequestAuth, threadId: string, requestId: s
 
 const turnReaders = createTurnReaders({ file: CLOUD_TEAM ? join(DATA_DIR, "turn-access.json") : null, limitedReadersOf: (threadId) => departmentAccess.limitedReadersOf(threadId), memberSees: (email) => visibleTo({ kind: "member", email }), botIds: () => store.bots.map((bot) => bot.id), groupIds: () => store.groups.map((group) => group.id), threadKnown: (threadId) => Boolean(threadOwner(threadId)), forgetVisibility: () => forgetVisibility(), running: { direct: () => directTurnBots, rooms: () => groupSpeakers, roomOf: (threadId) => store.groupByThread(threadId), stopDirect: (botId, threadId) => stopThreadForPerson(botId, threadId), stopRoom: (roomId, threadId) => interruptRoutineGroupGoal(roomId, threadId, { status: "stopped", detail: stoppedTurnOutcome({ reason: "Who can read this conversation changed", activities: [] }) }) }, person: { team: Boolean(CLOUD_TEAM), hides: (threadId) => memberTurnHidesTriggers(threadId), privateTo: (threadId) => (CLOUD_TEAM ? teamHost.privateTo(threadId) : null), people: () => teamOwners.people?.list() ?? [], keyOf: (email) => personKey({ id: "", email }), shared: () => sharedForWorkflows(), sees: (viewer) => visibleTo(viewer) } });
 const botAudience = createBotAudience({ store: () => store, group: (group) => broadcast({ kind: "group", group: publicGroupState(group) }), sections: () => broadcast({ kind: "sections", sections: store.sections }), audienceChanged }); const departmentAccess = createDepartmentAccessHost({ access: new DepartmentAccess(join(DATA_DIR, "department-access.json")), sections: () => store.sections, keyOf: sectionMemoryKey, ensureKey: ensureSectionMemoryKey, elsewhere: () => HOSTED_WORKSPACE, team: CLOUD_TEAM ? { role: (email) => teamOwners.people?.list().find((one) => one.email === email.trim().toLowerCase())?.role ?? null, memberSees: (email, threadId) => visibleTo({ kind: "member", email }).thread(threadId) } : undefined, visible: (auth) => visibleTo(viewerFor(auth)), forgetVisibility: () => forgetVisibility(), closeStreams: (matches) => { audienceChanged(); for (const client of sseClients) { const email = client.sessionId ? sessions.record(client.sessionId)?.email : undefined; if (email && matches(email.toLowerCase())) client.close(); } }, bots: () => store.bots, grantsChanged: () => { if (!CLOUD_TEAM) return; const members = new Map((teamOwners.people?.list() ?? []).filter((one) => one.role === "member").map((one) => [personKey({ id: "", email: one.email }), one.email])); botApi.manager.revokeWhere((record) => { const email = record.mintedBy ? members.get(record.mintedBy) : undefined; return email !== undefined && visibleTo({ kind: "member", email }).level(record.botId) !== "edit"; }); }, record: (rows) => { const scope = adminActorScope.getStore(); if (scope && (scope.sharedAtStart || adminActivityRecording())) for (const row of rows) appendAdminAction(DATA_DIR, { ...row, actor: scope.actor }); }, setAudience: (botId, visibility) => botAudience.set(botId, visibility), announceAudiences: (botIds) => botAudience.announce(botIds) }); setAccessWalls(departmentAccess.wallBetween); teamOwners.people?.onChange((email, change) => { if (change === "left") departmentAccess.forget(email); }); const { viewerFor, threadOwner, visibleTo, forgetVisibility, threadShown, subjectVisible, hiddenRoutineTarget, roomFeedsBot, settleRoomFloor } = createVisibilityHost({ grantFor: departmentAccess.grantFor, limited: departmentAccess.limited, store: () => store, routines: () => routines,
-  team: Boolean(CLOUD_TEAM), variant: () => (isDesktopShared() ? "shared" : ""), audiencesFor: (viewer) => { if (viewer.kind === "member" && isDesktopShared()) return memberAudiences(viewer.email, (threadId) => threadStarters.get(threadId)); const audiences = teamHost.audiencesFor(viewer), person = audiences?.person; return audiences && person ? { ...audiences, routineHome: teamRoutines.home, ownTask: (task) => conversationShares.forViewer(personRooms.taskForPerson(task, person), person, teamHost.personName) } : audiences && { ...audiences, routineHome: teamRoutines.home }; }, threadsReferencing }); if (CLOUD_TEAM) hideOthersSyncFolders(() => store.bots, threadShown); const notificationListed = notificationListedFor(threadShown, CLOUD_TEAM ? (auth, entry) => teamOwners.routing.notificationReaches(teamOwners.viewer(auth), entry) && conversationShares.reaches(entry, auth.kind === "session" ? personKey(auth.session) : null) : undefined, CLOUD_TEAM ? (auth) => (auth.kind === "session" ? personKey(auth.session) : null) : undefined, (auth) => { const visible = visibleTo(viewerFor(auth)); return (botId) => visible.bot(botId); }); const botAccess = createBotAccessHost({ visibleFor: (auth) => visibleTo(viewerFor(auth)), store: () => store, routines: () => routines, threadOwner, routineWriter: (id) => cloudRoutineAuthors?.writer(id) }), { levelOf } = botAccess; const accessRequests = createAccessRequests({ team: CLOUD_TEAM, store: () => store, people: () => teamOwners.people?.list() ?? [], profileName: (email) => teamHost.people.profile(personKey({ id: "", email })).name, inbox: () => teamMessages.inbox, visibleTo, levelOf, writeAccess: (bot, access) => writeAccess({ store, publicGroupState, broadcast, audienceChanged }, bot, access), record: (row, by) => appendAdminAction(DATA_DIR, { ...row, actor: { kind: "session", sessionId: "", label: by, email: by } }) });
+  team: Boolean(CLOUD_TEAM), variant: () => (isDesktopShared() ? "shared" : ""), audiencesFor: (viewer) => { if (viewer.kind === "member" && isDesktopShared()) return memberAudiences(viewer.email, (threadId) => threadStarters.get(threadId)); const audiences = teamHost.audiencesFor(viewer), person = audiences?.person; return audiences && person ? { ...audiences, routineHome: teamRoutines.home, ownTask: (task) => conversationShares.forViewer(personRooms.taskForPerson(task, person), person, teamHost.personName) } : audiences && { ...audiences, routineHome: teamRoutines.home }; }, threadsReferencing, boardThreads: boardThreadsOf }); if (CLOUD_TEAM) hideOthersSyncFolders(() => store.bots, threadShown); const notificationListed = notificationListedFor(threadShown, CLOUD_TEAM ? (auth, entry) => teamOwners.routing.notificationReaches(teamOwners.viewer(auth), entry) && conversationShares.reaches(entry, auth.kind === "session" ? personKey(auth.session) : null) : undefined, CLOUD_TEAM ? (auth) => (auth.kind === "session" ? personKey(auth.session) : null) : undefined, (auth) => { const visible = visibleTo(viewerFor(auth)); return (botId) => visible.bot(botId); }); const botAccess = createBotAccessHost({ visibleFor: (auth) => visibleTo(viewerFor(auth)), store: () => store, routines: () => routines, threadOwner, routineWriter: (id) => cloudRoutineAuthors?.writer(id) }), { levelOf } = botAccess; const accessRequests = createAccessRequests({ team: CLOUD_TEAM, store: () => store, people: () => teamOwners.people?.list() ?? [], profileName: (email) => teamHost.people.profile(personKey({ id: "", email })).name, inbox: () => teamMessages.inbox, visibleTo, levelOf, writeAccess: (bot, access) => writeAccess({ store, publicGroupState, broadcast, audienceChanged }, bot, access), record: (row, by) => appendAdminAction(DATA_DIR, { ...row, actor: { kind: "session", sessionId: "", label: by, email: by } }) });
 
 function recentWorkFilter(threadId: string): { include?: (threadId: string) => boolean; privateThread?: (threadId: string) => boolean } {
   const include = CLOUD_TEAM ? (id: string) => teamHost.readableFrom(threadId)(id) && outsideLineage.mayReach(id, threadId) : CLOUD_HOME ? cloudOwnerOnlyThread : memberTurns.readable(threadId); return { include: (id) => !botApiThread(id) && include(id), ...(CLOUD_TEAM ? { privateThread: (id: string) => teamHost.privateTo(id) !== null } : {}) };
@@ -1721,7 +1722,7 @@ function endForeignTurns(threadId: string, generation?: string): void {
 }
 
 function revokeInternalCapabilityGeneration(threadId: string, generation: string): void {
-  gmailDrafts.endTurn(generation);
+  gmailDrafts.endTurn(generation); for (const capability of internalCapabilities.values()) if (capability.threadId === threadId && capability.generation === generation) endWhiteboardTurn(capability.botId, threadId);
   if (standInRoots.delete(generation)) coordinator.endTurn(generation, { ok: true, text: "" });
   endForeignTurns(threadId, generation);
   if (guestDrivenTurns.get(threadId) === generation) guestDrivenTurns.delete(threadId);
@@ -4511,7 +4512,7 @@ store.onChange((change) => {
       for (const botId of computerControl.recheck([change.threadId])) announceControl(botId);
       break;
     case "thread.deleted":
-      directRequestOwners.delete(change.threadId);
+      dropWhiteboardsOf(change.threadId); directRequestOwners.delete(change.threadId);
       for (const botId of computerControl.forgetThread(change.threadId)) announceControl(botId);
       stoppedTurns.delete(change.threadId); threadMaps.forget(change.threadId);
       turnStops.forget(change.threadId);
@@ -6123,7 +6124,7 @@ bus.subscribe((event: RuntimeEvent) => {
     event.itemType === "assistant_text" &&
     (goalCoordinatorTurn || ambiguousCoordinatorText)
   ) {
-    if (goalCoordinatorTurn && !goalCoordinatorTurn.discard) goalCoordinatorTurn.assistantItems.push(event.text);
+    if (goalCoordinatorTurn && showsText(goalCoordinatorTurn)) goalCoordinatorTurn.assistantItems.push(event.text);
     return;
   }
   // A goal coordinator's artifacts are private too; never leak one into the public room.
@@ -6137,7 +6138,7 @@ bus.subscribe((event: RuntimeEvent) => {
     event.streamKind === "assistant_text" &&
     (goalCoordinatorTurn || ambiguousCoordinatorText)
   ) return;
-  const coordinatorVisibleText = goalCoordinatorTurn && !goalCoordinatorTurn.discard && event.type === "turn.completed"
+  const coordinatorVisibleText = goalCoordinatorTurn && showsText(goalCoordinatorTurn) && event.type === "turn.completed"
     ? parseGroupGoalDecision(goalCoordinatorTurn.assistantItems.join("\n")).visibleText
     : "";
   if (goalCoordinatorTurn && event.type === "turn.completed") {
@@ -6205,6 +6206,7 @@ bus.subscribe((event: RuntimeEvent) => {
 
   if (coordinatorVisibleText) pushAssistantText(coordinatorVisibleText, completedTurnId);
   if (bot) handoffs.onEvent(event); else roomSessions.onEvent(event);
+  if (bot) recordProviderSession(store, bot.id, event);
 
   if (event.turnId) liveTurnByThread.set(event.threadId, event.turnId);
   const requestOwner = bot ? directRequestOwners.get(event.threadId) : undefined;
@@ -6218,9 +6220,6 @@ bus.subscribe((event: RuntimeEvent) => {
       stoppedTurns.delete(event.threadId); personStops.turnStarted(event.threadId, event.turnId);
       break;
     case "session.started":
-      if (bot && event.sessionId && event.providerInstanceId) {
-        store.setResumeCursor(bot.id, event.providerInstanceId, event.sessionId, event.threadId);
-      }
       if (typeof event.model === "string" && event.model) sessionModelByThread.set(event.threadId, event.model); if (bot && event.mcpFailed?.length) mcpServersHost.health.engineFailed(bot.id, event.mcpFailed); const reconnecting = event.mcpFailed?.length && (bot ?? speaker) ? retryBrokeredMcp({ botId: bot?.id ?? speaker!.botId, threadId: event.threadId }, event.mcpFailed) : []; if (reconnecting.length) pushMessage({ role: "bot", kind: "activity", tool: { name: mcpReconnectLine(reconnecting, threadLanguage(event.threadId)), ok: false } });
       break;
     case "item.completed":
@@ -6966,7 +6965,7 @@ function drainQueuedSendsNow() {
   );
 }
 
-async function startOrQueueDirectMessage(botId: string, threadId: string, text: string, replyTo?: ReplyTarget, sendId?: string, sender?: ResolvedSender, trigger?: UsageTrigger, via?: "call", callId?: string, dataContext?: DataContext, app?: { context?: string; fromApp?: Message["fromApp"]; pointed?: Message["pointed"] }, mentions?: string[], recoveryTried?: readonly string[], ownerProof?: boolean) {
+async function startOrQueueDirectMessage(botId: string, threadId: string, text: string, replyTo?: ReplyTarget, sendId?: string, sender?: ResolvedSender, trigger?: UsageTrigger, via?: "call", callId?: string, dataContext?: DataContext, app?: { context?: string; fromApp?: Message["fromApp"]; pointed?: Message["pointed"]; whiteboardView?: Message["whiteboardView"] }, mentions?: string[], recoveryTried?: readonly string[], ownerProof?: boolean) {
   const decision = admit("direct", {}, {
     atCapacity: botAtThreadCapacity(botId, threadId),
     threadBusy: threadBusy(botId, threadId),
@@ -7341,7 +7340,7 @@ async function beginTurn(
     via?: "call"; callId?: string;
     relayed?: boolean;
     dataContext?: DataContext; mentions?: string[];
-    app?: { context?: string; fromApp?: Message["fromApp"]; pointed?: Message["pointed"] };
+    app?: { context?: string; fromApp?: Message["fromApp"]; pointed?: Message["pointed"]; whiteboardView?: Message["whiteboardView"] };
     onDispatchError?: (message: string) => void;
     compactOnly?: boolean;
     automaticRecoveryAttempted?: boolean;
@@ -7474,7 +7473,7 @@ async function beginTurn(
           replyToId: opts?.replyTo?.id,
           reaction: opts?.replyTo?.reactedWith,
           sendId: opts?.sendId,
-          ...(opts?.dataContext ? { dataContext: opts.dataContext } : {}), ...(opts?.app?.fromApp ? { fromApp: opts.app.fromApp } : {}), ...(opts?.app?.pointed ? { pointed: opts.app.pointed } : {}),
+          ...(opts?.dataContext ? { dataContext: opts.dataContext } : {}), ...(opts?.app?.fromApp ? { fromApp: opts.app.fromApp } : {}), ...(opts?.app?.pointed ? { pointed: opts.app.pointed } : {}), ...(opts?.app?.whiteboardView ? { whiteboardView: opts.app.whiteboardView } : {}),
           peerAsk: opts?.peerAsk,
           sender: opts?.sender,
           ...spokenLineFields(opts?.via, opts?.callId),
@@ -11272,6 +11271,7 @@ const startRunShownInTurn = (run: RoutineRun, threadId: string): boolean => {
 }; const workflowAgentRoutes = createWorkflowAgentRoutes({ shown: workflowShownInTurn, workflows: () => workflows, routines: () => routines, bot: (id) => store.bot(id), reachableName: (from, threadId, botId) => (botId === from.id ? store.bot(botId)?.name : personalReach.peers(store.bots, from, threadId).find((bot) => bot.id === botId)?.name), team: () => Boolean(CLOUD_TEAM), creator: () => CLOUD_OWNER_KEY ?? CLOUD_NOBODY_KEY, });
 ROUTES.push(createRoutineSkipRoutes({ routines: () => routines, forViewer: (auth, routine) => routineForViewer(routine, visibleTo(viewerFor(auth))), refusal: (auth, routine) => { const visible = visibleTo(viewerFor(auth)), hidden = routineVisible(routine, visible) ? hiddenRoutineTarget(routine, visible) : "no such routine"; return hidden ? { status: 404, error: hidden } : teamRoutines.bodyRefusal(auth, { botId: routine.botId }); } }));
 ROUTES.push(createWorkflowRoutes({ visible: (auth) => visibleTo(viewerFor(auth)), botName: (id) => store.bot(id)?.name, workflows: () => workflows, routines: () => routines, starts: () => workflowStarts, botsRefusal: botAccess.botsRefusal, routineNeeds: botAccess.routineNeeds, routineEdits: createWorkflowRoutineEdits({ refusal: (auth, routine) => { const visible = visibleTo(viewerFor(auth)); return !routineVisible(routine, visible) ? "no such routine" : hiddenRoutineTarget(routine, visible) ?? teamRoutines.bodyRefusal(auth, { botId: routine.botId })?.error ?? null; }, writer: (auth) => cloudOwnerSession(auth) && CLOUD_OWNER_KEY ? CLOUD_OWNER_KEY : auth.kind === "session" ? actorKey(auth) : CLOUD_NOBODY_KEY, withWriter: withRoutineWriter, current: (id) => routines?.listRoutines().find((routine) => routine.id === id), edited: (auth, routine, writer) => { phones.routineEdited(auth, routine, true); if (cloudRoutineAuthors) { if (cloudOwnerSession(auth)) cloudRoutineAuthors.record(routine.id, routine); else cloudRoutineAuthors.forget(routine.id); cloudRoutineAuthors.wrote(routine.id, writer); } } }) })); ROUTES.push(createBugReportRoutes({ reports: devsReports, person: (auth) => reactorFor(auth).by, sees: (auth, threadId) => visibleTo(viewerFor(auth)).thread(threadId) })); ROUTES.push(createBurstRoutes({ owner: (id) => burst.owner(id), sees: (auth, threadId) => visibleTo(viewerFor(auth)).thread(threadId), refusal: (auth, threadId, id, botId) => cardAnswerRefusal(auth, threadId, id, "allow") ?? botAccess.botsRefusal(auth, [botId], "chat"), view: (id) => burst.view(id), run: (id) => burst.run(id), cancel: (id) => burst.cancel(id), retry: (id) => burst.retryFailed(id), edit: (id, plan) => burst.edit(id, plan) })); ROUTES.push(createSecretCardRoutes({ cards: secretCards, phoneSecretSubmissions, threadVisible: (auth, threadId) => visibleTo(viewerFor(auth)).thread(threadId), answerContext: (auth, botId, threadId) => ({ personalCloud: Boolean(CLOUD_PERSONAL), shared: sharedMembership(), owner: (CLOUD_TEAM ? teamOwners.routing.askedPerson(botId, threadId) : null) ?? threadStarters.get(threadId) ?? null, person: auth.kind === "session" ? personKey(auth.session) : null }) })); ROUTES.push(createWorkflowDraftRoutes({ store, coordinator, visible: (auth) => visibleTo(viewerFor(auth)), botsRefusal: botAccess.botsRefusal, workflows: () => workflows }));
+const whiteboards = createWhiteboards({ dataDir: DATA_DIR, store, guestDriven: cloudGuestDriven, emit: broadcast, visible: (auth) => visibleTo(viewerFor(auth)), person: (auth) => (auth.kind === "session" ? personKey(auth.session) : "owner"), kept: () => keptAttachments() }); ROUTES.push(whiteboards.routes);
 
 // By design Seira never receives a website password: the person signs in where the bot works, and the bot uses that session.
 
@@ -11864,7 +11864,7 @@ ROUTES.push(createBotMessageRoutes({
   acceptDirectSend, directSendRefusal, startTurn, usageTriggerFor, messageSender, cloudGuestSendRefusal, cloudThreadRefusal, runOwners, runActor, resolveAccessRequest: (threadId, requestId, behavior, message) => lendingLifts?.resolve(threadId, requestId, behavior) ?? accessRequests.resolve(threadId, requestId, behavior, message), relayRefusal: CLOUD_TEAM ? (bot, email) => { const admin = Boolean(email && teamOwners.people?.list().some((one) => one.email === email && one.role !== "member")); return relayedSendRefusal(bot, email, admin) ?? (email && defaultBotPerson(bot) === email.trim().toLowerCase() ? null : departmentAccess.relayRefusal(bot, email, admin)); } : (bot, email) => departmentAccess.relayRefusal(bot, email, Boolean(email && allowedScopes(email, signInAllowList())?.includes("admin"))),
   noAiRefusal: noAiNotice.refusal, cardAnswerRefusal, commandRememberRefusal, requestBehavior, requestedTaskBot, botForThread, threadBusy,
   botAtThreadCapacity, parksBehindCoordination, activeGroupTurnForBot, runningTurnInstance, engineSteersImages, resolveReplyTarget,
-  turnSelection, policyModelRefusal, clearUnattended, drainQueuedSends, answeringCardAs, resolveAndSendTrust, resolveAndSendTeamSetup, resolveAndSendAppSetting, reviewAppSetting, resolveAndSendMcp,
+  whiteboards: () => whiteboards.host, turnSelection, policyModelRefusal, clearUnattended, drainQueuedSends, answeringCardAs, resolveAndSendTrust, resolveAndSendTeamSetup, resolveAndSendAppSetting, reviewAppSetting, resolveAndSendMcp,
   resolveAndSendRoutine, resolveAndSendProfile, resolveAndSendModel, resolveSkillRequest, sendSkillResolution, answerRequest,
   deliverLateQuestionAnswer, stopThreadForPerson, cancelDirectTurnDispatch, revokeInternalCapabilitiesForThread,
   cancelGroupTurnOperations, closeOpenApprovals, harnessCardOutcome, answeredIn: (threadId, requestId) => automationReports.answeredIn(teamMessages.inbox.answeredIn(threadId, requestId), requestId), pressRecords: proactive.brief.pressRecords, serverPress: (bot, threadId, messageId, action, auth) => meetingsHost.serverPress(bot, threadId, messageId, action, auth) ?? proactive.brief.serverPress(bot, threadId, messageId, action, auth),
@@ -11881,7 +11881,7 @@ const { react } = createReactions({
 });
 const publishedPages = createPublishedPages({ dataDir: DATA_DIR, cloudHome: CLOUD_HOME, selfHosted: !CLOUD_HOME && !HOSTED_WORKSPACE && utilityParentPort === undefined, patch: (threadId, messageId, text, publishedPage) => void store.patchMessage(threadId, messageId, { text, publishedPage }), liveRoots: (botId, threadId) => liveRoots(threadId, botId), paused: () => workspaceMaintenance.active || moveFreeze.frozen(), apps: { chat: chatApps, store } }); ROUTES.push(createReactionRoutes({ react, reactorFor, cloudGuestSendRefusal }), publishedPages.routes, savedSteps.routes, createPlacesElsewhereRoutes({ elsewhere: placesElsewhere, owner: (auth) => !sharedMembership() && !HOSTED_WORKSPACE && (auth.kind === "loopback" || ownHome.owner(auth) || (CLOUD_PERSONAL && cloudOwnerSession(auth))) }));
 // `let` slots are read per request.
-const keptAttachments = () => { const routineFiles = routines?.attachmentPaths(); return routineFiles && calendarCalls ? keptAttachmentNames([...store.bots.map((bot) => bot.avatarUrl), cfg.profile?.avatarUrl], [workspaceBannerStore.current()?.name, ...routineFiles, ...calendarCalls.list().flatMap((call) => call.attachments?.map((file) => file.path) ?? []), ...[...turnAttachmentsByTurn.values()].flat().map((file) => file.path)]) : null; }; createDeleteLeftovers({ dataDir: DATA_DIR, store, threadsReferencing, keptAttachments, deleteAttachment: (name) => deleteAttachment(join(ATTACHMENTS_DIR, name)), engineFolders: () => engineSessionFolders(DATA_DIR, [process.env, ...Object.values(providerConfigs()).map((instance) => instanceEnvironment(process.env, instance))].flatMap((env) => engineHomes.everyHome(env))), layers: memoryLayerRecords });
+const keptAttachments = () => { const routineFiles = routines?.attachmentPaths(); return routineFiles && calendarCalls ? keptAttachmentNames([...store.bots.map((bot) => bot.avatarUrl), cfg.profile?.avatarUrl], [workspaceBannerStore.current()?.name, ...routineFiles, ...calendarCalls.list().flatMap((call) => call.attachments?.map((file) => file.path) ?? []), ...[...turnAttachmentsByTurn.values()].flat().map((file) => file.path), ...whiteboards.attachments()]) : null; }; createDeleteLeftovers({ dataDir: DATA_DIR, store, threadsReferencing, keptAttachments, deleteAttachment: (name) => deleteAttachment(join(ATTACHMENTS_DIR, name)), engineFolders: () => engineSessionFolders(DATA_DIR, [process.env, ...Object.values(providerConfigs()).map((instance) => instanceEnvironment(process.env, instance))].flatMap((env) => engineHomes.everyHome(env))), layers: memoryLayerRecords });
 ROUTES.push(createThreadRoutes({
   groupFor: personRooms.groupForAuth, ...(botOrders ? { botOrderFor: (auth: RequestAuth, bots: readonly BotRecord[]) => { const person = botOrders.personOf(auth); return person ? botOrders.ordered(person, bots) : bots; } } : {}),
   store, userName: userNameFor, sessions, groupUsageReader, lendingEnabled,
@@ -11893,7 +11893,7 @@ ROUTES.push(createThreadRoutes({
   pageSize, messagePage, messageWindow, publicBotQueuedMessages, publicGroupState, wireBot,
   botComputerControlSnapshot: sharedVm.botSnapshot, messageFileRootsForThread, attachmentShown: (name, visible) => subjectVisible({ kind: "attachment", name }, visible), viewerFor, visibleTo, coordinator, groupThreadIsWorking, memberDefaultBot: CLOUD_TEAM ? (email) => { const own = ensureDefaultBot(store, { dataDir: DATA_DIR, person: email, team: CLOUD_TEAM.name, opened: (made) => void seiraOwnChat.claim(made) }); if (own) void seiraOwnChat.claim(own); return own; } : undefined,
   uploads: uploadsFor(createUploadOwners(DATA_DIR), Boolean(CLOUD_TEAM)),
-  attachmentInUse: (name) => threadsReferencing(name).length > 0 || store.bots.some((bot) => bot.avatarUrl === `/api/attachments/${name}`),
+  attachmentInUse: (name) => threadsReferencing(name).length > 0 || whiteboards.host.usesAttachment(name) || store.bots.some((bot) => bot.avatarUrl === `/api/attachments/${name}`),
   keptAttachments: CLOUD_TEAM ? undefined : keptAttachments,
 })); offerAttachmentClear(!CLOUD_TEAM);
 ROUTES.push(createBotCreateRoutes({
@@ -13194,7 +13194,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         return json(res, 200, { rooms: rooms.slice(0, 50), unpostable: unpostable.slice(0, 50) });
       }
       const triggerContext = { from: internalSender, threadId: internalCapability.threadId, ownsThread: (botId: string, threadId: string) => Boolean(connectorThread(botId, threadId)), guestDriven: cloudGuestDriven(internalCapability.threadId), outsideDriven: () => outsideDrivenThread(internalCapability.threadId), canCommit: () => internalCapabilityIsActive(internalCapability), routineShown: (routine: Routine) => teamRoutines.inTurn(routine, internalCapability.threadId) && routineShownInTurn(routine, internalCapability.threadId), startShown: (start: { botId: string; workflowId?: string; prompt: string }) => startShownInTurn(start, internalCapability.threadId), runShown: (run: RoutineRun) => startRunShownInTurn(run, internalCapability.threadId) };
-      if (await dispatchRoutes([appTriggers.internalRoutes(triggerContext), workflowAgentRoutes(triggerContext)], { req, res, url, path, method, auth, json, readBody })) return;
+      if (await dispatchRoutes([appTriggers.internalRoutes(triggerContext), workflowAgentRoutes(triggerContext)], { req, res, url, path, method, auth, json, readBody }) || await dispatchRoutes([whiteboards.agentRoutes(triggerContext)], { req, res, url, path, method, auth, json, readBody: readInternalBody })) return;
       if (method === "POST" && path === "/api/internal/trigger-requests") {
         const from = internalSender;
         const fromThreadId = internalCapability.threadId;

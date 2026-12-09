@@ -19,6 +19,8 @@ export interface VisibilityHostDeps {
   team: boolean;
   audiencesFor(viewer: Viewer): ThreadAudiences | undefined;
   threadsReferencing(name: string): readonly string[];
+  /** The conversations of the whiteboards that hold a picture no message names. */
+  boardThreads?(name: string): readonly string[];
   /** What a member is limited to (host/department-access-host.ts); null: the whole team. */
   grantFor?(email: string | undefined): ResolvedGrant | null;
   /** Whether department limits are set (host/department-access-host.ts). */
@@ -74,11 +76,14 @@ export function createVisibilityHost(deps: VisibilityHostDeps) {
   const attachmentThreads = new Map<string, { at: number; threads: readonly string[] }>();
   function threadsUsingAttachment(name: string): readonly string[] {
     const cached = attachmentThreads.get(name);
-    if (cached && Date.now() - cached.at < 60_000) return cached.threads;
-    const threads = deps.threadsReferencing(name);
-    if (attachmentThreads.size >= 2_000) attachmentThreads.clear();
-    attachmentThreads.set(name, { at: Date.now(), threads });
-    return threads;
+    let threads = cached && Date.now() - cached.at < 60_000 ? cached.threads : undefined;
+    if (!threads) {
+      threads = deps.threadsReferencing(name);
+      if (attachmentThreads.size >= 2_000) attachmentThreads.clear();
+      attachmentThreads.set(name, { at: Date.now(), threads });
+    }
+    const boards = deps.boardThreads?.(name) ?? [];
+    return boards.length > 0 ? [...threads, ...boards] : threads;
   }
 
   /** On a Team Cloud a file a routine carries is refused when only routines hidden from the viewer use it and no

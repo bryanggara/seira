@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, AtSign, Bell, CheckCheck, CheckCircle2, CircleHelp, HandHelping, Info, KeyRound, LogIn, Newspaper, Pin, RotateCcw, Wallet, X, type LucideIcon } from "lucide-react";
 import { api, useStore, openThread, type Action } from "@/state/store";
 import { cn } from "@/lib/cn";
@@ -62,9 +62,26 @@ export function notificationBots(entries: Array<{ botId: string; botName: string
   return [...seen].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function filterNotifications<T extends { botId: string }>(entries: T[], botId: string): T[] {
-  return botId === ALL_BOTS ? entries : entries.filter((entry) => entry.botId === botId);
+export const READ_FILTERS = ["all", "unread", "read"] as const;
+export type ReadFilter = (typeof READ_FILTERS)[number];
+
+export function filterNotifications<T extends { botId: string; read?: boolean }>(entries: T[], botId: string, readFilter: ReadFilter = "all"): T[] {
+  return entries.filter((entry) =>
+    (botId === ALL_BOTS || entry.botId === botId) &&
+    (readFilter === "all" || (readFilter === "read") === Boolean(entry.read)));
 }
+
+const READ_FILTER_LABEL: Record<ReadFilter, LocaleKey> = {
+  all: "notifications.readFilter.all",
+  unread: "notifications.readFilter.unread",
+  read: "notifications.readFilter.read",
+};
+
+const READ_FILTER_EMPTY: Record<ReadFilter, LocaleKey> = {
+  all: "notifications.emptyForBot",
+  unread: "notifications.emptyUnread",
+  read: "notifications.emptyRead",
+};
 
 /** `bar` is the top bar's button class, which also selects the top-bar layout. */
 export function NotificationBell({ bar }: { bar?: string }) {
@@ -122,9 +139,11 @@ export function NotificationsPanel() {
   const showThreads = useShowThreads();
   const [now, setNow] = useState(() => Date.now());
   const [botFilter, setBotFilter] = useState(ALL_BOTS);
+  const [readFilter, setReadFilter] = useState<ReadFilter>("all");
+  const panelRef = useRef<HTMLElement>(null);
   const bots = notificationBots(state.notifications);
   const activeFilter = botFilter === ALL_BOTS || bots.some((bot) => bot.id === botFilter) ? botFilter : ALL_BOTS;
-  const visible = filterNotifications(state.notifications, activeFilter);
+  const visible = filterNotifications(state.notifications, activeFilter, readFilter);
   const unreadCount = state.notifications.reduce((count, n) => count + (n.read ? 0 : 1), 0);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -132,12 +151,14 @@ export function NotificationsPanel() {
   }, []);
 
   const openRow = (entry: NotificationLogEntry) => {
+    const leavesList = !entry.read && readFilter === "unread";
     if (!entry.read) {
       dispatch({ type: "notificationRead", id: entry.id });
       void postNotificationRead(`/api/notifications/${entry.id}/read`, dispatch);
     }
     openThread(dispatch, { botId: entry.botId, threadId: entry.threadId }, state, showThreads);
     if (!state.notificationsPinned) dispatch({ type: "toggleNotifications", open: false });
+    else if (leavesList) panelRef.current?.querySelector<HTMLElement>("[data-notifications-read-filter]")?.focus();
   };
 
   const togglePinned = () => {
@@ -157,6 +178,7 @@ export function NotificationsPanel() {
 
   return (
     <aside
+      ref={panelRef}
       aria-label={t("notifications.title")}
       className="animate-panel-in flex h-full w-[300px] max-w-full shrink-0 flex-col border-l border-hairline/40 bg-panel max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30"
     >
@@ -198,7 +220,17 @@ export function NotificationsPanel() {
           <X size={14} />
         </button>
       </div>
-      <div className="border-b border-hairline/40 px-3.5 py-2">
+      <div className="flex flex-col gap-1.5 border-b border-hairline/40 px-3.5 py-2">
+        <Select size="sm" className="w-full"
+          aria-label={t("notifications.readFilter")}
+          data-notifications-read-filter
+          value={readFilter}
+          onChange={(event) => setReadFilter(event.target.value as ReadFilter)}
+        >
+          {READ_FILTERS.map((choice) => (
+            <option key={choice} value={choice}>{t(READ_FILTER_LABEL[choice])}</option>
+          ))}
+        </Select>
         <Select size="sm" className="w-full"
           aria-label={t("notifications.filter")}
           value={activeFilter}
@@ -212,7 +244,7 @@ export function NotificationsPanel() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {visible.length === 0 && (
-          <div className="px-3.5 py-6 text-[13px] text-ink-secondary">{state.notifications.length === 0 ? t("notifications.empty") : t("notifications.emptyForBot")}</div>
+          <div className="px-3.5 py-6 text-[13px] text-ink-secondary">{state.notifications.length === 0 ? t("notifications.empty") : t(readFilter === "all" ? "notifications.emptyForBot" : READ_FILTER_EMPTY[readFilter])}</div>
         )}
         {visible.map((entry) => (
           <NotificationRow key={entry.id} entry={entry} title={entry.title} now={now} bot={notificationBotForAvatar(entry, state.bots)} threadName={notificationThreadName(entry, state)} onOpen={() => openRow(entry)} />

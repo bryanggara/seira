@@ -17,6 +17,7 @@ const AGENT_PRIORITIES = new Set(["P0", "P1"]);
 const RESTRICTED = new Set(["size: L", "size: XL", "needs-split", "needs-security-review", "area: ci"]);
 const HUMAN_WINDOW = "human-window";
 const AGENT_READY = "agent-ready";
+const BLOCKED = "blocked";
 const CLAIMED_HUMAN = "claimed: human";
 const CLAIMED_AGENT = "claimed: agent";
 const WINDOW_MARKER = "<!-- issue-claims:window -->";
@@ -238,6 +239,10 @@ export async function reconcile({ api, number, now, log = () => {} }) {
     for (const name of [HUMAN_WINDOW, AGENT_READY]) {
       if (hasWindowLabel(name)) await removeLabel(api, number, name);
     }
+    return;
+  }
+  if (labels.includes(BLOCKED) || issue.sub_issues_summary?.total > 0) {
+    if (hasWindowLabel(AGENT_READY)) await removeLabel(api, number, AGENT_READY);
     return;
   }
   if (priorityOf(labels) === null) return;

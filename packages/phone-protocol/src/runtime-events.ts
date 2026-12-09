@@ -201,6 +201,8 @@ export type RuntimeEvent = RuntimeEventBase &
     // `limitModels`: the models a "model" limit holds, when one allowance is shared (OpenCode's free models).
     | { type: "runtime.error"; message: string; partial?: boolean; setup?: boolean; terminal?: boolean; claudeUpdate?: boolean; trialCredit?: "used_up" | "ended" | "paused" | "too_low";
         stalled?: boolean; limitResetsAt?: number; limit?: "engine" | "model" | "credits"; limitModels?: string[];
+        /** The provider rejected the stored history for this session. Discard only this matching cursor. */
+        invalidatedSessionId?: string;
         /** `message` as a `chat.notice.*` key and params, when it is one of the server's fixed sentences. */
         text?: ServerText }
     /** Something the person should know that did not fail the turn — for

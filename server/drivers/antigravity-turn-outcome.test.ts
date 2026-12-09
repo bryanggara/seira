@@ -14,7 +14,7 @@ import type { ProviderInstance } from "../contracts.ts";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { recordEvents } from "../testing/events.ts";
 import { antigravityTokenPath } from "./antigravity-acp.ts";
-import { antigravityLimitFacts, antigravityQuotaFamily, watchAntigravityPromptOutcome } from "./antigravity-turn-outcome.ts";
+import { antigravityInvalidToolHistory, antigravityLimitFacts, antigravityQuotaFamily, antigravityTurnFailure, watchAntigravityPromptOutcome } from "./antigravity-turn-outcome.ts";
 import { AntigravityDriver } from "./antigravity.ts";
 
 const USER_INPUT = 14;
@@ -249,4 +249,24 @@ describe("an Antigravity turn whose reply was an upstream failure", () => {
       expect(events.at(-1)).toMatchObject({ type: "turn.completed", ok: true });
     }
   }, 90_000);
+});
+
+describe("rejected tool history", () => {
+  const rejected = "messages.15.content.1.tool_use.input: Field required";
+
+  it("reads the provider's validation error from a failed prompt and from nothing else", () => {
+    expect(antigravityInvalidToolHistory(new Error(`Agent execution error ${rejected}`))).toBe(true);
+    expect(antigravityInvalidToolHistory(new Error("Error 400, Message: Request contains an invalid argument."))).toBe(false);
+    expect(antigravityInvalidToolHistory(`Agent execution error ${rejected}`)).toBe(false);
+    expect(antigravityInvalidToolHistory(undefined)).toBe(false);
+  });
+
+  it("reports an error step that holds it as a failure that is not a usage limit", () => {
+    const payload = new TextEncoder().encode(`Agent execution error: Error 0, Message: ${rejected}, Status:`);
+    const failure = antigravityTurnFailure(NAME, "end_turn", { type: ERROR_MESSAGE, payload }, Date.now());
+    expect(failure?.acpUsageLimit).toBe(false);
+    expect(failure?.facts.message).toContain("new session");
+    const other = new TextEncoder().encode("Agent execution error: Error 400, Message: Request contains an invalid argument., Status: INVALID_ARGUMENT");
+    expect(antigravityTurnFailure(NAME, "end_turn", { type: ERROR_MESSAGE, payload: other }, Date.now())?.facts.message).not.toContain("new session");
+  });
 });

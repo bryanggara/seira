@@ -26,6 +26,7 @@ const learning = (): RhythmView => ({ daysCounted: 2, daysLeft: 3, heatmap, toda
 let host: HTMLDivElement;
 let root: Root;
 let serving: RhythmView | Error;
+let undoOffered = true;
 const find = (selector: string) => host.querySelector<HTMLElement>(selector);
 const click = (element: Element | null) => act(async () => { (element as HTMLElement).click(); });
 const show = async () => { await act(async () => { root.render(createElement(YourRhythmSection)); }); };
@@ -37,8 +38,9 @@ beforeEach(() => {
   setLocale("en");
   api.mockReset();
   serving = ready();
+  undoOffered = true;
   api.mockImplementation(async (_path: string, init?: { method?: string; body?: string }) => {
-    if (init?.method === "DELETE") { serving = { ...learning(), daysCounted: 0, daysLeft: 5 }; return { ok: true }; }
+    if (init?.method === "DELETE") { serving = { ...learning(), daysCounted: 0, daysLeft: 5 }; return { ok: true, undo: undoOffered }; }
     if (init?.method === "POST") { serving = ready(); return { ok: true }; }
     if (init?.method === "PUT") { serving = (JSON.parse(init.body as string) as { learning: boolean }).learning ? ready() : ready({ paused: true }); return { ok: true }; }
     if (serving instanceof Error) throw serving;
@@ -157,6 +159,27 @@ describe("Your rhythm", () => {
     expect(restores()[0]![0]).toBe("/api/rhythm/restore");
     expect(find("[data-rhythm-row='first']")).not.toBeNull();
     expect(find("[data-rhythm-forget-button]")!.textContent).toBe("Forget my rhythm");
+  });
+
+  it("shows no Undo when the server says there is nothing to put back", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    undoOffered = false;
+    await show();
+    await click(find("[data-rhythm-forget-button]"));
+    expect(find("[data-rhythm-forget] [role='status']")!.textContent).toBe("Seira forgot your rhythm.");
+    expect(find("[data-rhythm-undo]")).toBeNull();
+    expect(restores()).toHaveLength(0);
+  });
+
+  it("says so when Undo does not put the rhythm back", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await show();
+    await click(find("[data-rhythm-forget-button]"));
+    api.mockImplementation(async (_path: string, init?: { method?: string }) => { if (init?.method === "POST") throw new ApiError("no", 500); return serving; });
+    await click(find("[data-rhythm-undo]"));
+    expect(find("[data-rhythm-forget] [role='status']")!.textContent).toBe(t("rhythm.page.undoFailed"));
+    expect(find("[data-rhythm-undo]")).toBeNull();
+    expect(find("[data-rhythm-forget-button]")).not.toBeNull();
   });
 
   it("AC-33 takes Undo away after 30 seconds", async () => {

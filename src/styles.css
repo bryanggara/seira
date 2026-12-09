@@ -248,6 +248,42 @@
   --shadow-float: 0 0 #0000;
 }
 
+/* Whiteboard colours: one name per fill and ink, with a light and a dark value that follow the skin's mode. The values
+   come from shared/whiteboard-palette.ts, and the server draws the same ones. */
+:root,
+:is([data-skin="midnight"], [data-skin="foundry"], [data-skin="graphite"], [data-skin="dusk"], [data-skin="halloween"], [data-skin="aurora"]) {
+  --wb-fill-yellow: #5e4f14;
+  --wb-fill-peach: #613c1f;
+  --wb-fill-pink: #632b3e;
+  --wb-fill-green: #2f4f2b;
+  --wb-fill-blue: #284467;
+  --wb-fill-purple: #483664;
+  --wb-fill-white: #2a2a2e;
+  --wb-ink-ink: #f2f2f2;
+  --wb-ink-red: #ff8a80;
+  --wb-ink-blue: #82b1ff;
+  --wb-ink-green: #81c784;
+  --wb-ink-purple: #ce93d8;
+  --wb-muted: #a0a0a8;
+  --wb-bg: #1b1b1d;
+}
+:is([data-skin="atelier"], [data-skin="lagoon"], [data-skin="linen"], [data-skin="daylight"], [data-skin="meadow"], [data-skin="pop"]) {
+  --wb-fill-yellow: #fff1a8;
+  --wb-fill-peach: #ffd9b8;
+  --wb-fill-pink: #ffd1dc;
+  --wb-fill-green: #cdefc4;
+  --wb-fill-blue: #cfe3ff;
+  --wb-fill-purple: #e3d4fa;
+  --wb-fill-white: #ffffff;
+  --wb-ink-ink: #1b1b1d;
+  --wb-ink-red: #c62828;
+  --wb-ink-blue: #1565c0;
+  --wb-ink-green: #2e7d32;
+  --wb-ink-purple: #6a1b9a;
+  --wb-muted: #6b6b70;
+  --wb-bg: #fafaf8;
+}
+
 /* ── Midnight ──────────────────────────────────────────────────────────────
    The upstream palette, pixel-sampled from the real Grok app. Repeated here
    (rather than relying on the `@theme` defaults) so that a `[data-skin]`
@@ -1301,6 +1337,12 @@ body,
   height: 100%;
 }
 
+/* Browsers let script scroll an `overflow: hidden` box, so Element.scrollIntoView would move the page itself and
+   leave a band people cannot scroll back. `clip` cannot be scrolled at all; the app scrolls only inside its panes. */
+html {
+  overflow: clip;
+}
+
 /* Standalone phone windows can reach behind the notch and home indicator.
    Keep the app's existing h-full layout inside the usable area. Desktop
    browsers and Electron report zero insets. */
@@ -1342,7 +1384,7 @@ body {
      Windows ignores both properties. */
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow: hidden;
+  overflow: clip;
 }
 
 /* Shared action rhythm. Existing skin tokens supply the colors and radius;

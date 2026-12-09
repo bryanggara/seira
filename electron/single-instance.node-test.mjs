@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import test from "node:test";
 
-import { activateExistingWindow, releaseSingleInstanceLock } from "./single-instance.mjs";
+import { createGlanceWindow } from "./glance-window.mjs";
+import { activateExistingWindow, personWindows, releaseSingleInstanceLock } from "./single-instance.mjs";
 
 function fakeWindow({ destroyed = false, minimized = false, focused = false } = {}) {
   const calls = [];
@@ -81,4 +83,35 @@ test("releases the lock only once when the update signal fires twice", () => {
   assert.equal(releaseSingleInstanceLock(app), true);
   assert.equal(releaseSingleInstanceLock(app), false);
   assert.deepEqual(app.calls, ["releaseSingleInstanceLock"]);
+});
+
+test("a hidden Glance visor left after the main window closed is not a window to reopen", () => {
+  const made = [];
+  class FakeVisorWindow extends EventEmitter {
+    constructor() { super(); made.push(this); this.webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {}, executeJavaScript: async () => {} }); }
+    loadURL() { return Promise.resolve(); }
+    isDestroyed() { return false; }
+    isMinimized() { return false; }
+    isFocused() { return false; }
+    setAlwaysOnTop() {}
+    setVisibleOnAllWorkspaces() {}
+    setBounds() {}
+    showInactive() {}
+    show() { throw new Error("the visor must never be shown as the app's window"); }
+    focus() {}
+    hide() {}
+    destroy() {}
+  }
+  const screen = Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1440, height: 900 }, workArea: { x: 0, y: 25, width: 1440, height: 875 } }) });
+  const visor = createGlanceWindow({ BrowserWindow: FakeVisorWindow, screen, platform: "darwin", preload: "p.cjs" });
+  visor.render({ entries: [] });
+  visor.hide();
+  assert.equal(made.length, 1);
+
+  assert.deepEqual(personWindows(made), []);
+  assert.equal(activateExistingWindow(personWindows(made)), false);
+
+  const main = fakeWindow();
+  assert.deepEqual(personWindows([...made, main]), [main]);
+  visor.close();
 });

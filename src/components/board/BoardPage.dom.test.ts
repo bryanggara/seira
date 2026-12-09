@@ -46,6 +46,7 @@ import { resetTodosForTest } from "@/state/todos";
 import { clearBoardCardRequest, requestBoardCard } from "@/lib/board-focus";
 import { closeInbox, setInboxView } from "@/state/inbox";
 import { inboxView, questionRow } from "@/testing/inbox-fixture";
+import { clearPageRequests, requestPage } from "@/lib/page-requests";
 import { BoardPage } from "./BoardPage";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -377,6 +378,19 @@ describe("the Board with todos", () => {
     expect(toast.text).toBe("Todo deleted.");
     await act(async () => { toast.actions![0]!.run(); }); await settle();
     expect(server.calls.some((call) => call.path === "/api/todos/a/restore")).toBe(true);
+  });
+
+  it("opens the new todo form when another page asks, also before the Board is on the screen", async () => {
+    clearPageRequests();
+    requestPage("new-todo");
+    await mount(); await settle();
+    expect($("[data-board-new-todo]")).not.toBeNull();
+    act(() => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    await mount(); await settle();
+    expect($("[data-board-new-todo]")).toBeNull();
+    await act(async () => { requestPage("new-todo"); });
+    expect($("[data-board-new-todo]")).not.toBeNull();
   });
 
   it("opens the card another page asked for", async () => {

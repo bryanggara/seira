@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { diskIsLow, noteWorkspaceUse, openPublicEgress, pruneTaskWorkspaces, publicHttpsOrigin, restorePrunedClone, restorePrunedClones, prunedManifest, throughGate, type OpenEgress, type OriginCheck, type PruneThread } from "./workspace-prune.ts";
+import { diskIsLow, measureOutsideClones, noteWorkspaceUse, openPublicEgress, pruneTaskWorkspaces, publicHttpsOrigin, restorePrunedClone, restorePrunedClones, prunedManifest, summarizeKept, throughGate, type OpenEgress, type OriginCheck, type PruneThread } from "./workspace-prune.ts";
 
 const DAY = 86_400_000;
 const ANY: OriginCheck = async () => ({ git: [] }); // the test remote is a local folder; the default accepts public https only
@@ -195,6 +195,143 @@ describe("pruneTaskWorkspaces", () => {
     const result = await run({ k1: idle, k2: idle });
     expect(result.freedBytes).toBeGreaterThan(0);
     expect(result.kept).toEqual([{ path: dirty, reason: "dirty" }]);
+  });
+});
+
+describe("summarizeKept", () => {
+  it("counts each keep reason, largest first", () => {
+    const kept = [..."aabbbc"].map((letter, index) => ({ path: `p${index}`, reason: { a: "dirty", b: "ignored-files", c: "unpushed" }[letter]! }));
+    expect(summarizeKept(kept)).toBe("kept 6 (ignored-files 3, dirty 2, unpushed 1)");
+    expect(summarizeKept([])).toBe("kept 0");
+  });
+});
+
+describe.skipIf(process.platform !== "linux")("measureOutsideClones", () => {
+  it("counts bytes outside clones, leaves every file in place and skips a clone and a symlink", async () => {
+    const dir = clone("m1");
+    const loose = join(root, "bot1", "m1", "review");
+    mkdirSync(join(loose, "deep"), { recursive: true });
+    writeFileSync(join(loose, "deep", "x.bin"), Buffer.alloc(1000));
+    writeFileSync(join(root, "bot1", "m1", "note.txt"), Buffer.alloc(500));
+    const outside = join(base, "elsewhere");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "big.bin"), Buffer.alloc(100_000));
+    symlinkSync(outside, join(loose, "link"));
+    const measured = await measureOutsideClones(root);
+    expect(measured.complete).toBe(true);
+    expect(measured.complete && measured.bytes).toBeGreaterThanOrEqual(1500);
+    expect(measured.complete && measured.bytes).toBeLessThan(50_000);
+    expect(existsSync(join(loose, "deep", "x.bin"))).toBe(true);
+    expect(existsSync(join(dir, ".git"))).toBe(true);
+  });
+
+  it("does not walk a symlinked root or a symlinked folder", async () => {
+    const real = join(base, "real-root");
+    mkdirSync(join(real, "bot", "t"), { recursive: true });
+    writeFileSync(join(real, "bot", "t", "a.bin"), Buffer.alloc(3000));
+    const linked = join(base, "linked-root");
+    symlinkSync(real, linked);
+    expect(await measureOutsideClones(linked)).toEqual({ complete: false });
+    symlinkSync(join(real, "bot"), join(root, "bot-link"));
+    expect(await measureOutsideClones(root)).toEqual({ bytes: 0, complete: true });
+  });
+
+  it.skipIf(process.getuid?.() === 0)("marks the result partial when a folder cannot be read", async () => {
+    const hidden = join(root, "bot1", "m3", "locked");
+    mkdirSync(hidden, { recursive: true });
+    writeFileSync(join(root, "bot1", "m3", "seen.bin"), Buffer.alloc(700));
+    chmodSync(hidden, 0o000);
+    try {
+      const measured = await measureOutsideClones(root);
+      expect(measured).toEqual({ complete: false });
+    } finally { chmodSync(hidden, 0o700); }
+  });
+
+  it.each(["before-open-dir", "after-open-dir", "after-readdir", "before-open-file", "end"] as const)("marks the result partial and counts nothing outside the root when the target is swapped for a link at %s", async (point) => {
+    const folder = join(root, "bot1", "m6");
+    const file = join(folder, "a.bin");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(file, Buffer.alloc(900));
+    const sentinel = join(base, "sentinel");
+    mkdirSync(sentinel);
+    writeFileSync(join(sentinel, "big.bin"), Buffer.alloc(60_000));
+    const swap = (): void => {
+      if (point === "before-open-file") { rmSync(file); symlinkSync(join(sentinel, "big.bin"), file); }
+      else if (point === "end") { renameSync(root, join(base, "moved")); symlinkSync(sentinel, root); }
+      else if (point === "after-open-dir") { renameSync(folder, join(base, "aside")); symlinkSync(sentinel, folder); }
+      else { rmSync(folder, { recursive: true }); symlinkSync(sentinel, folder); }
+    };
+    let swapped = false;
+    const measured = await measureOutsideClones(root, { at: (at, path) => {
+      if (swapped || at !== point || (point !== "end" && path !== (point === "before-open-file" ? file : folder))) return;
+      swapped = true;
+      swap();
+    } });
+    expect(swapped).toBe(true);
+    expect(measured).toEqual({ complete: false });
+  });
+
+  it("marks the result partial when the root is replaced by another folder during the walk", async () => {
+    mkdirSync(join(root, "bot1", "m8"), { recursive: true });
+    writeFileSync(join(root, "bot1", "m8", "a.bin"), Buffer.alloc(100));
+    const measured = await measureOutsideClones(root, { at: (at) => {
+      if (at !== "end") return;
+      renameSync(root, join(base, "moved"));
+      mkdirSync(root);
+    } });
+    expect(measured).toEqual({ complete: false });
+  });
+
+  it("reads the folder it opened, not a path that was swapped for a link after the open", async () => {
+    const folder = join(root, "bot1", "m9");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "a.bin"), Buffer.alloc(300));
+    const sentinel = join(base, "sentinel");
+    mkdirSync(sentinel);
+    writeFileSync(join(sentinel, "big.bin"), Buffer.alloc(60_000));
+    const measured = await measureOutsideClones(root, { at: (at, path) => {
+      if (at !== "after-open-dir" || path !== folder) return;
+      renameSync(folder, join(base, "aside"));
+      symlinkSync(sentinel, folder);
+    } });
+    expect(measured).toEqual({ complete: false });
+  });
+
+  it("stops at the time budget after the first entry", async () => {
+    mkdirSync(join(root, "bot1", "m4"), { recursive: true });
+    for (let i = 0; i < 5; i++) writeFileSync(join(root, "bot1", "m4", `f${i}`), "xy");
+    let ticks = 0;
+    const measured = await measureOutsideClones(root, { maxMs: 0, now: () => (ticks++ < 2 ? 0 : 1) });
+    expect(measured).toEqual({ complete: false });
+  });
+
+  it("stops inside one wide folder at the entry limit and gives no value", async () => {
+    mkdirSync(join(root, "bot1", "m5"), { recursive: true });
+    for (let i = 0; i < 50; i++) writeFileSync(join(root, "bot1", "m5", `f${i}`), "xy");
+    const measured = await measureOutsideClones(root, { maxEntries: 7 });
+    expect(measured).toEqual({ complete: false });
+  });
+
+  it("stops at the entry limit and says the number is partial", async () => {
+    mkdirSync(join(root, "bot1", "m2"), { recursive: true });
+    for (let i = 0; i < 10; i++) writeFileSync(join(root, "bot1", "m2", `f${i}`), "x");
+    const measured = await measureOutsideClones(root, { maxEntries: 5 });
+    expect(measured).toEqual({ complete: false });
+  });
+});
+
+describe("measureOutsideClones on a platform without handle paths", () => {
+  it.each(["darwin", "win32"])("measures nothing on %s and says so", async (platform) => {
+    mkdirSync(join(root, "bot1", "m1"), { recursive: true });
+    writeFileSync(join(root, "bot1", "m1", "a.bin"), Buffer.alloc(500));
+    expect(await measureOutsideClones(root, { platform })).toEqual({ complete: false, unsupported: true });
+  });
+
+  it.skipIf(process.platform !== "linux")("measures on linux and does not call itself unsupported", async () => {
+    mkdirSync(join(root, "bot1", "m1"), { recursive: true });
+    writeFileSync(join(root, "bot1", "m1", "a.bin"), Buffer.alloc(500));
+    const measured = await measureOutsideClones(root);
+    expect(measured).toEqual({ complete: true, bytes: 500 });
   });
 });
 

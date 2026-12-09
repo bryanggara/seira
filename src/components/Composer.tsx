@@ -2,7 +2,7 @@ import { directMessageSent, roomMessageSent } from "@/lib/product-events";
 import { TeamAudienceLabel } from "./TeamSideSwitch";
 import { useComposerDictation } from "@/lib/use-composer-dictation";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
-import { Plus, X } from "lucide-react";
+import { X } from "lucide-react";
 import { ComposerMicButton, ComposerStopButton } from "./ComposerBarButtons";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select"; import { useStoreRef } from "@/state/store-ref"; import { sameDrawnBots } from "@/lib/drawn-bots";
 import { visibleMessages, currentTaskBot, type Bot, type Group, type InstanceInfo, type Message } from "@/state/store";
@@ -13,7 +13,6 @@ import { ELEVATED_CARD, ELEVATED_FLOAT } from "./elevated";
 import { uploadDraftImage } from "@/lib/composer-uploads";
 import { intakeFilesWithNotice } from "@/lib/attach-notice";
 import { activeLocale, t } from "@/lib/i18n";
-import { ui } from "@/lib/ui-anchor";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { imeComposing, sendKeyLabel, sendsMessage, useSendKey } from "@/lib/send-key";
 import { runComposerFormat } from "@/lib/composer-format";
@@ -75,7 +74,7 @@ import { composerPlaceholder, QUIET_CALL, sendLabels, SIMPLE_CARD_ONE_LINE, SIMP
 import { PendingApprovalActions, PendingApprovalPanel, pendingApprovals } from "./PendingApproval";
 import { CallButton } from "./CallView";
 import { GroupCallButton } from "./GroupCallView";
-import { ApprovalChip, ComposerPlusMenu, GoalToggle, TeachTaskButton } from "./ComposerPlusMenu";
+import { ApprovalChip, AttachButton, ComposerPlusMenu, GoalToggle, TeachTaskButton, WhiteboardButton } from "./ComposerPlusMenu";
 import { PhonePlus } from "./PhonePlus";
 import { useThreadApproval } from "./thread-approval";
 import { useTallPill } from "./composer-wrap";
@@ -718,18 +717,10 @@ export function Composer({
 
   const leading = !locked && !singleRow && (
     <div className={cn("flex items-center gap-1", card ? "row-start-2 -ms-2 min-w-0 flex-wrap" : "flex-wrap")}>
-      {simpleDock && <ComposerPlusMenu onAttach={() => fileInput.current?.click()} goal={goal} teach={canLearn ? teachTask : undefined} />}
-      {advanced && <button
-        type="button"
-        data-ui={ui("composer.attach")}
-        onClick={() => fileInput.current?.click()}
-        aria-label={t("composer.attach")}
-        title={t("composer.attach")}
-        className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink-tertiary hover:bg-ink/[0.06] hover:text-ink active:bg-ink/[0.08]"
-      >
-        <Plus size={18} strokeWidth={1.75} absoluteStrokeWidth />
-      </button>}
+      {simpleDock && <ComposerPlusMenu onAttach={() => fileInput.current?.click()} threadId={group?.dm ? undefined : threadId || undefined} goal={goal} teach={canLearn ? teachTask : undefined} />}
+      {advanced && <AttachButton onClick={() => fileInput.current?.click()} />}
       {advanced && canLearn && <TeachTaskButton onClick={teachTask} />}
+      {advanced && !group?.dm && threadId && <WhiteboardButton threadId={threadId} />}
       {/* Simple mode shows a mode's chip only while it is on, so a choice made in the + menu or the bot panel stays in view. */}
       {goal && (advanced || goal.on) && <GoalToggle {...goal} compact={simpleDock} />}
       {advanced && approvalChoice && <ApprovalModeSelector {...approvalChoice} chip />}
@@ -845,7 +836,7 @@ export function Composer({
         {singleRow && !locked && (
           <div className="flex shrink-0 items-center">
             <PhonePlus
-              onAttach={() => fileInput.current?.click()}
+              onAttach={() => fileInput.current?.click()} threadId={group?.dm ? undefined : threadId || undefined}
               goal={goal}
               teach={canLearn ? teachTask : undefined}
               approval={approvalChoice && modeBot && { name: modeBot.name, choice: approvalChoice }}

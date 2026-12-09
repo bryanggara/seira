@@ -21,6 +21,7 @@ const fixture = vi.hoisted(() => ({
   groupCall: null as Record<string, unknown> | null,
   liveCall: null as unknown,
   config: undefined as unknown,
+  board: vi.fn(async (_threadId: string) => ({ id: "wb1" })),
 }));
 const ENGINE = "claude-3f0c2b1e-9d1a-4c55-8a51-0a3a6f1e2b7c";
 vi.mock("@/state/store", async (importOriginal) => {
@@ -32,6 +33,7 @@ vi.mock("@/state/store", async (importOriginal) => {
     dispatch: fixture.dispatch,
   }) };
 });
+vi.mock("@/state/whiteboard-boards", () => ({ createAndOpenWhiteboard: (threadId: string) => fixture.board(threadId) }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("@/lib/cloud-guest", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/cloud-guest")>(), useReactor: () => "user" }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => fixture.admin }));
@@ -128,11 +130,40 @@ describe("the Simple composer in a bot chat", () => {
     const tone = userBubbleTone("purple");
     expect(fixture.call).toMatchObject({ bot: { id: "atlas" }, placement: "composer", fill: tone.background, ink: tone.ink });
     openPlus();
-    expect([...menu()!.querySelectorAll("[data-menu-key]")].map((row) => row.getAttribute("data-menu-key"))).toEqual(["attach", "goal", "teach"]);
-    expect([...menu()!.querySelectorAll("[data-menu-key]")].map((row) => row.textContent)).toEqual(["Attach files", "Work until done", "Teach a task"]);
+    expect([...menu()!.querySelectorAll("[data-menu-key]")].map((row) => row.getAttribute("data-menu-key"))).toEqual(["attach", "goal", "teach", "whiteboard"]);
+    expect([...menu()!.querySelectorAll("[data-menu-key]")].map((row) => row.textContent)).toEqual(["Attach files", "Work until done", "Teach a task", "Whiteboard"]);
     const row = menu()!.querySelector("[data-menu-key='attach']")!.className.split(" ");
     expect(row).toEqual(expect.arrayContaining(["min-h-[30px]", "gap-2", "px-2", "text-[14px]"]));
     expect(menu()!.className.split(" ")).toEqual(expect.arrayContaining(["popover-surface", "bg-menu", "w-max", "min-w-[220px]", "max-w-[280px]"]));
+  });
+
+  it("makes a whiteboard in this chat from the Whiteboard row of the + menu (AC-30)", () => {
+    fixture.board.mockClear();
+    render({ bot });
+    openPlus();
+    expect(item("whiteboard")!.textContent).toBe("Whiteboard");
+    click(item("whiteboard"));
+    expect(fixture.board).toHaveBeenCalledExactlyOnceWith("atlas-thread");
+    expect(menu()?.getAttribute("aria-hidden") ?? "true").toBe("true");
+  });
+
+  it("makes the whiteboard of a group chat in the thread of the group", () => {
+    fixture.board.mockClear();
+    render({ group: room, members: [bot, peer] });
+    openPlus();
+    click(item("whiteboard"));
+    expect(fixture.board).toHaveBeenCalledExactlyOnceWith("room-thread");
+  });
+
+  it("says so in plain words when the whiteboard could not be made", async () => {
+    fixture.board.mockRejectedValueOnce(new Error("no"));
+    fixture.dispatch.mockClear();
+    render({ bot });
+    openPlus();
+    click(item("whiteboard"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(fixture.dispatch).toHaveBeenCalledWith({ type: "error", message: "Couldn't make a whiteboard. Try again." });
   });
 
   it("starts a /learn draft from Teach a task, ahead of anything already typed", () => {
@@ -303,7 +334,7 @@ describe("the Simple composer in a group chat", () => {
     restoreComposerDraft(`group:${room.id}:${room.threadId}`, { text: "", attachments: [] });
     render({ group: room, members: [bot, peer] });
     openPlus();
-    expect([...menu()!.querySelectorAll("[data-menu-key]")].map((row) => row.getAttribute("data-menu-key"))).toEqual(["attach", "goal", "teach"]);
+    expect([...menu()!.querySelectorAll("[data-menu-key]")].map((row) => row.getAttribute("data-menu-key"))).toEqual(["attach", "goal", "teach", "whiteboard"]);
     click(item("goal"));
     const chip = container.querySelector("[data-goal-chip]");
     expect(chip?.getAttribute("aria-label")).toBe("Turn off Finish together");
@@ -321,6 +352,18 @@ describe("the Simple composer in a group chat", () => {
 });
 
 describe("the Advanced composer", () => {
+  it("offers a whiteboard button in a bot chat, not in a one-on-one chat with a person, and a click makes a board", () => {
+    fixture.advanced = true;
+    fixture.board.mockClear();
+    render({ bot });
+    const board = container.querySelector<HTMLButtonElement>('button[aria-label="Whiteboard"]');
+    expect(board).not.toBeNull();
+    click(board);
+    expect(fixture.board).toHaveBeenCalledExactlyOnceWith("atlas-thread");
+    render({ group: { ...room, dm: true }, members: [bot, peer] });
+    expect(container.querySelector('button[aria-label="Whiteboard"]')).toBeNull();
+  });
+
   it("keeps the attach button, the approval chip and the call button, with no +, on Simple's card", () => {
     fixture.advanced = true;
     render({ bot });

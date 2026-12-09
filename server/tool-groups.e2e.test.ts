@@ -10,7 +10,7 @@ import { request } from "../scripts/mcp-server.ts";
 import { readJsonLines } from "./testing/json-lines.ts";
 
 const IMAGES = ["generate_image", "edit_image"];
-const PAGES = ["show_html", "publish_page", "unpublish_page", "share"];
+const PAGES = ["show_html", "publish_page", "unpublish_page", "share", "whiteboard"];
 
 it("lists a bot none of the groups its person turned off, from its next turn, and leaves other bots alone", async () => {
   const stub = createServer((_req, res) => { res.writeHead(404, { "content-type": "application/json" }); res.end("{}"); });

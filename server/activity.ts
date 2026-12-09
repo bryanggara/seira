@@ -81,6 +81,7 @@ const TEAM_ACTION_KEYS: Record<string, string> = {
   machine_budget: "activity.tool.team.machineBudget",
   wait_until: "activity.tool.team.waitUntil",
   workflow: "activity.tool.team.workflow",
+  whiteboard: "activity.tool.team.whiteboard",
   add_mcp_server: "activity.tool.team.addMcpServer",
   app_settings: "activity.tool.team.appSettings",
   ask_bot: "activity.tool.team.askBot",

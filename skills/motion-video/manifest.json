@@ -1,0 +1,26 @@
+{
+  "id": "motion-video",
+  "name": "Motion Video",
+  "version": "1.0.0",
+  "description": "Render a vertical motion-graphics MP4 from timed scenes, with preview frames and a check for still seconds.",
+  "defaultEnabled": true,
+  "triggerTerms": [
+    "motion graphic",
+    "motion video",
+    "video motion",
+    "motion design",
+    "animasi",
+    "animated video",
+    "video animasi",
+    "promo video",
+    "video promo",
+    "explainer video",
+    "video pendek",
+    "short video",
+    "video reels",
+    "reels video",
+    "video 9:16",
+    "9:16 video"
+  ],
+  "requiredCapabilities": []
+}

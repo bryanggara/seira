@@ -61,6 +61,12 @@ describe("HTML file preview", () => {
     expect(labels()).toEqual(expect.arrayContaining(["Save a copy of report.html", "Retry"].map(text => expect.stringContaining(text))));
   });
 
+  it("names the close button of the page preview for the preview", async () => {
+    await open(async () => refusal(404, { error: "Gone.", code: "not_found" }));
+    expect(labels()).toContain("Close preview");
+    expect(labels()).not.toContain("Close table");
+  });
+
   it("keeps the connection hint, and Download, when the request itself fails", async () => {
     await open(async () => { throw new TypeError("Failed to fetch"); });
     expect(alertText()).toContain("Check your connection");

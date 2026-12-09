@@ -21,7 +21,9 @@ export function YourRhythmSection() {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [forgotten, setForgotten] = useState(false);
+  const [canUndo, setCanUndo] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [undoFailed, setUndoFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [switchFailed, setSwitchFailed] = useState(false);
   const timer = useRef<number>(undefined);
@@ -50,13 +52,16 @@ export function YourRhythmSection() {
 
   const forget = async () => {
     setFailed(false);
+    setUndoFailed(false);
+    let reply: { undo?: boolean } | undefined;
     try {
-      await api("/api/rhythm", { method: "DELETE" });
+      reply = await api<{ undo?: boolean }>("/api/rhythm", { method: "DELETE" });
     } catch {
       if (mounted.current) setFailed(true);
       return;
     }
     if (!mounted.current) return;
+    setCanUndo(reply?.undo === true);
     setForgotten(true);
     setAttempt((count) => count + 1);
     window.clearTimeout(timer.current);
@@ -77,8 +82,11 @@ export function YourRhythmSection() {
   const undo = async () => {
     window.clearTimeout(timer.current);
     setForgotten(false);
-    await api("/api/rhythm/restore", { method: "POST" }).catch(() => undefined);
-    if (mounted.current) setAttempt((count) => count + 1);
+    setUndoFailed(false);
+    const restored = await api("/api/rhythm/restore", { method: "POST" }).then(() => true, () => false);
+    if (!mounted.current) return;
+    setUndoFailed(!restored);
+    setAttempt((count) => count + 1);
   };
 
   if (load.status === "loading" || load.status === "hidden") return null;
@@ -139,9 +147,9 @@ export function YourRhythmSection() {
         <SettingsRows>
           <div data-rhythm-forget="" className="flex min-h-11 items-center gap-3 px-4 py-3">
             <span role="status" aria-live="polite" className="min-w-0 flex-1 text-[13px] leading-[18px] text-ink-secondary">
-              {forgotten ? t("rhythm.page.forgetting") : failed ? t("rhythm.page.forgetFailed") : ""}
+              {forgotten ? t("rhythm.page.forgetting") : failed ? t("rhythm.page.forgetFailed") : undoFailed ? t("rhythm.page.undoFailed") : ""}
             </span>
-            {forgotten
+            {forgotten && canUndo
               ? <button type="button" data-rhythm-undo="" onClick={() => void undo()} className="ui-button ui-button-md ui-button-pill">{t("briefing.undo")}</button>
               : <button type="button" data-rhythm-forget-button="" onClick={() => void forget()} className="ui-button ui-button-md ui-button-pill">{t("rhythm.page.forget")}</button>}
           </div>

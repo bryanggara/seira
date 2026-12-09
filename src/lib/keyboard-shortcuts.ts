@@ -7,6 +7,8 @@ export interface ShortcutItem {
   description: string;
   macKeys: string[];
   winKeys: string[];
+  /** The browser or the desktop menu owns this key, so only the desktop app answers it. */
+  desktopOnly?: boolean;
 }
 
 export interface ShortcutGroup {
@@ -29,12 +31,14 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         description: "Create a new bot",
         macKeys: ["⌘", "N"],
         winKeys: ["Ctrl", "N"],
+        desktopOnly: true,
       },
       {
         id: "new-thread",
         description: "Start a new thread with the selected bot",
         macKeys: ["⌘", "⇧", "N"],
         winKeys: ["Ctrl", "Shift", "N"],
+        desktopOnly: true,
       },
       {
         id: "jump-bot",
@@ -47,6 +51,13 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         description: "Collapse or expand the sidebar",
         macKeys: ["⌘", "\\"],
         winKeys: ["Ctrl", "\\"],
+      },
+      {
+        id: "open-settings",
+        description: "Open Settings",
+        macKeys: ["⌘", ","],
+        winKeys: ["Ctrl", ","],
+        desktopOnly: true,
       },
       {
         id: "switch-bot",

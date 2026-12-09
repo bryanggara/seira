@@ -1,14 +1,15 @@
 // A one-on-one goal's step against fake deps. The chat looks free, yet startTurn keeps refusing the
 // turn as busy: the step retries, and once the retries have filled the wait cap the run ends blocked,
 // as a busy wait does, instead of spinning forever. A lost race followed by a busy chat shares that one
-// cap. A single lost race still retries, and the goal finishes on the done marker.
+// cap. A single lost race still retries, and the goal finishes on the done marker. A Stop drops what the turn in
+// flight held back, so the chat never shows it.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { HostTurnResult } from "../coordinator.ts";
 import { GROUP_GOAL_CONTROL_CLOSE, GROUP_GOAL_CONTROL_OPEN, GROUP_GOAL_MAX_TURNS, GROUP_GOAL_WAIT_MAX_MS, type GoalRunEnd } from "../group-goal-run.ts";
 import type { BotRecord, Message, TaskRecord } from "../store.ts";
 import type { LiveGoalRun } from "./goal-cards.ts";
-import { createGoalTurns, type GoalLeadTurn } from "./goal-turns.ts";
+import { createGoalTurns, showsText, type GoalLeadTurn } from "./goal-turns.ts";
 import { createOneOnOneGoals } from "./one-on-one-goals.ts";
 
 // A one-second cap: the real half hour is thousands of retries, each a timer round of its own.
@@ -39,7 +40,7 @@ function goalChat(startTurn: (call: number, lead: GoalLeadTurn, settle: (outcome
   let lead!: GoalLeadTurn;
   let starts = 0;
   let botChanged: ((change: { type: "bot"; botId: string }) => void) | undefined;
-  createOneOnOneGoals({
+  const goals = createOneOnOneGoals({
     store: {
       bot: () => ({ id: "b", name: "Solo" } as BotRecord),
       taskByThread: () => ({} as TaskRecord),
@@ -68,9 +69,10 @@ function goalChat(startTurn: (call: number, lead: GoalLeadTurn, settle: (outcome
     canStart,
     isUnattended: () => false,
     startTurn: (_botId, _text, opts) => startTurn(++starts, lead, opts.onSettled),
-  }).start("b", "t", "Fix the build");
+  });
+  goals.start("b", "t", "Fix the build");
   // The store's change event for the bot, as the real store fires it when the bot's turn ends.
-  return { run, finished, ends, starts: () => starts, botChanged: () => botChanged?.({ type: "bot", botId: "b" }) };
+  return { run, finished, ends, starts: () => starts, lead: () => lead, stop: () => goals.stop("t"), botChanged: () => botChanged?.({ type: "bot", botId: "b" }) };
 }
 
 describe("a one-on-one goal whose turn keeps losing its slot", () => {
@@ -132,5 +134,30 @@ describe("a one-on-one goal whose turn keeps losing its slot", () => {
     expect(chat.starts()).toBe(2);
     expect(chat.run.turnCount).toBe(1);
     expect(chat.finished).toEqual([{ status: "completed", detail: "Done." }]);
+  });
+});
+
+describe("a one-on-one goal the person stops", () => {
+  it("drops the text its turn in flight held back and starts no turn after it", async () => {
+    const halfway = `Halfway.\n${GROUP_GOAL_CONTROL_OPEN}{"status":"continue","next":"Solo","instruction":"Finish it","detail":"Halfway"}${GROUP_GOAL_CONTROL_CLOSE}`;
+    let settleTurn!: (outcome: HostTurnResult) => void;
+    const chat = goalChat(async (_call, lead, settle) => {
+      lead.assistantItems.push(halfway);
+      settleTurn = settle;
+    });
+    await vi.waitFor(() => expect(chat.starts()).toBe(1));
+    const held = chat.lead();
+    expect(held.assistantItems).toEqual([halfway]);
+
+    expect(chat.stop()).toBe(true);
+    expect(held.assistantItems).toEqual([]);
+    expect(showsText(held)).toBe(false);
+    expect(chat.finished).toEqual([{ status: "stopped", detail: "Stopped by you." }]);
+
+    settleTurn({ ok: false, text: "interrupted" });
+    await vi.waitFor(() => expect(chat.ends).toEqual(["cancelled"]));
+    expect(chat.starts()).toBe(1);
+    expect(chat.run.turnCount).toBe(1);
+    expect(chat.finished).toEqual([{ status: "stopped", detail: "Stopped by you." }]);
   });
 });

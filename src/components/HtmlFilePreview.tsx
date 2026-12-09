@@ -71,7 +71,7 @@ export function useHtmlPreview(path: string, name: string, message?: MessageAtta
       setOpen(true);
     },
     dialog: kind && open && message
-      ? <TableDialog title={name} returnFocus={opener.current} onClose={() => setOpen(false)}>
+      ? <TableDialog title={name} closeLabel={t("teamFiles.closePreview")} returnFocus={opener.current} onClose={() => setOpen(false)}>
         {kind === "html"
           ? <HtmlFileContent key={key} path={path} name={name} message={message} />
           : <MarkdownPreviewBoundary><Suspense fallback={<div role="status" className="flex items-center justify-center gap-2 p-12 text-sm text-ink-secondary"><LoaderCircle size={16} className="animate-spin" />{t("markdown.loading")}</div>}><MarkdownFileContent key={key} path={path} name={name} message={message} plain={kind === "text"} /></Suspense></MarkdownPreviewBoundary>}

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup layar aplikasi</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ink: #24170F;
+  --muted: #7A6555;
+  --paper: #F6EFE3;
+  --surface: #EBDDC7;
+  --brand: #2F5E4C;
+  --brand-soft: #D6E5DA;
+  --accent: #E8A33D;
+  --alert: #B8402F;
+  --on-brand: #FFFFFF;
+  --font-heading: "Fraunces", Georgia, serif;
+  --font-body: "Plus Jakarta Sans", system-ui, sans-serif;
+  --radius: 22px;
+}
+* { box-sizing: border-box; margin: 0; }
+body { background: #D9CFC0; color: var(--ink); font-family: var(--font-body); min-height: 100vh; }
+button, a, [data-go], input, select, [role="button"] { min-width: 44px; min-height: 44px; }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+.page-title { padding: 28px 56px 0; font-size: 14px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.canvas { display: flex; gap: 72px; padding: 32px 56px 64px; align-items: flex-start; overflow-x: auto; }
+.screen { flex: none; scroll-margin: 56px; }
+.phone { width: 390px; height: 844px; border-radius: 48px; background: var(--paper); box-shadow: 0 0 0 10px var(--ink), 0 40px 70px rgba(36, 23, 15, .28); overflow: hidden; display: flex; flex-direction: column; }
+.label { margin-top: 28px; text-align: center; font-weight: 700; font-size: 15px; color: var(--ink); }
+.label small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; }
+.screen.flash .phone { animation: flash 1.2s ease-out; }
+@keyframes flash { 0%, 40% { box-shadow: 0 0 0 10px var(--accent), 0 0 0 22px rgba(232, 163, 61, .35), 0 40px 70px rgba(36, 23, 15, .28); } 100% { box-shadow: 0 0 0 10px var(--ink), 0 40px 70px rgba(36, 23, 15, .28); } }
+body.solo .page-title, body.solo .label { display: none; }
+body.solo .screen:not(.current) { display: none; }
+body.solo .canvas { justify-content: center; padding-top: 28px; }
+
+.body { flex: 1; padding: 56px 24px 16px; display: flex; flex-direction: column; gap: 20px; overflow: hidden; }
+h2 { font-family: var(--font-heading); font-size: 30px; line-height: 1.15; font-weight: 700; }
+.hello { color: var(--muted); font-size: 15px; margin-bottom: 4px; }
+.plan { background: var(--brand); color: var(--on-brand); border-radius: var(--radius); padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+.plan .tag { color: var(--brand-soft); font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.plan .name { font-family: var(--font-heading); font-size: 32px; font-weight: 700; }
+.bar { height: 10px; border-radius: 6px; background: rgba(255, 255, 255, .22); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 40%; background: var(--accent); border-radius: 6px; }
+.plan .meta { font-size: 14px; color: var(--brand-soft); }
+.btn { display: flex; align-items: center; justify-content: center; width: 100%; height: 56px; border-radius: 18px; font-weight: 700; font-size: 16px; }
+.btn.primary { background: var(--accent); color: var(--ink); }
+.btn.ghost { background: var(--surface); color: var(--ink); }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tile { background: var(--surface); border-radius: 18px; padding: 16px; text-align: left; display: flex; flex-direction: column; gap: 10px; font-weight: 700; font-size: 14px; }
+.tile svg { width: 26px; height: 26px; stroke: var(--brand); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.row { display: flex; align-items: center; gap: 14px; padding: 4px 0; }
+.dot { width: 44px; height: 44px; border-radius: 14px; background: var(--brand-soft); display: grid; place-items: center; flex: none; }
+.dot svg { width: 22px; height: 22px; stroke: var(--brand); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.row b { display: block; font-size: 15px; }
+.row span { font-size: 13px; color: var(--muted); }
+.section { font-weight: 700; font-size: 14px; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+.tabs { display: flex; justify-content: space-around; padding: 10px 12px 22px; background: var(--surface); border-radius: 28px 28px 0 0; }
+.tab { background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); padding: 4px 14px; }
+.tab svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tab.on { color: var(--brand); }
+
+.top { display: flex; align-items: center; gap: 12px; }
+.back { width: 44px; height: 44px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; }
+.back svg { width: 22px; height: 22px; stroke: var(--ink); fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.top h2 { font-size: 24px; }
+.summary { background: var(--surface); border-radius: var(--radius); padding: 18px 20px; display: flex; justify-content: space-between; align-items: center; }
+.summary span { font-size: 14px; color: var(--muted); display: block; }
+.summary b { font-size: 15px; }
+.price { font-family: var(--font-heading); font-size: 28px; font-weight: 700; color: var(--brand); }
+.qr { background: #fff; border-radius: var(--radius); padding: 20px; display: flex; flex-direction: column; align-items: center; gap: 12px; position: relative; box-shadow: 0 0 0 2px var(--surface); }
+.qr svg { width: 220px; height: 220px; }
+.chip { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; background: var(--brand-soft); color: var(--brand); border-radius: 999px; padding: 6px 12px; }
+.hint { font-size: 14px; color: var(--muted); text-align: center; line-height: 1.5; }
+.spacer { flex: 1; }
+.pad { padding-bottom: 28px; display: flex; flex-direction: column; gap: 10px; }
+</style>
+</head>
+<body>
+<div class="page-title">Mockup layar aplikasi</div>
+<main class="canvas" id="canvas">
+
+  <section class="screen" id="home" data-title="Beranda">
+    <div class="phone">
+      <div class="body">
+        <div>
+          <p class="hello">Selamat pagi, Rina</p>
+          <h2>Kopi hari ini sudah menunggu</h2>
+        </div>
+        <div class="plan">
+          <span class="tag">Langganan aktif</span>
+          <span class="name">Paket Bulanan</span>
+          <div class="bar"><i></i></div>
+          <span class="meta">12 dari 30 cup terpakai &middot; sampai 28 Des</span>
+        </div>
+        <button class="btn primary" data-go="pay">Perpanjang dengan QRIS</button>
+        <div class="tiles">
+          <button class="tile"><svg viewBox="0 0 24 24"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Cabang terdekat</button>
+          <button class="tile"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Riwayat cup</button>
+        </div>
+        <p class="section">Favorit minggu ini</p>
+        <div class="row"><div class="dot"><svg viewBox="0 0 24 24"><path d="M5 8h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5V8z"/><path d="M17 10h2a2 2 0 0 1 0 4h-2"/></svg></div><div><b>Es kopi susu</b><span>Termasuk paket</span></div></div>
+        <div class="row"><div class="dot"><svg viewBox="0 0 24 24"><path d="M5 8h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5V8z"/><path d="M17 10h2a2 2 0 0 1 0 4h-2"/></svg></div><div><b>Americano panas</b><span>Termasuk paket</span></div></div>
+      </div>
+      <nav class="tabs">
+        <button class="tab on"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4z"/></svg>Beranda</button>
+        <button class="tab"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>Kode</button>
+        <button class="tab"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Akun</button>
+      </nav>
+    </div>
+    <p class="label">1. Beranda<small>Langganan aktif dan tombol perpanjang</small></p>
+  </section>
+
+  <section class="screen" id="pay" data-title="Bayar">
+    <div class="phone">
+      <div class="body">
+        <div class="top">
+          <button class="back" data-go="home" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <h2>Bayar dengan QRIS</h2>
+        </div>
+        <div class="summary">
+          <div><span>Paket Bulanan</span><b>30 cup</b></div>
+          <div class="price">Rp149.000</div>
+        </div>
+        <div class="qr">
+          <svg id="qr" viewBox="0 0 29 29" shape-rendering="crispEdges" aria-label="Contoh kode QR"></svg>
+          <span class="chip">contoh</span>
+        </div>
+        <p class="hint">Buka aplikasi bank atau dompet digital, lalu pindai kode ini.</p>
+        <div class="spacer"></div>
+        <div class="pad">
+          <button class="btn primary" data-go="home">Saya sudah bayar</button>
+          <button class="btn ghost">Ganti cara bayar</button>
+        </div>
+      </div>
+    </div>
+    <p class="label">2. Bayar QRIS<small>Kode berlaku 10 menit</small></p>
+  </section>
+
+</main>
+<script>
+(function () {
+  var qr = document.getElementById("qr");
+  if (qr) {
+    var n = 29, seed = 7, cells = "";
+    function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+    function finder(x, y) {
+      return '<rect x="' + x + '" y="' + y + '" width="7" height="7" fill="#24170F"/><rect x="' + (x + 1) + '" y="' + (y + 1) + '" width="5" height="5" fill="#fff"/><rect x="' + (x + 2) + '" y="' + (y + 2) + '" width="3" height="3" fill="#24170F"/>';
+    }
+    function inFinder(x, y) { return (x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9); }
+    for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
+      if (!inFinder(x, y) && rnd() > 0.52) cells += '<rect x="' + x + '" y="' + y + '" width="1" height="1" fill="#24170F"/>';
+    }
+    qr.innerHTML = cells + finder(0, 0) + finder(n - 7, 0) + finder(0, n - 7);
+  }
+
+  function show(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    el.classList.remove("flash");
+    void el.offsetWidth;
+    el.classList.add("flash");
+  }
+  document.addEventListener("click", function (event) {
+    var go = event.target.closest("[data-go]");
+    if (go) show(go.getAttribute("data-go"));
+  });
+  var only = new URLSearchParams(location.search).get("screen");
+  if (only && document.getElementById(only)) {
+    document.body.classList.add("solo");
+    document.getElementById(only).classList.add("current");
+  }
+})();
+</script>
+</body>
+</html>

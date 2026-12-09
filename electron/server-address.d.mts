@@ -26,3 +26,4 @@ export declare function formatPairingCode(code: string): string;
 export declare function readPairingCode(raw: string): PairingCodeInput;
 export declare function parseServerInput(addressInput: string, codeInput?: string): ServerInput;
 export declare function pairingPageUrl(origin: string, secret: string | null): string;
+export declare function emailSignInUrl(address: string, confirmedOrigin?: string | null): string | null;

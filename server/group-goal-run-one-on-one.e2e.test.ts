@@ -181,20 +181,30 @@ describe("one-on-one goal runs (a room of one)", () => {
     expect(JSON.stringify(await messagesIn(bot.threadId))).not.toContain("seira-goal");
   });
 
-  it("Stop ends the goal on its card and no turn starts after the interrupted one", async () => {
+  it("Stop ends the goal on its card, drops what the stopped turn held back, and no turn starts after it", async () => {
     const bot = await newBot("Stopper", "slow");
     expect((await sendGoal(bot, "Keep going")).status).toBe(202);
     await expect.poll(() => busy(bot.id)).toBe(true);
     const refused = await sendGoal(bot, "A second goal");
     expect(refused.status).toBe(409);
     expect(refused.body).toEqual({ error: "A goal is already running in this chat. Stop it before starting another.", errorKey: "serverError.goal.alreadyRunning" });
+    // The fixture writes "Halfway." with its first tool call, then waits at its gate: once the tool row shows, the server holds that text.
+    await expect.poll(async () => (await messagesIn(bot.threadId)).some((message) => message.kind === "activity" && message.tool?.summary === "echo hi"),
+      { timeout: hostTimeout(15_000) }).toBe(true);
 
     expect((await api("POST", `/api/bots/${bot.id}/interrupt`, { threadId: bot.threadId })).status).toBe(200);
     await expect.poll(() => cardIn(bot.threadId)).toMatchObject({ status: "stopped", detail: "Stopped by you.", turnCount: 1 });
     await expect.poll(() => busy(bot.id), { timeout: hostTimeout(10_000) }).toBe(false);
+
     writeFileSync(slowGate, "stopped");
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
-    expect(await busy(bot.id)).toBe(false);
+    const next = await api("POST", `/api/bots/${bot.id}/messages`, { text: "Are you still there?", threadId: bot.threadId });
+    expect(next.status).toBe(202);
+    await expect.poll(async () => (await messagesIn(bot.threadId))
+      .some((message) => message.kind === "text" && message.role === "bot" && message.requestMessageId === next.body.message.id), { timeout: hostTimeout(15_000) }).toBe(true);
+    const sentPrompts = prompts("slow");
+    expect(sentPrompts).toHaveLength(2);
+    expect(sentPrompts[0]).toContain("Keep going");
+    expect(sentPrompts[1]).toContain("Are you still there?");
     expect(await cardIn(bot.threadId)).toMatchObject({ status: "stopped", turnCount: 1 });
     expect(JSON.stringify(await messagesIn(bot.threadId))).not.toContain("Halfway");
   });

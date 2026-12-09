@@ -67,6 +67,14 @@ describe("the file and table preview dialog", () => {
   });
 });
 
+describe("the file preview dialog", () => {
+  it("names its close button for the preview, not for a table", async () => {
+    await render(createElement(TableDialog, { title: "page.html", returnFocus: null, onClose: () => {}, closeLabel: "Close preview", children: null }));
+    expect(document.querySelector('button[aria-label="Close preview"]')).not.toBeNull();
+    expect(document.querySelector('button[aria-label="Close table"]')).toBeNull();
+  });
+});
+
 describe("the image preview dialog", () => {
   it("has a 44px close button with the same icon", async () => {
     await render(createElement(AttachmentPreviewDialog, { image: { src: "/api/files/shot.png", name: "shot.png" }, onClose: () => {} }));

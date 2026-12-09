@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadLocale, setLocale } from "@/lib/i18n";
 import { initialState, StoreContext, type Bot } from "@/state/store";
-import { ALL_BOTS, filterNotifications, notificationBots, notificationBotForAvatar, notificationThreadName, NotificationsPanel, postNotificationRead } from "./NotificationsPanel";
+import { ALL_BOTS, filterNotifications, READ_FILTERS, notificationBots, notificationBotForAvatar, notificationThreadName, NotificationsPanel, postNotificationRead } from "./NotificationsPanel";
 
 const state = {
   bots: [{ id: "b1", threadId: "t-main", tasks: [{ threadId: "t-main", title: "Notification Pane" }, { threadId: "t-2", title: "Hotpatches" }] }],
@@ -119,6 +119,46 @@ describe("bot filter", () => {
     expect(filterNotifications(rows, "b2")).toHaveLength(2);
     expect(filterNotifications(rows, ALL_BOTS)).toHaveLength(3);
     expect(filterNotifications(rows, "none")).toHaveLength(0);
+  });
+});
+
+describe("read-state filter", () => {
+  const rows = [
+    { botId: "b1", read: false },
+    { botId: "b1", read: true },
+    { botId: "b2", read: false },
+    { botId: "b2", read: true },
+    { botId: "b2", read: true },
+  ];
+  it("offers unread, read and all, with all first", () => {
+    expect(READ_FILTERS).toEqual(["all", "unread", "read"]);
+  });
+  it("filters by read state, and everything for all", () => {
+    expect(filterNotifications(rows, ALL_BOTS, "unread")).toHaveLength(2);
+    expect(filterNotifications(rows, ALL_BOTS, "read")).toHaveLength(3);
+    expect(filterNotifications(rows, ALL_BOTS, "all")).toHaveLength(5);
+  });
+  it("combines with the bot filter", () => {
+    expect(filterNotifications(rows, "b2", "read")).toHaveLength(2);
+    expect(filterNotifications(rows, "b1", "unread")).toHaveLength(1);
+  });
+});
+
+describe("the read-state choice in the panel", () => {
+  const scout: Bot = { id: "scout", threadId: "main", name: "Scout", title: "", description: "", notifications: true, color: "green", unread: false, modelSelection: { instanceId: "fake", model: "m" }, messages: [], tasks: [] };
+  const entry = (id: string, read: boolean) => ({ id, at: 1, read, kind: "done" as const, botId: "scout", botName: "Scout", threadId: "main", title: `Title ${id}`, body: "Done" });
+  const markup = (notifications: ReturnType<typeof entry>[]) =>
+    renderToStaticMarkup(createElement(StoreContext.Provider, { value: { state: { ...initialState, bots: [scout], notifications }, dispatch: vi.fn() } as never }, createElement(NotificationsPanel)));
+
+  it("starts on All with the three choices and shows read and unread rows", () => {
+    const html = markup([entry("a", false), entry("b", true)]);
+    expect(html).toContain('aria-label="Filter notifications by read state"');
+    expect(html).toContain("data-notifications-read-filter");
+    expect(html).toMatch(/<option value="all" selected="">All<\/option>/);
+    expect(html).toContain(">Unread</option>");
+    expect(html).toContain(">Read</option>");
+    expect(html).toContain("Title a");
+    expect(html).toContain("Title b");
   });
 });
 
