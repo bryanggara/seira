@@ -280,8 +280,11 @@ Auto-accept edits on Codex) still asks to choose Ask first.
 ### Antigravity: Ask, Edits, or Auto (full access)
 
 For Antigravity, the composer and bot settings offer **Ask for approval**,
-**Auto-accept edits** (its native `auto_edit` mode), and **Auto (full access)**.
-Auto enables native `yolo` mode and automatically approves remaining
+**Auto-accept edits**, and **Auto (full access)**. Only Auto runs: Seira cannot
+confirm that Antigravity asks before it acts in the other two levels, so a turn
+on Ask or Auto-accept edits stops before the prompt and says to choose Full
+access or another engine. Auto enables the most permissive mode the session
+offers (native `yolo`, or `auto` on newer releases) and automatically approves remaining
 tool-permission requests for commands, edits, and computer actions, without an
 automatic reviewer. The composer chip reads **Auto**. This is the Full access
 level under another name, not a separate permission setting, applies at once
@@ -332,7 +335,7 @@ multi-question card renders its structured form on current apps instead.
 | Codex | `on-request` approvals, `workspace-write` sandbox, you review | not offered (Ask already writes in the workspace) | same sandbox, native `auto_review` reviewer | `never` approvals, `danger-full-access` sandbox |
 | Claude | Native `default` | Native `acceptEdits` | Native `auto` | Native `bypassPermissions` |
 | Cursor | Native default | not offered | Native `--auto-review` | Native `--force` |
-| Antigravity | Native `default` | Native `auto_edit` | Legacy `auto` behaves as Ask; UI Auto selects Full access | Native `yolo` plus automatic approval of remaining tool-permission requests; shown as Auto |
+| Antigravity | Not run: the turn stops before the prompt | Not run: the turn stops before the prompt | Legacy `auto` behaves as Ask; UI Auto selects Full access | Most permissive session mode (`yolo`, else `auto`) plus automatic approval of remaining tool-permission requests; shown as Auto |
 | Grok Build | Native `default` | Native `acceptEdits` | Native `--permission-mode auto`; availability of Grok's reviewer depends on its feature rollout | Native `bypassPermissions` plus automatic approval of remaining tool-permission requests |
 | OpenCode | Ask | not offered | Ask | Approve individual ACP permission requests, never task questions |
 | Qwen Code | Native `default` | Native `--approval-mode auto-edit` | Native `--approval-mode auto` (Qwen's LLM classifier approves safe actions, blocks risky ones) | `--yolo`, plus automatic approval of remaining ACP permission requests |

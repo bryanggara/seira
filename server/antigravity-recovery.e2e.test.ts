@@ -80,6 +80,11 @@ it.each(["rpc", "native log"])("rebuilds rejected Antigravity history on the nex
       body: JSON.stringify({ modelSelection: { instanceId: "antigravity", model } }),
     });
     expect(selection.ok, await selection.text()).toBe(true);
+    const fullAccess = await fetch(url + `/api/bots/${bot.id}`, {
+      method: "PATCH", headers: { "content-type": "application/json", origin: url },
+      body: JSON.stringify({ approvalMode: "full", applyToAllThreads: true }),
+    });
+    expect(fullAccess.ok, await fullAccess.text()).toBe(true);
     const send = async (text: string, fails = false) => {
       await control("send", "--bot", bot.id, "--task", thread, "--text", text);
       const { status } = await control("wait", "--bot", bot.id, "--task", thread, "--timeout", "30");

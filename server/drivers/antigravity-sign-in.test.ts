@@ -3,7 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ensureDirs } from "../config.ts";
 import type { ProviderInstance } from "../contracts.ts";
@@ -30,7 +30,7 @@ import {
 import * as acp from "./antigravity-acp.ts";
 import { AntigravityAuthController } from "./antigravity-auth.ts";
 import * as runtimes from "./antigravity-runtime.ts";
-import { resolveAntigravityRuntime } from "./antigravity-runtime.ts";
+import { resolveAntigravityRuntime, type AntigravityRuntime } from "./antigravity-runtime.ts";
 import { AntigravityDriver, antigravitySignInError } from "./antigravity.ts";
 
 vi.mock("node:fs", async (importOriginal) => {
@@ -145,6 +145,14 @@ function pastExpiry() {
   return vi.spyOn(Date, "now").mockReturnValue(now + 5 * 60_000 + 1_000);
 }
 
+/** A sign-in its browser session accepted, which stores a token: the one way a token counts once an account has state. */
+function acceptSignIn(tokenPath: string, runtime: AntigravityRuntime, contents: unknown = { fixture: "a new sign-in" }): void {
+  const key = {};
+  acp.holdAntigravitySignIn(tokenPath, key);
+  writeFileSync(tokenPath, JSON.stringify(contents));
+  confirmAntigravitySignIn(tokenPath, {}, runtime, key);
+}
+
 function storeToken(instanceId: string): string {
   const token = antigravityTokenPath(instanceId);
   mkdirSync(dirname(token), { recursive: true });
@@ -161,6 +169,8 @@ async function create(instanceId: string, executable: string, environment: Recor
   instances.push(instance);
   return instance;
 }
+
+beforeEach(() => dropAntigravitySignInMemory());
 
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -198,8 +208,10 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     await recorder.until((event) => event.type === "turn.completed" && event.turnId === next.turnId);
     expect(recorder.events.at(-1)).toMatchObject({ type: "turn.completed", ok: false, stopReason: "auth_required" });
 
-    writeFileSync(token, JSON.stringify({ fixture: "a new sign-in" }));
+    writeFileSync(token, JSON.stringify({ fixture: "written by a runtime, no sign-in accepted" }));
     utimesSync(token, new Date(), new Date(Date.now() + 5_000));
+    expect((await instance.snapshot()).authenticated).toBe(false);
+    acceptSignIn(token, await resolveAntigravityRuntime(fake.executable));
     expect((await instance.snapshot()).authenticated).toBe(true);
   }, 60_000);
 
@@ -460,12 +472,12 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     return { fake, runtime, profile };
   }
 
-  it("keeps a refused token refused when it comes back after another token stood in its place", async () => {
+  it("keeps a refused token refused when it comes back, and counts no other token that stood in its place until a sign-in is accepted", async () => {
     const { runtime, profile } = await refusedProfile("refused-put-back");
     const aside = `${profile.tokenPath}.aside`;
     renameSync(profile.tokenPath, aside);
     writeFileSync(profile.tokenPath, JSON.stringify({ fixture: "another token" }));
-    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
     renameSync(aside, profile.tokenPath);
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
   });
@@ -564,7 +576,7 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
       return fd;
     });
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
-    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
   });
 
   it("does not read a token that changes while it is read", async () => {
@@ -572,13 +584,14 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     const runtime = await resolveAntigravityRuntime(fake.executable);
     const profile = await prepareAntigravityProfile({ instanceId: "token-written-during-check", runtime, baseDir: fake.directory });
     writeFileSync(profile.tokenPath, "{}");
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
     const growsAsRead = (...args: Parameters<typeof realReadSync>) => {
       appendFileSync(profile.tokenPath, " ");
       return realReadSync(...args);
     };
     vi.mocked(readSync).mockImplementationOnce(growsAsRead as typeof readSync);
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
-    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
   });
 
   it("keeps a stored sign-in confirmed without a token for the next provider when the provider that confirmed it goes away", async () => {
@@ -646,7 +659,8 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     resolver.mockResolvedValue(runtimeA);
     expect((await instance.snapshot()).authenticated).toBe(true);
     resolver.mockResolvedValue(runtimeB);
-    const token = storeToken(instance.instanceId);
+    const token = antigravityTokenPath(instance.instanceId);
+    acceptSignIn(token, runtimeB);
     expect((await instance.snapshot()).authenticated).toBe(true);
     rmSync(token);
     expect((await instance.snapshot()).authenticated).toBe(false);
@@ -666,8 +680,8 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     const runtimeB = await resolveAntigravityRuntime(b.executable);
     const instance = await create(`antigravity-refused-by-${byA ? "a" : "b"}`, a.executable);
     confirmAntigravitySignIn(antigravityTokenPath(instance.instanceId), {}, runtimeA);
-    // A token stored since lets the other runtime start too.
-    storeToken(instance.instanceId);
+    // A token a sign-in stored since lets the other runtime start too.
+    acceptSignIn(antigravityTokenPath(instance.instanceId), runtimeA);
     const refusing = byA ? runtimeA : runtimeB;
     const resolver = vi.spyOn(runtimes, "resolveAntigravityRuntime").mockResolvedValue(refusing);
     const spawned = vi.spyOn(procs, "spawnCli");
@@ -705,8 +719,8 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     const runtimeB = await resolveAntigravityRuntime(b.executable);
     const instance = await create("antigravity-overlapping-turns", a.executable);
     confirmAntigravitySignIn(antigravityTokenPath(instance.instanceId), {}, runtimeA);
-    // A token stored since lets the other runtime start too.
-    storeToken(instance.instanceId);
+    // A token a sign-in stored since lets the other runtime start too.
+    acceptSignIn(antigravityTokenPath(instance.instanceId), runtimeA);
     const resolver = vi.spyOn(runtimes, "resolveAntigravityRuntime").mockResolvedValue(runtimeA);
     const recorder = recordEvents(instance.adapter);
     const turnA = await instance.adapter.sendTurn({ threadId: "overlap-a", text: "hello", cwd: a.directory });
@@ -881,7 +895,7 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
   it.each([
     { when: "while no sign-in holds the profile", during: false },
     { when: "while a sign-in holds the profile", during: true },
-  ])("never removes a token that changed outside a sign-in's runtime $when, and counts it only when none held the profile", async ({ during }) => {
+  ])("never removes a token that changed outside a sign-in's runtime $when, and counts it only once a sign-in is accepted", async ({ during }) => {
     ensureDirs();
     const fake = fakeRuntime();
     const instanceId = `antigravity-refreshed-${during}`;
@@ -903,7 +917,7 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     await acp.antigravitySignInsStopped(tokenPath, 60_000);
     if (!during) refresh();
 
-    expect((await instance.snapshot()).authenticated).toBe(!during);
+    expect((await instance.snapshot()).authenticated).toBe(false);
     const again = sessions.start(instance, "browser-1");
     if (during) await expect(again).rejects.toMatchObject({ status: 409, message: SET_ASIDE });
     else expect(await again).toMatchObject({ phase: "succeeded" });
@@ -1005,7 +1019,7 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     const profileB = await prepareAntigravityProfile({ instanceId: "refused-elsewhere", runtime: runtimeB, baseDir: a.directory });
     expect(profileB.tokenPath).toBe(profileA.tokenPath);
     confirmAntigravitySignIn(profileA.tokenPath, {}, runtimeA);
-    writeFileSync(profileA.tokenPath, "{}");
+    acceptSignIn(profileA.tokenPath, runtimeA);
     expect(await antigravityProfileAuthenticated(profileB, runtimeB)).toBe(true);
 
     const refusing = byA ? { runtime: runtimeA, profile: profileA } : { runtime: runtimeB, profile: profileB };
@@ -1053,9 +1067,9 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     { replacement: "a sign-in that stores a new token", held: "session/set_config_option", stored: false, newToken: true, accepted: true },
     { replacement: "a sign-in that keeps the stored token as it was", held: "session/set_config_option", stored: true, newToken: false, accepted: true },
     { replacement: "a sign-in without a token, the refusal coming at session/new", held: "session/new", stored: false, newToken: false, accepted: true },
-    // No sign-in is accepted, so only the token's own stamp tells the new token from the one refused.
+    // No sign-in is accepted, so the token the runtime wrote again is not the accepted one.
     { replacement: "a token the runtime wrote again, with no sign-in accepted", held: "session/set_config_option", stored: true, newToken: true, accepted: false },
-  ] as const)("keeps $replacement accepted while a lookup begun before it reads a refusal", async ({ held, stored, newToken, accepted }) => {
+  ] as const)("reads $replacement as signed in only when accepted, while a lookup begun before it reads a refusal", async ({ held, stored, newToken, accepted }) => {
     const directory = mkdtempSync(join(tmpdir(), "seira-antigravity-held-"));
     scratch.push(directory);
     const fixture = refusesWhenReleased(directory, held);
@@ -1077,7 +1091,7 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
       expect((await lookup).options.map((option) => option.id)).toEqual(["gemini", "other"]);
       expect(existsSync(fixture.switchedAgain)).toBe(true);
     }
-    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(accepted);
     if (existsSync(profile.tokenPath)) {
       rmSync(profile.tokenPath);
       expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
