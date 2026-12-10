@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import type { ChildProcess } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -116,6 +116,7 @@ function refusedToken(instanceId: string, stored: Stored): string | undefined {
   if (!stored) return undefined;
   const token = storeToken(instanceId);
   noteAntigravitySignInRequired(token, undefined);
+  if (stored === "kept") writeFileSync(token, "{}", { mode: 0o600 });
   return stored === "rewritten" ? token : undefined;
 }
 
@@ -238,17 +239,16 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     writeFileSync(fake.executable, `#!/usr/bin/env node\nimport { readFileSync } from 'node:fs';\nprocess.env.FAKE_ACP_MODE = readFileSync(${JSON.stringify(mode)}, 'utf8');\nawait import(${JSON.stringify(pathToFileURL(FAKE_ACP).href)});\n`);
     const instanceId = "antigravity-signed-in-again";
     const token = storeToken(instanceId);
-    const stored = readFileSync(token, "utf8");
     const instance = await create(instanceId, fake.executable);
     const recorder = recordEvents(instance.adapter);
     const { turnId } = await instance.adapter.sendTurn({ threadId: "again", text: "hello", cwd: fake.directory });
     await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId);
+    expect(existsSync(token)).toBe(false);
     expect((await instance.snapshot()).authenticated).toBe(false);
     writeFileSync(mode, "happy");
     const signedIn = vi.fn();
     expect(await new ProviderAuthSessions({ signedIn }).start(instance, "browser-1")).toMatchObject({ phase: "succeeded" });
     expect(signedIn).toHaveBeenCalledExactlyOnceWith(instanceId);
-    expect(readFileSync(token, "utf8")).toBe(stored);
     expect((await instance.snapshot()).authenticated).toBe(true);
   }, 60_000);
 
@@ -473,12 +473,17 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
   }
 
   it("keeps a refused token refused when it comes back, and counts no other token that stood in its place until a sign-in is accepted", async () => {
-    const { runtime, profile } = await refusedProfile("refused-put-back");
+    const fake = fakeRuntime();
+    const runtime = await resolveAntigravityRuntime(fake.executable);
+    const profile = await prepareAntigravityProfile({ instanceId: "refused-put-back", runtime, baseDir: fake.directory });
+    writeFileSync(profile.tokenPath, "{}");
     const aside = `${profile.tokenPath}.aside`;
-    renameSync(profile.tokenPath, aside);
+    linkSync(profile.tokenPath, aside);
+    noteAntigravitySignInRequired(profile.tokenPath, runtime);
+    expect(existsSync(profile.tokenPath)).toBe(false);
     writeFileSync(profile.tokenPath, JSON.stringify({ fixture: "another token" }));
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
-    renameSync(aside, profile.tokenPath);
+    linkSync(aside, profile.tokenPath);
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
   });
 

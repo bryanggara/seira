@@ -1,4 +1,4 @@
-import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 /** What a restart must not forget about an account's Google sign-in. Token identities are the stamps of
@@ -100,6 +100,22 @@ export function writeSignInState(tokenPath: string, state: SignInState): boolean
     return true;
   } catch {
     try { rmSync(scratch, { force: true }); } catch {}
+    return false;
+  }
+}
+
+/** Takes the stored token out of use: removes it, then syncs its folder. Neither step needs free space. False when
+ * either step failed; a token that is already gone counts as removed. */
+export function removeStoredToken(tokenPath: string): boolean {
+  try {
+    try {
+      unlinkSync(tokenPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    syncDirectory(dirname(tokenPath));
+    return true;
+  } catch {
     return false;
   }
 }

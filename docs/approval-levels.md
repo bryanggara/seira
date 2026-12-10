@@ -291,6 +291,18 @@ level under another name, not a separate permission setting, applies at once
 like Full access, and covers every model in that Antigravity instance,
 including Gemini.
 
+Compatibility policy for Antigravity:
+
+- A bot set to Full access, also through the older instance setting, keeps
+  working as before.
+- A bot on Ask or Auto-accept edits, and a single turn set to either, stops
+  before the prompt. Seira never raises the level by itself.
+- A turn set to Full access on a bot that is on Ask runs only because the owner
+  chose it for that thread.
+- The level the owner chose is stored unchanged: no rewrite, no migration, and
+  no more permissive default.
+- This change does not touch the default level of a new bot.
+
 A new Antigravity bot starts on Auto, the default. Old Antigravity
 `auto` / `autoApprove` settings still behave as Ask and are displayed as Ask;
 they never become unrestricted access on upgrade. Switching back to Ask
