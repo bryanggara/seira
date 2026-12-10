@@ -308,7 +308,8 @@ Compatibility policy for Antigravity:
   verified (issue #1239).
 
 Antigravity sign-in after a restart: Seira marks each run as ended cleanly only
-at a graceful shutdown with no sign-out or refusal still waiting to be stored. If
+at the end of its orderly shutdown (the one the app uses to quit, restart and
+update), with no sign-out or refusal still waiting to be stored. If
 the process crashed or was killed, or the last write was refused, the next start
 treats every sign-in accepted before it as uncertain. Antigravity then shows the
 signed-out state until you sign in again. An install from before this state

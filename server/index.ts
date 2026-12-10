@@ -635,7 +635,7 @@ import { teamAdminSummary } from "./cloud-team-admin.ts"; import { createConnect
 import { createSetupImportRoutes, setupImportLocal } from "./routes/setup-import.ts"; import { createAiImportHost } from "./host/ai-import.ts"; import { importedMark } from "./store-imported.ts";
 import { createComputerRoutes } from "./routes/computers.ts";
 import { createStatusRoutes } from "./routes/status.ts";
-import { findAntigravityLeftovers, removeAntigravityLeftovers } from "./drivers/antigravity-temp.ts";
+import { findAntigravityLeftovers, removeAntigravityLeftovers } from "./drivers/antigravity-temp.ts"; import { finishAntigravityRun } from "./drivers/antigravity-sign-in-ledger.ts";
 import { createLiveRoutes } from "./routes/live.ts";
 import { createNotificationRoutes, notificationListedFor } from "./routes/notifications.ts";
 import { createAppUsageRoutes } from "./routes/app-usage.ts"; import { createTodayRoutes } from "./routes/today.ts"; import { createBoardRoutes } from "./routes/board.ts"; import { createBoardClosures } from "./board-closed.ts"; import { boardCloseAnswer } from "./host/board-close.ts"; import type { BoardSources } from "./board.ts"; import { createInboxRoutes } from "./routes/inbox.ts"; import { createSidebarSectionRoutes } from "./routes/sidebar-sections.ts"; import { createDepartmentFolderRoutes } from "./routes/department-folders.ts"; import { DepartmentFolders } from "./department-folders.ts"; import { createBotFolders } from "./bot-folders.ts"; import { DepartmentAccess } from "./department-access.ts"; import { createDepartmentAccessHost } from "./host/department-access-host.ts"; import { keyMakerMay, keyMakerRoster } from "./host/key-maker.ts"; import { readersFrom } from "./host/access-turns.ts"; import { createTurnReaders } from "./host/turn-readers.ts"; import { createBotAudience } from "./host/bot-audience.ts"; import { createDepartmentAccessRoutes } from "./routes/department-access.ts";
@@ -15278,7 +15278,7 @@ const gracefulShutdown = createGracefulShutdown({
     () => closeMessageSearch(),
   ],
   // Release only after the concurrent cleanup jobs settle, right before exit, so no new server overlaps a still-mutating old one.
-  exit: (code) => {
+  exit: (code, orderly) => {
     let finished = false;
     const finish = (exitCode: number) => {
       if (finished) return;
@@ -15290,6 +15290,8 @@ const gracefulShutdown = createGracefulShutdown({
         console.error("Session persistence failed during shutdown; account sign-in will be required again.");
         exitCode ||= 1;
       }
+      // The end of the orderly sequence, and only that, marks the Antigravity sign-in state of this run clean.
+      if (orderly && exitCode === 0) finishAntigravityRun();
       flushLaterSaves(); closeMessageDb();
       mcpOAuth.dispose();
       markEngineRunClean(); releaseDataDirLeaseAtExit(); // before the lease: the next server must not sweep this run

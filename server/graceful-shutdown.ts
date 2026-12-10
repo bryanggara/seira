@@ -1,6 +1,7 @@
 export interface GracefulShutdownOptions {
   cleanup: ReadonlyArray<() => void | Promise<void>>;
-  exit: (code: number) => void;
+  /** `orderly`: every cleanup job finished without failing before the deadline. */
+  exit: (code: number, orderly: boolean) => void;
   timeoutMs?: number;
 }
 
@@ -27,11 +28,11 @@ export function createGracefulShutdown({
       timer.unref?.();
     });
     const settled = Promise.allSettled(cleanup.map((job) => Promise.resolve().then(job)))
-      .then(() => undefined);
+      .then((results) => results.every((result) => result.status === "fulfilled"));
 
-    void Promise.race([settled, deadline]).finally(() => {
+    void Promise.race([settled, deadline.then(() => false)]).then((orderly) => {
       if (timer) clearTimeout(timer);
-      exit(code);
+      exit(code, orderly);
     });
   };
 }

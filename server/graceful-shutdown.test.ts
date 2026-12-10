@@ -28,7 +28,7 @@ describe("createGracefulShutdown", () => {
     await Promise.resolve();
     expect(exit).not.toHaveBeenCalled();
     finishProviders();
-    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0, true));
   });
 
   it("uses the deadline when cleanup is wedged", async () => {
@@ -44,9 +44,15 @@ describe("createGracefulShutdown", () => {
       await vi.advanceTimersByTimeAsync(49);
       expect(exit).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
-      expect(exit).toHaveBeenCalledWith(0);
+      expect(exit).toHaveBeenCalledWith(0, false);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("does not call the exit orderly when a cleanup job fails", async () => {
+    const exit = vi.fn();
+    createGracefulShutdown({ cleanup: [() => Promise.reject(new Error("failed")), () => undefined], exit, timeoutMs: 5_000 })();
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0, false));
   });
 });

@@ -91,15 +91,13 @@ function loadSignInState(tokenPath: string): void {
   if (stored.kind === "absent") {
     const token = tokenSnapshot(tokenPath);
     if (!token?.usable) return;
-    hookRunEnd();
-    acceptedTokens.set(tokenPath, token.stamp);
+      acceptedTokens.set(tokenPath, token.stamp);
     renewLease(tokenPath);
     return;
   }
   accountsWithState.add(tokenPath);
   const state = stored.kind === "stored" ? stored.state : null;
   if (!state) uncertainAccounts.add(tokenPath);
-  hookRunEnd();
   // Security: what an earlier run accepted is uncertain when that run did not end cleanly: it may have had a refusal or
   // a sign-out it could not store. Nothing accepted before this start is available until a new sign-in commits.
   const cutShort = state?.run != null && !state.run.clean;
@@ -261,19 +259,14 @@ function runPendingTransition(tokenPath: string): boolean {
   return true;
 }
 
-let runEndHooked = false;
-const hookRunEnd = () => {
-  if (runEndHooked) return;
-  runEndHooked = true;
-  process.on("exit", finishAntigravityRun);
-};
-
-/** A graceful shutdown: retries every pending transition, then marks this run clean in each account whose state it
- * wrote and that has nothing pending. A write that fails changes nothing, and the next start finds the run cut short. */
+/** The server calls this at the end of its orderly shutdown, after it stopped accepting turns and drained its drivers,
+ * and nowhere else: a process exit alone does not confirm one. It retries every pending transition, then marks this run
+ * clean in each account whose state it wrote and that has nothing pending. A write that fails changes nothing, and the
+ * next start finds the run cut short. */
 export function finishAntigravityRun(): void {
   retryAntigravityPendingTransitions();
-  for (const tokenPath of loadedStates) {
-    if (!accountsWithState.has(tokenPath) || pendingTransitions.has(tokenPath) || leaseFailed.has(tokenPath)) continue;
+  for (const tokenPath of accountsWithState) {
+    if (pendingTransitions.has(tokenPath) || leaseFailed.has(tokenPath)) continue;
     if (!existsSync(dirname(dirname(tokenPath)))) continue;
     persistSignInState(tokenPath, true);
   }
