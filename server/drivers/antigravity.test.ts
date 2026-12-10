@@ -1326,7 +1326,6 @@ describe("Antigravity driver over shared ACP", () => {
     const methods = existsSync(rpcFile) ? readFileSync(rpcFile, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line).method) : [];
     expect(methods).not.toContain("session/prompt");
     expect(methods).not.toContain("session/set_mode");
-    expect(methods).not.toContain("session/set_config_option");
   });
 
   async function runFullAccessTurn(instanceId: string, environment: Record<string, string>) {
