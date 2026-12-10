@@ -269,7 +269,7 @@ function ensureRetryTimer(): void {
 /** Retries every refusal and sign-out that did not finish on disk. Runs on a timer, when the account is used, and at a
  * graceful shutdown. */
 export function retryAntigravityPendingTransitions(): void {
-  for (const tokenPath of [...pendingTransitions.keys()]) runPendingTransition(tokenPath);
+  for (const tokenPath of pendingTransitions.keys()) runPendingTransition(tokenPath);
 }
 
 /** Nothing is available for an account whose start-up write failed or whose refusal or sign-out is not stored yet. */
