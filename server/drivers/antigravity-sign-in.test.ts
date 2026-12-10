@@ -483,6 +483,7 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
     expect(existsSync(profile.tokenPath)).toBe(false);
     writeFileSync(profile.tokenPath, JSON.stringify({ fixture: "another token" }));
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+    rmSync(profile.tokenPath);
     linkSync(aside, profile.tokenPath);
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
   });

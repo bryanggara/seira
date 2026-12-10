@@ -10,7 +10,6 @@ import {
   antigravityTokenPath,
   confirmAntigravitySignIn,
   dropAntigravitySignInMemory,
-  forgetAntigravitySignIn,
   holdAntigravitySignIn,
   noteAntigravitySignInRequired,
   removeAntigravitySignIn,
