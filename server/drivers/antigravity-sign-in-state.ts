@@ -10,6 +10,9 @@ export interface SignInState {
   unaccepted: string[];
   pending: { before: string | null } | null;
   confirmed: { runtime: string } | null;
+  /** The run of the process that wrote this state. `clean` is written only at a graceful shutdown with nothing pending.
+   * Missing in a state from before runs were recorded. */
+  run?: { epoch: string; clean: boolean } | null;
 }
 
 const stateFile = (tokenPath: string) => join(dirname(dirname(tokenPath)), "seira-sign-in.json");
@@ -47,13 +50,15 @@ export function readSignInState(tokenPath: string): StoredSignInState {
     const accepted = value?.accepted;
     const pending = value?.pending;
     const confirmed = value?.confirmed;
+    const run = value?.run ?? null;
+    if (run !== null && !(typeof run?.epoch === "string" && typeof run?.clean === "boolean")) return { kind: "untrusted" };
     if (!refused || !unaccepted) return { kind: "untrusted" };
     if (accepted !== null && typeof accepted !== "string") return { kind: "untrusted" };
     if (pending !== null && !(typeof pending?.before === "string" || pending?.before === null)) return { kind: "untrusted" };
     if (confirmed !== null && typeof confirmed?.runtime !== "string") return { kind: "untrusted" };
     return {
       kind: "stored",
-      state: { accepted, refused, unaccepted, pending: pending === null ? null : { before: pending.before }, confirmed: confirmed === null ? null : { runtime: confirmed.runtime } },
+      state: { accepted, refused, unaccepted, pending: pending === null ? null : { before: pending.before }, confirmed: confirmed === null ? null : { runtime: confirmed.runtime }, ...(run === null ? {} : { run: { epoch: run.epoch, clean: run.clean } }) },
     };
   } catch {
     return { kind: "untrusted" };

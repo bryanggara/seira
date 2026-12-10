@@ -10,6 +10,7 @@ import {
   antigravityTokenPath,
   confirmAntigravitySignIn,
   dropAntigravitySignInMemory,
+  finishAntigravityRun,
   holdAntigravitySignIn,
   noteAntigravitySignInRequired,
   removeAntigravitySignIn,
@@ -37,7 +38,11 @@ const scratch: string[] = [];
 
 const state = (overrides: Partial<SignInState> = {}): SignInState => ({ accepted: null, refused: [], unaccepted: [], pending: null, confirmed: null, ...overrides });
 const stateFileOf = (tokenPath: string) => join(dirname(dirname(tokenPath)), "seira-sign-in.json");
-const stored = (tokenPath: string) => JSON.parse(readFileSync(stateFileOf(tokenPath), "utf8")) as SignInState;
+const storedRaw = (tokenPath: string) => JSON.parse(readFileSync(stateFileOf(tokenPath), "utf8")) as SignInState;
+const stored = (tokenPath: string) => {
+  const { run: _run, ...rest } = storedRaw(tokenPath);
+  return rest as SignInState;
+};
 const errno = (code: string) => Object.assign(new Error(code), { code });
 
 function account(id: string) {
@@ -90,7 +95,13 @@ afterEach(async () => {
   while (scratch.length) await removeTempDir(scratch.pop()!);
 });
 
-const restart = () => dropAntigravitySignInMemory();
+/** A graceful restart: the run ends clean, then memory is gone. */
+const restart = () => {
+  finishAntigravityRun();
+  dropAntigravitySignInMemory();
+};
+/** A crash or a kill: memory is gone and nothing marks the run clean. */
+const crash = () => dropAntigravitySignInMemory();
 const recoverStorage = () => {
   vi.mocked(fs.openSync).mockReset().mockImplementation(real.openSync);
   vi.mocked(fs.writeSync).mockReset().mockImplementation(real.writeSync);
@@ -231,7 +242,7 @@ describe("the stored credential after a restart", () => {
     const { baseDir, tokenPath, profile, id } = account("unreadable");
     signIn(tokenPath);
     writeFileSync(stateFileOf(tokenPath), "{ torn");
-    restart();
+    crash();
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
     restart();
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
@@ -395,7 +406,7 @@ describe("an authentication transition that cannot be stored", () => {
       expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
     });
 
-    it("stays usable after a restart only when the disk refuses every change; the sign-out then reports failure", async () => {
+    it("is unavailable after a restart when the disk refuses every change, also when the exit cannot store anything; the sign-out reports failure", async () => {
       const handle = account(`${kind}-all-fail`);
       signIn(handle.tokenPath);
       const accepted = stored(handle.tokenPath).accepted;
@@ -405,9 +416,23 @@ describe("an authentication transition that cannot be stored", () => {
       expect(outcome).toBe(kind === "sign-out" ? "not done" : "done");
       expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
       expect(stored(handle.tokenPath).accepted).toBe(accepted);
+      finishAntigravityRun();
+      expect(storedRaw(handle.tokenPath).run?.clean).toBe(false);
+      recoverStorage();
+      crash();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+    });
+
+    it("completes the pending transition at a graceful exit once storage works, and the next start reads signed out", async () => {
+      const handle = account(`${kind}-exit-recovered`);
+      signIn(handle.tokenPath);
+      failTokenRemoval(handle.tokenPath);
+      failing("rename", "EROFS");
+      await transition(kind, handle);
       recoverStorage();
       restart();
-      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(true);
+      expect(stored(handle.tokenPath).accepted).toBeNull();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
     });
 
     it("clears both the token and the accepted record when every step works", async () => {
@@ -548,6 +573,61 @@ describe("an authentication transition that cannot be stored", () => {
       expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
       recoverStorage();
       expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+    });
+  });
+
+  describe("the run marker", () => {
+    it("keeps an accepted credential after a graceful exit with nothing pending", async () => {
+      const handle = account("run-clean");
+      signIn(handle.tokenPath);
+      restart();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(true);
+      expect(storedRaw(handle.tokenPath).run?.clean).toBe(false);
+    });
+
+    it("keeps a stored confirmation after a graceful exit with nothing pending", async () => {
+      const handle = account("run-clean-confirmed");
+      confirmWithoutToken(handle.tokenPath);
+      restart();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(true);
+    });
+
+    it("reads an accepted credential as unavailable after a crash, until a new sign-in commits", async () => {
+      const handle = account("run-crash");
+      signIn(handle.tokenPath);
+      crash();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+      signIn(handle.tokenPath, '{"again":true}');
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(true);
+      restart();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(true);
+    });
+
+    it("reads a stored confirmation as unavailable after a crash", async () => {
+      const handle = account("run-crash-confirmed");
+      confirmWithoutToken(handle.tokenPath);
+      crash();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+    });
+
+    it("keeps the run unclean when the final write is refused, and the next start reads unavailable", async () => {
+      const handle = account("run-final-write-refused");
+      signIn(handle.tokenPath);
+      failing("rename");
+      finishAntigravityRun();
+      recoverStorage();
+      crash();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+    });
+
+    it("keeps a legacy install with no state file usable after the first start", async () => {
+      const handle = account("run-legacy");
+      writeFileSync(handle.tokenPath, "{}");
+      expect(existsSync(stateFileOf(handle.tokenPath))).toBe(false);
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(true);
+      expect(storedRaw(handle.tokenPath).run).toMatchObject({ clean: false });
+      restart();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(true);
     });
   });
 });

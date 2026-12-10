@@ -307,6 +307,13 @@ Compatibility policy for Antigravity:
   raises the level. It does not run on Antigravity until restrictive modes are
   verified (issue #1239).
 
+Antigravity sign-in after a restart: Seira marks each run as ended cleanly only
+at a graceful shutdown with no sign-out or refusal still waiting to be stored. If
+the process crashed or was killed, or the last write was refused, the next start
+treats every sign-in accepted before it as uncertain. Antigravity then shows the
+signed-out state until you sign in again. An install from before this state
+existed keeps working at its first start.
+
 A new Antigravity bot starts on Auto, the default. Old Antigravity
 `auto` / `autoApprove` settings still behave as Ask and are displayed as Ask;
 they never become unrestricted access on upgrade. Switching back to Ask

@@ -20,6 +20,7 @@ import {
   antigravityTokenPath,
   confirmAntigravitySignIn,
   dropAntigravitySignInMemory,
+  finishAntigravityRun,
   forgetAntigravitySignIn,
   linuxCaBundle,
   noteAntigravitySignInRequired,
@@ -172,6 +173,11 @@ async function create(instanceId: string, executable: string, environment: Recor
 }
 
 beforeEach(() => dropAntigravitySignInMemory());
+/** A graceful restart of the server: the run ends clean, then memory is gone. */
+const restartServer = () => {
+  finishAntigravityRun();
+  dropAntigravitySignInMemory();
+};
 
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -494,20 +500,20 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
       const runtime = await resolveAntigravityRuntime(fake.executable);
       const profile = await prepareAntigravityProfile({ instanceId: "restart-stored", runtime, baseDir: fake.directory });
       writeFileSync(profile.tokenPath, "{}");
-      dropAntigravitySignInMemory();
+      restartServer();
       expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
 
       const key = {};
       acp.holdAntigravitySignIn(profile.tokenPath, key);
       writeFileSync(profile.tokenPath, JSON.stringify({ fixture: "a new sign-in" }));
       confirmAntigravitySignIn(profile.tokenPath, {}, runtime, key);
-      dropAntigravitySignInMemory();
+      restartServer();
       expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
     });
 
     it("keeps a refused token refused", async () => {
       const { runtime, profile } = await refusedProfile("restart-refused");
-      dropAntigravitySignInMemory();
+      restartServer();
       expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
     });
 
@@ -516,10 +522,10 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
       const runtime = await resolveAntigravityRuntime(fake.executable);
       const profile = await prepareAntigravityProfile({ instanceId: "restart-interrupted", runtime, baseDir: fake.directory });
       writeFileSync(profile.tokenPath, "{}");
-      dropAntigravitySignInMemory();
+      restartServer();
       acp.holdAntigravitySignIn(profile.tokenPath, {});
       writeFileSync(profile.tokenPath, JSON.stringify({ fixture: "written by the interrupted sign-in" }));
-      dropAntigravitySignInMemory();
+      restartServer();
       expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
       expect(() => acp.holdAntigravitySignIn(profile.tokenPath, {})).toThrowError(SET_ASIDE);
       await acp.removeAntigravitySignIn("restart-interrupted", fake.directory);
@@ -536,7 +542,7 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
       const profile = await prepareAntigravityProfile({ instanceId: "restart-unreadable", runtime, baseDir: fake.directory });
       writeFileSync(profile.tokenPath, "{}");
       writeFileSync(join(dirname(dirname(profile.tokenPath)), "seira-sign-in.json"), "not json");
-      dropAntigravitySignInMemory();
+      restartServer();
       expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
     });
 
@@ -548,7 +554,7 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
       expect(await new ProviderAuthSessions().start(first, "browser-1")).toMatchObject({ phase: "succeeded" });
       expect((await first.snapshot()).authenticated).toBe(true);
 
-      dropAntigravitySignInMemory();
+      restartServer();
       const second = await create(instanceId, executable);
       expect((await second.snapshot()).authenticated).toBe(true);
       await second.dispose();
@@ -557,14 +563,14 @@ describe("a sign-in the runtime asks for in the middle of a turn", () => {
       expect((await third.snapshot()).authenticated).toBe(true);
 
       await third.signOut!();
-      dropAntigravitySignInMemory();
+      restartServer();
       const fourth = await create(instanceId, executable);
       expect((await fourth.snapshot()).authenticated).toBe(false);
     }, 60_000);
 
     it("keeps a sign-in the browser never took unavailable", async () => {
       const { instance } = await confirmedNotRead("antigravity-restart-untaken", undefined, "rewritten");
-      dropAntigravitySignInMemory();
+      restartServer();
       const restarted = await create(instance.instanceId, fakeRuntime().executable);
       expect((await restarted.snapshot()).authenticated).toBe(false);
       await expect(new ProviderAuthSessions().start(restarted, "browser-1")).rejects.toMatchObject({ status: 409, message: SET_ASIDE });

@@ -1,4 +1,6 @@
-import { closeSync, constants, fstatSync, openSync, readSync, type Stats } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { closeSync, constants, existsSync, fstatSync, openSync, readSync, type Stats } from "node:fs";
+import { dirname } from "node:path";
 
 import { PublicError } from "../public-error.ts";
 import type { AntigravityRuntime } from "./antigravity-runtime.ts";
@@ -25,6 +27,9 @@ const leaseFailed = new Set<string>();
 type PendingTransition = { stamp: string | "any"; token: boolean; revoke: boolean };
 const pendingTransitions = new Map<string, PendingTransition>();
 const RETRY_MS = 60_000;
+/** Names this run in every state it writes. A state whose run never wrote `clean: true` was cut short: a crash, a kill, a
+ * refused final write or a transition still pending. */
+let runEpoch = randomUUID();
 let retryTimer: ReturnType<typeof setInterval> | undefined;
 const refuseToken = (tokenPath: string, stamp: string) => addStamp(refusedTokens, tokenPath, stamp);
 const usableTokenEntry = (info: Stats) => info.isFile() && info.size > 0 && info.size <= 1024 * 1024;
@@ -86,6 +91,7 @@ function loadSignInState(tokenPath: string): void {
   if (stored.kind === "absent") {
     const token = tokenSnapshot(tokenPath);
     if (!token?.usable) return;
+    hookRunEnd();
     acceptedTokens.set(tokenPath, token.stamp);
     renewLease(tokenPath);
     return;
@@ -93,11 +99,16 @@ function loadSignInState(tokenPath: string): void {
   accountsWithState.add(tokenPath);
   const state = stored.kind === "stored" ? stored.state : null;
   if (!state) uncertainAccounts.add(tokenPath);
+  hookRunEnd();
+  // Security: what an earlier run accepted is uncertain when that run did not end cleanly: it may have had a refusal or
+  // a sign-out it could not store. Nothing accepted before this start is available until a new sign-in commits.
+  const cutShort = state?.run != null && !state.run.clean;
+  if (cutShort) uncertainAccounts.add(tokenPath);
   const interrupted = state === null ? { before: null } : state.pending;
-  acceptedTokens.set(tokenPath, state?.accepted ?? null);
+  acceptedTokens.set(tokenPath, cutShort ? null : state?.accepted ?? null);
   for (const stamp of state?.refused ?? []) refuseToken(tokenPath, stamp);
   for (const stamp of state?.unaccepted ?? []) addStamp(unacceptedTokens, tokenPath, stamp);
-  if (state?.confirmed) confirmedSignIns.set(tokenPath, { owner: STORED_OWNER, runtime: state.confirmed.runtime });
+  if (state?.confirmed && !cutShort) confirmedSignIns.set(tokenPath, { owner: STORED_OWNER, runtime: state.confirmed.runtime });
   if (interrupted) {
     const stamp = currentTokenStamp(tokenPath);
     if (stamp !== null && stamp !== interrupted.before) addStamp(unacceptedTokens, tokenPath, stamp);
@@ -111,7 +122,7 @@ function renewLease(tokenPath: string): void {
   if (!persistSignInState(tokenPath)) leaseFailed.add(tokenPath);
 }
 
-function persistSignInState(tokenPath: string): boolean {
+function persistSignInState(tokenPath: string, clean = false): boolean {
   const held = signInsUnderWay.get(tokenPath);
   const confirmed = confirmedSignIns.get(tokenPath);
   accountsWithState.add(tokenPath);
@@ -121,6 +132,7 @@ function persistSignInState(tokenPath: string): boolean {
     unaccepted: [...(unacceptedTokens.get(tokenPath) ?? [])],
     pending: held ? { before: held.before } : null,
     confirmed: confirmed ? { runtime: confirmed.runtime } : null,
+    run: { epoch: runEpoch, clean },
   });
   if (saved) leaseFailed.delete(tokenPath);
   else console.warn("antigravity: could not store the sign-in state of an account");
@@ -135,6 +147,7 @@ export function dropAntigravitySignInMemory(): void {
   uncertainAccounts.clear();
   leaseFailed.clear();
   pendingTransitions.clear();
+  runEpoch = randomUUID();
   if (retryTimer) clearInterval(retryTimer);
   retryTimer = undefined;
 }
@@ -248,13 +261,25 @@ function runPendingTransition(tokenPath: string): boolean {
   return true;
 }
 
-let exitRetryHooked = false;
+let runEndHooked = false;
+const hookRunEnd = () => {
+  if (runEndHooked) return;
+  runEndHooked = true;
+  process.on("exit", finishAntigravityRun);
+};
+
+/** A graceful shutdown: retries every pending transition, then marks this run clean in each account whose state it
+ * wrote and that has nothing pending. A write that fails changes nothing, and the next start finds the run cut short. */
+export function finishAntigravityRun(): void {
+  retryAntigravityPendingTransitions();
+  for (const tokenPath of loadedStates) {
+    if (!accountsWithState.has(tokenPath) || pendingTransitions.has(tokenPath) || leaseFailed.has(tokenPath)) continue;
+    if (!existsSync(dirname(dirname(tokenPath)))) continue;
+    persistSignInState(tokenPath, true);
+  }
+}
 
 function ensureRetryTimer(): void {
-  if (!exitRetryHooked) {
-    exitRetryHooked = true;
-    process.on("exit", retryAntigravityPendingTransitions);
-  }
   if (retryTimer || !pendingTransitions.size) return;
   retryTimer = setInterval(() => {
     retryAntigravityPendingTransitions();
