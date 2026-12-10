@@ -421,6 +421,9 @@ describe("live frames for a member", () => {
       { kind: "app-trigger.attempt", botId: "pub", attempt: { triggerId: "app-flow-mixed" } },
       { kind: "app-trigger", botId: "hr", trigger: { id: "app-hr", botId: "hr" } },
       { kind: "app-trigger.attempt", botId: "pub", attempt: { triggerId: "app-unknown" } },
+      { kind: "whiteboard.changed", boardId: "b", threadId: "t-hr", boardSeq: 3 },
+      { kind: "whiteboard.claim", boardId: "b", threadId: "t-hr", botId: "pub", claim: null },
+      { kind: "whiteboard.deleted", boardId: "b", threadId: "t-room-mixed" },
       { kind: "future-kind", threadId: "t-hr" },
     ];
     for (const frame of hidden) expect(frameForMember(frame, ctx, seen()), JSON.stringify(frame)).toBeUndefined();
@@ -451,6 +454,10 @@ describe("live frames for a member", () => {
     expect(frameForMember(workflowRun, ctx, seen())).toBe(workflowRun);
     const deleted = { kind: "workflow.deleted", workflowId: "w" };
     expect(frameForMember(deleted, ctx, seen())).toBe(deleted);
+    for (const kind of ["whiteboard.changed", "whiteboard.claim", "whiteboard.deleted"]) {
+      const board = { kind, boardId: "b", threadId: "t-pub-2", seq: 3 };
+      expect(frameForMember(board, ctx, seen())).toBe(board);
+    }
     expect(frameForMember({ kind: "bot", bot: { id: "corp", visibility: { people: ["@example.test"] } } }, ctx, seen()))
       .toEqual({ kind: "bot", bot: { id: "corp" } });
   });

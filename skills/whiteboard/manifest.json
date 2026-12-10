@@ -1,0 +1,32 @@
+{
+  "id": "whiteboard",
+  "name": "Whiteboard",
+  "version": "1.0.0",
+  "description": "Draw a marker-style whiteboard with movable cards, arrows, red marks and handwritten notes.",
+  "defaultEnabled": true,
+  "triggerTerms": [
+    "whiteboard",
+    "white board",
+    "papan tulis",
+    "coret",
+    "sketsa",
+    "sketch of",
+    "sketch out",
+    "sketch the",
+    "sketch this",
+    "sketch a",
+    "sketch me",
+    "sketches",
+    "sketching",
+    "rough sketch",
+    "mind map",
+    "mindmap",
+    "peta pikiran",
+    "flowchart",
+    "diagram alur",
+    "customer journey",
+    "user journey",
+    "alur pelanggan"
+  ],
+  "requiredCapabilities": []
+}

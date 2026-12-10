@@ -188,8 +188,10 @@ export function CallTargetButton({
     setCallMode(next);
     start(next);
   };
+  const modeNow = useRef<() => CallMode | null>(() => null);
+  modeNow.current = () => (active || liveElsewhere || lineHeldElsewhere ? null : liveMode ? "live" : turnsReady ? "turns" : null);
   const answersPlusMenu = placement !== "panel";
-  useEffect(() => answersPlusMenu ? onCallStartRequest(targetId, (next) => requestedStart.current(next)) : undefined, [targetId, answersPlusMenu]);
+  useEffect(() => answersPlusMenu ? onCallStartRequest(targetId, (next) => requestedStart.current(next), () => modeNow.current()) : undefined, [targetId, answersPlusMenu]);
 
   const popoverOpen = helpOpen || menuOpen || startPrompt;
   useEffect(() => {

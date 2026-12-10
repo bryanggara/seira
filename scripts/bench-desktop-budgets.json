@@ -28,6 +28,18 @@
     { "metric": "/big/idle/chromeCpuPct/renderer", "max": 3, "kind": "time" },
     { "metric": "/server/bundleRssMb/at30s", "max": 300, "kind": "memory" },
     { "metric": "/big/serverMemoryMb/afterStartupRoutes/rss", "max": 500, "kind": "memory" },
-    { "metric": "/big/scroll/rendererRssMbAfter", "max": 600, "kind": "memory" }
+    { "metric": "/big/scroll/rendererRssMbAfter", "max": 600, "kind": "memory" },
+    { "metric": "/bundle/whiteboard/gzipKb", "max": 80, "kind": "count" },
+    { "metric": "/whiteboard/idle/pages/app/reactCommits", "max": 4, "kind": "count" },
+    { "metric": "/whiteboard/idle/pages/app/longTasks", "max": 0, "kind": "count" },
+    { "metric": "/whiteboard/idle/pages/app/timerCallbacksPerSec", "max": 0.5, "kind": "count" },
+    { "metric": "/whiteboard/pan4000/mountedMax", "max": 230, "kind": "count" },
+    { "metric": "/whiteboard/pan4000/reactCommits", "max": 60, "kind": "count" },
+    { "metric": "/whiteboard/idle/chromeCpuPct/renderer", "max": 3, "kind": "time" },
+    { "metric": "/whiteboard/pan4000/wheelHandlerMsP95", "max": 8, "kind": "time" },
+    { "metric": "/whiteboard/pan4000/frameMsP95", "max": 33, "kind": "time" },
+    { "metric": "/whiteboard/pan4000/atFit/frameMsP95", "max": 33, "kind": "time" },
+    { "metric": "/whiteboard/pan4000/atFit/longestTaskMs", "max": 200, "kind": "time" },
+    { "metric": "/whiteboard/pan4000/longestTaskMs", "max": 400, "kind": "time" }
   ]
 }

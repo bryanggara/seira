@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -626,24 +626,205 @@ describe("the owner's rhythm: learning switch", () => {
     expect(s.rhythm.view()!.firstActive).toBeDefined();
   });
 
-  it("starts with learning off from a file that is not JSON, and saves that at the first maintain", () => {
+  it.each(["not json", '{"version":2,"days":"x"}'])("keeps an invalid file during maintenance (%s)", (invalid) => {
     const s = setup();
-    writeFileSync(join(s.dir, RHYTHM_FILE), "not json");
+    const path = join(s.dir, RHYTHM_FILE);
+    writeFileSync(path, invalid);
     const again = setup({ dir: s.dir });
     expect(again.rhythm.learning()).toBe(false);
     expect(again.rhythm.view()).toMatchObject({ paused: true, pausedUnsaved: true });
     again.rhythm.maintain();
+    again.rhythm.flush();
+    expect(readFileSync(path, "utf8")).toBe(invalid);
+    expect(again.rhythm.setLearning(false)).toBe(true);
     expect(again.file()).toMatchObject({ paused: true });
     expect(again.rhythm.view()!.pausedUnsaved).toBeUndefined();
   });
 
-  it("starts with learning off from a file that fails the schema", () => {
+  it("keeps existing data after EACCES and reloads it before saving an explicit Off", () => {
     const s = setup();
-    writeFileSync(join(s.dir, RHYTHM_FILE), `${JSON.stringify({ version: 2, days: "x" })}\n`);
-    const again = setup({ dir: s.dir });
-    expect(again.rhythm.learning()).toBe(false);
-    again.rhythm.maintain();
-    expect(again.file()).toMatchObject({ paused: true });
+    writeOld(s.dir, ["2026-12-02"]);
+    const original = s.file();
+    let readable = false;
+    const rhythm = createOwnerRhythm({
+      dataDir: s.dir, now: s.now, enabled: () => true, timeZone: () => "UTC",
+      readFile: (path, encoding) => {
+        if (!readable) throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+        return readFileSync(path, encoding);
+      },
+    });
+    expect(rhythm.learning()).toBe(false);
+    expect(rhythm.view()).toMatchObject({ paused: true, pausedUnsaved: true });
+    rhythm.maintain();
+    rhythm.flush();
+    expect(rhythm.setLearning(false)).toBe(false);
+    expect(s.file()).toEqual(original);
+    readable = true;
+    expect(rhythm.setLearning(false)).toBe(true);
+    expect(s.file()).toEqual({ ...original, paused: true });
     expect(setup({ dir: s.dir }).rhythm.learning()).toBe(false);
+  });
+
+  const flaky = (dir: string, now: () => number) => {
+    const read = { ok: false };
+    const rhythm = createOwnerRhythm({
+      dataDir: dir, now, enabled: () => true, timeZone: () => "UTC",
+      readFile: (path, encoding) => {
+        if (!read.ok) throw Object.assign(new Error("input/output error"), { code: "EIO" });
+        return readFileSync(path, encoding);
+      },
+    });
+    return { rhythm, read };
+  };
+
+  it("restores the real data on undo after a startup read error, once the file recovers", () => {
+    const s = setup();
+    writeOld(s.dir, ["2026-12-02"]);
+    const original = s.file();
+    const { rhythm, read } = flaky(s.dir, s.now);
+    expect(rhythm.forget()).toBe(false);
+    expect(rhythm.restore()).toBe("none");
+    expect(s.file()).toEqual(original);
+    rhythm.decline("bot-a");
+    read.ok = true;
+    expect(rhythm.forget()).toBe(true);
+    expect(s.file().days).toEqual([]);
+    expect(s.file().declined).toContain("bot-a");
+    expect(rhythm.restore()).toBe("restored");
+    expect(s.file().days).toEqual(original.days);
+  });
+
+  it("moves an invalid file aside on forget and offers no undo for data that was never loaded", () => {
+    const s = setup();
+    const path = join(s.dir, RHYTHM_FILE);
+    writeFileSync(path, "not json");
+    const again = setup({ dir: s.dir });
+    expect(again.rhythm.forget()).toBe(true);
+    expect(again.rhythm.restorable()).toBe(false);
+    const asides = readdirSync(s.dir).filter((name) => name.startsWith(`${RHYTHM_FILE}.invalid`));
+    expect(asides).toHaveLength(1);
+    expect(readFileSync(join(s.dir, asides[0]!), "utf8")).toBe("not json");
+    expect(again.rhythm.restore()).toBe("none");
+    expect(again.file().days).toEqual([]);
+  });
+
+  it("never replaces an earlier invalid copy: both stay with their bytes", () => {
+    const s = setup();
+    const path = join(s.dir, RHYTHM_FILE);
+    const first = join(s.dir, `${RHYTHM_FILE}.invalid-${s.now()}`);
+    writeFileSync(first, "old copy");
+    writeFileSync(path, "new bad");
+    expect(setup({ dir: s.dir }).rhythm.forget()).toBe(true);
+    expect(readFileSync(first, "utf8")).toBe("old copy");
+    const copies = readdirSync(s.dir).filter((name) => name.startsWith(`${RHYTHM_FILE}.invalid`) && join(s.dir, name) !== first);
+    expect(copies.map((name) => readFileSync(join(s.dir, name), "utf8"))).toEqual(["new bad"]);
+  });
+
+  describe("when an invalid file cannot be set aside", () => {
+    const bad = (extra: Partial<Parameters<typeof createOwnerRhythm>[0]> = {}) => {
+      const s = setup();
+      const path = join(s.dir, RHYTHM_FILE);
+      writeFileSync(path, "bad bytes");
+      const held = join(s.dir, `${RHYTHM_FILE}.invalid-${s.now()}`);
+      writeFileSync(held, "held copy");
+      const rhythm = createOwnerRhythm({ dataDir: s.dir, now: s.now, enabled: () => true, timeZone: () => "UTC", ...extra });
+      const names = () => readdirSync(s.dir).filter((name) => name.includes(".invalid")).sort();
+      const check = () => {
+        expect(rhythm.forget()).toBe(false);
+        expect(rhythm.restorable()).toBe(false);
+        expect(rhythm.restore()).toBe("none");
+        expect(readFileSync(path, "utf8")).toBe("bad bytes");
+        expect(readFileSync(held, "utf8")).toBe("held copy");
+      };
+      return { s, path, held, names, check };
+    };
+
+    it("fails and changes nothing when no free copy name is left", () => {
+      const one = bad();
+      for (let attempt = 1; attempt < 100; attempt += 1) writeFileSync(`${one.held}-${attempt}`, `copy ${attempt}`);
+      const before = one.names();
+      one.check();
+      expect(one.names()).toEqual(before);
+      expect(readFileSync(`${one.held}-7`, "utf8")).toBe("copy 7");
+    });
+
+    it("fails and changes nothing when the hard link cannot be made", () => {
+      const one = bad({ linkFile: () => { throw Object.assign(new Error("not permitted"), { code: "EPERM" }); } });
+      one.check();
+      expect(one.names()).toEqual([`${RHYTHM_FILE}.invalid-${one.s.now()}`]);
+    });
+
+    it("fails, keeps the original and drops its own copy when the original cannot be removed", () => {
+      const one = bad({ removeFile: () => { throw Object.assign(new Error("busy"), { code: "EBUSY" }); } });
+      one.check();
+      expect(one.names()).toEqual([`${RHYTHM_FILE}.invalid-${one.s.now()}`]);
+    });
+  });
+
+  it("reports restorable only while a forget holds data", () => {
+    const s = setup();
+    writeOld(s.dir, ["2026-12-02"]);
+    const again = setup({ dir: s.dir });
+    expect(again.rhythm.restorable()).toBe(false);
+    again.rhythm.forget();
+    expect(again.rhythm.restorable()).toBe(true);
+    again.rhythm.restore();
+    expect(again.rhythm.restorable()).toBe(false);
+  });
+
+  it("leaves an unreadable file alone on forget and offers no undo", () => {
+    const s = setup();
+    writeOld(s.dir, ["2026-12-02"]);
+    const original = s.file();
+    const { rhythm } = flaky(s.dir, s.now);
+    expect(rhythm.forget()).toBe(false);
+    expect(rhythm.restore()).toBe("none");
+    expect(s.file()).toEqual(original);
+    expect(readdirSync(s.dir).some((name) => name.includes(".invalid"))).toBe(false);
+  });
+
+  it("still restores loaded data after a forget on a valid file", () => {
+    const s = setup();
+    writeOld(s.dir, ["2026-12-02"]);
+    const again = setup({ dir: s.dir });
+    expect(again.rhythm.forget()).toBe(true);
+    expect(again.file().days).toEqual([]);
+    expect(again.rhythm.restore()).toBe("restored");
+    expect(again.file().days.map((one) => one.day)).toEqual(["2026-12-02"]);
+  });
+
+  it("loads a file that recovers during maintenance, keeps learning off and applies the 60-day limit", () => {
+    const s = setup();
+    writeOld(s.dir, ["2026-01-01", "2026-12-02"]);
+    const { rhythm, read } = flaky(s.dir, s.now);
+    rhythm.maintain();
+    expect(s.file().days.map((one) => one.day)).toEqual(["2026-01-01", "2026-12-02"]);
+    read.ok = true;
+    rhythm.maintain();
+    expect(rhythm.learning()).toBe(false);
+    expect(s.file().days.map((one) => one.day)).toEqual(["2026-12-02"]);
+    expect(s.file()).toMatchObject({ paused: true });
+  });
+
+  it("never overwrites a file that stays invalid during maintenance", () => {
+    const s = setup();
+    const path = join(s.dir, RHYTHM_FILE);
+    writeFileSync(path, "not json");
+    const again = setup({ dir: s.dir });
+    again.rhythm.maintain();
+    again.rhythm.flush();
+    expect(readFileSync(path, "utf8")).toBe("not json");
+  });
+
+  it("loads the last saved choice after restarting before a failed Off can be retried", () => {
+    const failing = { on: false };
+    const s = setup({ failing });
+    s.rhythm.ping();
+    failing.on = true;
+    expect(s.rhythm.setLearning(false)).toBe(false);
+    expect(s.rhythm.view()).toMatchObject({ paused: true, pausedUnsaved: true });
+    const restarted = setup({ dir: s.dir });
+    expect(restarted.rhythm.learning()).toBe(true);
+    expect(restarted.rhythm.view()).not.toHaveProperty("pausedUnsaved");
   });
 });

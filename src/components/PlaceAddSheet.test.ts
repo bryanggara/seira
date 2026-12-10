@@ -101,3 +101,68 @@ it("the server view offers Install on my server only where the desktop bridge ex
   await act(async () => { link!.click(); });
   expect(document.querySelector('[data-server-install="form"]')).not.toBeNull();
 });
+
+const typeInto = async (input: HTMLInputElement, value: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const openConnect = async (probe: (address: string, code: string) => Promise<unknown>) => {
+  const openExternal = vi.fn(async () => true);
+  Object.assign((window as { ogb?: Record<string, unknown> }).ogb!, { openExternal });
+  (window as { ogb: { workspaces: { probe: unknown } } }).ogb.workspaces.probe = probe;
+  root = createRoot(host);
+  await act(async () => { root!.render(createElement(PlaceAddSheet, { choices: { cloud: false, link: true, address: false }, onClose: () => {} })); });
+  return openExternal;
+};
+const enterEmailCode = async (address: string) => {
+  await typeInto(document.querySelector<HTMLInputElement>("[data-own-server-link]")!, address);
+  await typeInto(document.querySelector<HTMLInputElement>("[data-own-server-code]")!, "1234 5678");
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+};
+
+it("an emailed code with an explicit https address opens that origin's sign-in page, never carrying the code", async () => {
+  const openExternal = await openConnect(async () => ({ outcome: "problem", problem: "emailCode" }));
+  await enterEmailCode("https://seira.example.com/pair?email=bob%40example.com");
+  const hint = document.querySelector("[data-connect-email-sign-in]")!;
+  expect(hint.textContent).toContain("in your browser");
+  await act(async () => { hint.querySelector("button")!.click(); });
+  expect(openExternal).toHaveBeenCalledWith("https://seira.example.com/pair?email=bob%40example.com");
+  expect(JSON.stringify(openExternal.mock.calls)).not.toMatch(/1234|5678/);
+});
+
+it("a 12-character pairing code shows no email sign-in hint and no button", async () => {
+  await openConnect(async () => ({ outcome: "problem", problem: "emailCode" }));
+  await typeInto(document.querySelector<HTMLInputElement>("[data-own-server-link]")!, "https://seira.example.com");
+  await typeInto(document.querySelector<HTMLInputElement>("[data-own-server-code]")!, "ABCD-EFGH-JKLM");
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(document.querySelector("[data-connect-email-sign-in]")).toBeNull();
+  expect(document.querySelector("[data-connect-email-sign-in] button")).toBeNull();
+});
+
+it("an emailed code with an explicit private http address keeps that origin; a public http address shows no button", async () => {
+  const openExternal = await openConnect(async () => ({ outcome: "problem", problem: "emailCode" }));
+  await enterEmailCode("http://192.168.1.20:8799");
+  await act(async () => { document.querySelector<HTMLButtonElement>("[data-connect-email-sign-in] button")!.click(); });
+  expect(openExternal).toHaveBeenCalledWith("http://192.168.1.20:8799/pair");
+  await typeInto(document.querySelector<HTMLInputElement>("[data-own-server-link]")!, "http://seira.example.com");
+  expect(document.querySelector("[data-connect-email-sign-in] button")).toBeNull();
+});
+
+it("an emailed code with an address without a scheme opens the origin the probe confirmed, and shows no button when none is confirmed", async () => {
+  const seen: string[][] = [];
+  const confirmed = await openConnect(async (address, code) => {
+    seen.push([address, code]);
+    return code ? { outcome: "problem", problem: "emailCode" } : { outcome: "found", origin: "http://192.168.1.20:8799", label: "x", version: null, transport: "private-http", code: null, credential: null };
+  });
+  await enterEmailCode("192.168.1.20:8799");
+  await act(async () => { document.querySelector<HTMLButtonElement>("[data-connect-email-sign-in] button")!.click(); });
+  expect(confirmed).toHaveBeenCalledWith("http://192.168.1.20:8799/pair");
+  expect(seen.some(([, code]) => code === "")).toBe(true);
+  await act(async () => root?.unmount()); root = null; document.body.innerHTML = ""; host = document.createElement("div"); document.body.append(host);
+  await openConnect(async (_address, code) => code ? { outcome: "problem", problem: "emailCode" } : { outcome: "problem", problem: "unreachable", host: "" });
+  await enterEmailCode("192.168.1.20:8799");
+  expect(document.querySelector("[data-connect-email-sign-in]")!.textContent).toContain("in your browser");
+  expect(document.querySelector("[data-connect-email-sign-in] button")).toBeNull();
+});

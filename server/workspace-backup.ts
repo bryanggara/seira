@@ -43,7 +43,7 @@ const EXCLUDED = new Set([
   // Slack messages a Cloud took from the Admin (team-slack.ts): this machine's own, of no use anywhere else.
   "team-slack-messages.json",
   "seira-server.lease", "box-create-requests.lock", "messages.db-wal", "messages.db-shm",
-  "runtime.db-wal", "runtime.db-shm", "workflows.db-wal", "workflows.db-shm",
+  "runtime.db-wal", "runtime.db-shm", "workflows.db-wal", "workflows.db-shm", "whiteboards.db-wal", "whiteboards.db-shm",
   "decider-log",
   "cloud-owner.json",
   "sync",
@@ -120,8 +120,8 @@ function preserved(name: string): boolean {
   const folded = name.toLowerCase();
   return excluded(folded) && !LIVE_DATABASE_SIDECARS.has(folded) && folded !== WAITS_FILE;
 }
-const SNAPSHOT_DATABASES: Record<string, string> = { "messages.db": "messages-snapshot.db", "runtime.db": "runtime-snapshot.db", "workflows.db": "workflows-snapshot.db" };
-const DATABASE_LABELS: Record<string, string> = { "messages.db": "message", "runtime.db": "runtime", "workflows.db": "workflow" };
+const SNAPSHOT_DATABASES: Record<string, string> = { "messages.db": "messages-snapshot.db", "runtime.db": "runtime-snapshot.db", "workflows.db": "workflows-snapshot.db", "whiteboards.db": "whiteboards-snapshot.db" };
+const DATABASE_LABELS: Record<string, string> = { "messages.db": "message", "runtime.db": "runtime", "workflows.db": "workflow", "whiteboards.db": "whiteboard" };
 const LIVE_DATABASE_SIDECARS = new Set(Object.keys(SNAPSHOT_DATABASES).flatMap((name) => [`${name}-wal`, `${name}-shm`]));
 function keptInPlace(name: string): boolean {
   return preserved(name) || name.toLowerCase() === "sessions.json.open";
@@ -314,9 +314,9 @@ export async function createWorkspaceBackupSnapshot(dataDir: string, options: Cr
       try { snapshotDb.exec("PRAGMA journal_mode = DELETE"); } finally { snapshotDb.close(); }
     }
     const teamPrivate = teamPrivateThreads({ starters: join(root, "thread-starters.json"), groups: join(root, "groups.json"), bots: join(root, "bots.json") });
-    const privacy = teamPrivate && { ...teamPrivate, attachments: teamPrivateAttachments(root, join(snapshot, SNAPSHOT_DATABASES["messages.db"]!), teamPrivate) };
+    const privacy = teamPrivate && { ...teamPrivate, attachments: teamPrivateAttachments(root, join(snapshot, SNAPSHOT_DATABASES["messages.db"]!), teamPrivate, join(snapshot, SNAPSHOT_DATABASES["whiteboards.db"]!)) };
     const snapshotOf = (name: string) => join(snapshot, SNAPSHOT_DATABASES[name]!);
-    const privateWorkflowRuns = privacy ? stripTeamPrivate({ messages: snapshotOf("messages.db"), runtime: snapshotOf("runtime.db"), workflows: snapshotOf("workflows.db") }, privacy) : new Set<string>();
+    const privateWorkflowRuns = privacy ? stripTeamPrivate({ messages: snapshotOf("messages.db"), runtime: snapshotOf("runtime.db"), workflows: snapshotOf("workflows.db"), whiteboards: snapshotOf("whiteboards.db") }, privacy) : new Set<string>();
     if (privacy) warnings.push(TEAM_PRIVATE_NOTE);
     // Pass 1. A roster is counted from the bytes this read saw; pass 2 proves the archive holds the same bytes.
     const hashed = (file: string, origin: string, path: string, scope: HashScope) => {

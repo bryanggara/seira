@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
-import { createGlanceWindow, glanceBounds, glancePlacement } from "./glance-window.mjs";
+import { createGlanceWindow, glanceBounds, glancePlacement, isGlanceWindow } from "./glance-window.mjs";
 
 function movableWindow({ platform = "win32", position = null, onMoved = () => {}, displays: list = null } = {}) {
   const wins = [];
@@ -330,4 +330,11 @@ test("a drop partly past a display's edge still snaps into its work area and sav
   assert.equal(h.end(-900, 500), true);
   assert.deepEqual(saved, [{ display: 1, side: "left", x: 8, end: "bottom", y: 492 }]);
   assert.deepEqual(win.box, { x: 8, y: 508, width: 200, height: 40 });
+});
+
+test("isGlanceWindow tells the visor from app windows, so a closed app window opens again on a Dock click", () => {
+  const { win } = movableWindow({ platform: "darwin" });
+  assert.equal(isGlanceWindow(win), true);
+  assert.equal(isGlanceWindow({}), false);
+  assert.equal(isGlanceWindow(null), false);
 });

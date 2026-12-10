@@ -17,8 +17,8 @@
 // while a Windows unpack is still growing.
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { lstat, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
@@ -31,6 +31,26 @@ import type { BoxRelay } from "../bot-box/relay.ts";
 import type { ModelCatalog } from "../contracts.ts";
 import type { ChildProcess } from "node:child_process";
 import type { AntigravityRuntime } from "./antigravity-runtime.ts";
+import { AntigravitySignOutNotSaved, antigravitySignInSeen, noteAntigravitySignInRequired, forgetAntigravitySignIn, signOutAntigravity, type AntigravitySignInSeen } from "./antigravity-sign-in-ledger.ts";
+export {
+  dropAntigravitySignInMemory,
+  antigravityRuntimeIdentity,
+  antigravitySignInSeen,
+  noteAntigravitySignInRequired,
+  antigravitySignInsStopped,
+  holdAntigravitySignIn,
+  watchAntigravitySignInRuntime,
+  watchAntigravityAccountRuntime,
+  releaseAntigravitySignIn,
+  confirmAntigravitySignIn,
+  forgetAntigravitySignIn,
+  adoptAntigravitySignIn,
+  retryAntigravityPendingTransitions,
+  finishAntigravityRun,
+  AntigravitySignOutNotSaved,
+  antigravityProfileAuthenticated,
+  type AntigravitySignInSeen,
+} from "./antigravity-sign-in-ledger.ts";
 import { acpVariantOption, surveyModelVariants } from "./acp/config-options.ts";
 import { StderrTail, exitDetail } from "./acp/exit-report.ts";
 import {
@@ -188,6 +208,7 @@ export function antigravityProfileDirectory(instanceId: string, baseDir = DATA_D
 /** A removed account's Google sign-in goes with its profile, so no refresh token outlives the account. Best effort:
  * the account is already gone from the config, and Windows refuses while a retiring process still holds a file. */
 export async function removeAntigravityProfile(instanceId: string, baseDir = DATA_DIR): Promise<void> {
+  forgetAntigravitySignIn(antigravityTokenPath(instanceId, baseDir));
   await rm(antigravityProfileDirectory(instanceId, baseDir), { recursive: true, force: true, maxRetries: 4, retryDelay: 250 })
     .catch((error) => {
       console.warn(`antigravity: could not remove a removed account's profile: ${error instanceof Error ? error.message : String(error)}`);
@@ -200,7 +221,8 @@ export function antigravityTokenPath(instanceId: string, baseDir = DATA_DIR): st
 
 /** Signing out forgets only this account's stored Google sign-in; its profile stays for the next sign-in. */
 export async function removeAntigravitySignIn(instanceId: string, baseDir = DATA_DIR): Promise<void> {
-  await rm(antigravityTokenPath(instanceId, baseDir), { force: true, maxRetries: 4, retryDelay: 250 });
+  const tokenPath = antigravityTokenPath(instanceId, baseDir);
+  if (!signOutAntigravity(tokenPath)) throw new AntigravitySignOutNotSaved();
 }
 
 /** The runtime asked for a Google sign-in although a token file is stored (a revoked or ineligible account). */
@@ -210,19 +232,14 @@ export class AntigravitySignInRequired extends Error {
   }
 }
 
-const refusedTokens = new Map<string, string>();
-const tokenStamp = (info: { mtimeMs: number; size: number; ino: number | bigint }) => `${info.mtimeMs}:${info.size}:${info.ino}`;
+const SIGN_IN_WORDS = /\bauthenticat|\bunauthenticated\b|\bsign(?:ed)?[ -]?in\b|\blog(?:ged)?[ -]?in\b|\bcredentials?\b/iu;
 
-/** The stored token no longer signs this account in. It counts as signed out until a sign-in succeeds or writes the
- * file again. */
-export function noteAntigravitySignInRequired(tokenPath: string): void {
-  try {
-    refusedTokens.set(tokenPath, tokenStamp(statSync(tokenPath)));
-  } catch {}
-}
-
-export function noteAntigravitySignedIn(tokenPath: string): void {
-  refusedTokens.delete(tokenPath);
+/** -32000 is ACP's `auth_required`, but an agent may reuse it for other failures; the text must agree. */
+export function antigravitySignInError(error: unknown): boolean {
+  const value = error as { code?: unknown; message?: unknown; data?: unknown } | null;
+  if (value?.code !== -32000) return false;
+  const data = typeof value.data === "string" ? value.data : value.data && typeof value.data === "object" ? JSON.stringify(value.data) : "";
+  return SIGN_IN_WORDS.test(`${typeof value.message === "string" ? value.message : ""} ${data.slice(0, 2_000)}`);
 }
 
 /** An isolated Google profile per instance; foreign Google credentials are stripped so the account
@@ -289,20 +306,6 @@ export async function prepareAntigravityProfile(input: {
     environment,
     ...(tempDirectory ? { tempDirectory } : {}),
   };
-}
-
-export async function antigravityProfileAuthenticated(profile: AntigravityProfile): Promise<boolean> {
-  try {
-    const info = await stat(profile.tokenPath);
-    if (!info.isFile() || info.size <= 0 || info.size > 1024 * 1024) return false;
-    await readFile(profile.tokenPath, { encoding: "utf8" });
-    const refused = refusedTokens.get(profile.tokenPath);
-    if (refused === tokenStamp(info)) return false;
-    if (refused !== undefined) refusedTokens.delete(profile.tokenPath);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 interface PendingRpc {
@@ -663,6 +666,11 @@ export function catalogFromAntigravityConfigOptions(
   };
 }
 
+export function antigravityOfferedModes(configOptions: unknown): string[] {
+  const mode = Array.isArray(configOptions) ? configOptions.find((option: any) => option?.id === "mode") : null;
+  return modelOptions(mode?.options).map((option) => option.id);
+}
+
 export async function probeAntigravityModels(input: {
   runtime: AntigravityRuntime;
   profile: AntigravityProfile;
@@ -676,6 +684,8 @@ export async function probeAntigravityModels(input: {
     if (milliseconds <= 0) throw new Error("Antigravity model discovery timed out.");
     return Math.min(milliseconds, STARTUP_TIMEOUT_MS);
   };
+  // Taken before the first request: a sign-in accepted while this lookup runs is not undone by what it reads.
+  const seen = antigravitySignInSeen(input.profile.tokenPath);
   const client = new AntigravityAcpClient(input.runtime, input.profile, input.cwd ?? input.profile.directory);
   try {
     const initialized = await client.initialize(remaining(), deadline);
@@ -689,7 +699,11 @@ export async function probeAntigravityModels(input: {
     if (!catalog) throw new Error("Antigravity did not return a model catalog for this Google account.");
     const budget = Math.min(VARIANT_SURVEY_MS, deadline - Date.now());
     if (budget <= 0) return catalog;
-    const surveyed = await surveyModelVariants((method, params) => client.request(method, params, budget), session, budget);
+    // The survey reads a refused request as a model it could not switch to: a refused sign-in has to be noted first.
+    const surveyed = await surveyModelVariants((method, params) => client.request(method, params, budget).catch((error: unknown) => {
+      noteIfSignInRefused(error, input.runtime, input.profile.tokenPath, seen);
+      throw error;
+    }), session, budget);
     return {
       ...catalog,
       options: catalog.options.map((option) => {
@@ -698,11 +712,16 @@ export async function probeAntigravityModels(input: {
       }),
     };
   } catch (error) {
-    if (error instanceof AntigravitySignInRequired) noteAntigravitySignInRequired(input.profile.tokenPath);
+    noteIfSignInRefused(error, input.runtime, input.profile.tokenPath, seen);
     throw error;
   } finally {
     client.close();
   }
+}
+
+/** A refused sign-in comes as ACP's `auth_required` or as a sign-in URL the runtime announced during a request. */
+function noteIfSignInRefused(error: unknown, runtime: AntigravityRuntime, tokenPath: string, seen: AntigravitySignInSeen): void {
+  if (error instanceof AntigravitySignInRequired || antigravitySignInError(error)) noteAntigravitySignInRequired(tokenPath, runtime, seen);
 }
 
 /** Whether runtimes that offer some models only to editors they know are told an editor's name. */

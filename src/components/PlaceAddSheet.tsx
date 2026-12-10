@@ -5,11 +5,12 @@ import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type React
 import { Building2, Cloud, Laptop, Loader2, Server, UserRound, X } from "lucide-react";
 import type { CloudSwatch } from "../../electron/cloud-list.mjs";
 import type { RailAddChoices, RailPlace } from "../../electron/cloud-rail.mjs";
-import { EXAMPLE_ADDRESS, parseServerInput } from "../../electron/server-address.mjs";
+import { EXAMPLE_ADDRESS, emailSignInUrl, parseServerInput } from "../../electron/server-address.mjs";
 import { CONNECT_PROBLEM_KEYS, type ServerProbe, type ServerProbeProblem } from "../../electron/server-probe.mjs";
 import { track } from "@/lib/analytics";
 import { cn } from "@/lib/cn";
 import { CLOUD_LIST_NAME_LIMIT, CLOUD_SWATCH_ORDER, SWATCH_COLOR, swatchFill } from "@/lib/cloud-extra";
+import { openExternalLink } from "@/lib/app-links";
 import { useCopyFeedback } from "@/lib/copy-text";
 import { productName } from "@/lib/brand";
 import { t } from "@/lib/i18n";
@@ -108,6 +109,18 @@ export function OwnServerLink({ onBack, onConnected, connect = null, start = nul
     }
   };
   const shownProblem = failure ?? (probe?.outcome === "problem" && probe.problem !== "empty" ? problemText(probe.problem, probe.host) : null);
+  const emailCodeTyped = parsed.ok === false && parsed.problem === "emailCode";
+  const [confirmedOrigin, setConfirmedOrigin] = useState<string | null>(null);
+  useEffect(() => {
+    setConfirmedOrigin(null);
+    if (!canProbe || !emailCodeTyped || !address.trim()) return;
+    let current = true;
+    void workspaces!.probe!(address, "")
+      .then((result) => { if (current && result.outcome === "found") setConfirmedOrigin(result.origin); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [address, emailCodeTyped, canProbe, workspaces]);
+  const emailPage = emailCodeTyped ? emailSignInUrl(address, confirmedOrigin) : null;
   const codeOnlyHint = movedCode && !address.trim();
   return <form data-place-add={connect ? "connect-server" : "own-server"} onSubmit={(event) => void submit(event)} className="flex flex-col gap-4 px-[30px] pb-[26px] pt-7">
     {onBack && <div><BackLink label={t("rail.back")} onClick={onBack} /></div>}
@@ -129,6 +142,9 @@ export function OwnServerLink({ onBack, onConnected, connect = null, start = nul
       <span className="flex flex-col gap-1 text-[12px] font-normal text-ink-secondary">{t("connect.noCode")}<CommandLine command={PAIR_COMMAND} /></span>
     </label>}
     {shownProblem && <p role="alert" data-connect-problem className="text-[13px] text-danger">{shownProblem}</p>}
+    {emailCodeTyped && address.trim() && <p data-connect-email-sign-in className="flex flex-col items-start gap-1 text-[13px] text-ink-secondary">{t("connect.emailSignInHint")}
+      {emailPage && <button type="button" onClick={() => void openExternalLink(emailPage)} className={LINK}>{t("connect.emailSignIn")}</button>}
+    </p>}
     {canProbe && probing && !found && !shownProblem && <p data-connect-checking className="inline-flex items-center gap-1.5 text-[13px] text-ink-secondary">
       <Loader2 size={13} className="animate-spin" aria-hidden="true" />{t("connect.checking")}
     </p>}

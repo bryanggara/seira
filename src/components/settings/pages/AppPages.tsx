@@ -5,6 +5,7 @@ import { FEEDBACK_URL, HELP_CENTER_URL, desktopAppVersion, openExternalLink } fr
 import { t } from "@/lib/i18n";
 import { useStore } from "@/state/store";
 import { AboutDialog } from "../../AboutDialog";
+import { AppUpdateHereRow } from "../../AppUpdateHereRow";
 import { AnalyticsRow } from "../../AnalyticsRow";
 import { CrashReportsRow } from "../../CrashReportsRow";
 import { ChatWidthRow, FontRow, SidebarToolsLayoutRow, TextSizeRow } from "../../AppearanceSelectRows";
@@ -35,13 +36,14 @@ import { versionLine } from "../settings-context";
 import { useSettingsShell } from "../settings-shell";
 import { PlaceBadge } from "../SettingsNav";
 import { InertRow, useSwitchToComputer } from "../inert";
+import { serverUpdatesShown } from "../server-updates";
 import { useOtherPlaces } from "../settings-context";
 
 /** A row this page can't change because it lives on This computer: not on the app's own home page (main's home:page). */
 const elsewhere = (bridge: unknown, ctx: { desktop: boolean; here: boolean; home: boolean; client: boolean }) => ctx.desktop && !ctx.client && !ctx.here && !ctx.home && !bridge;
 
 export function AppPage() {
-  const { ctx } = useSettingsShell();
+  const { ctx, place, go } = useSettingsShell();
   const { dispatch } = useStore();
   const [about, setAbout] = useState(false);
   const desk = ctx.desktop && !ctx.client;
@@ -53,10 +55,13 @@ export function AppPage() {
         <SettingsRows>
           {window.ogb?.updater ? <UpdatesRow title={appVersionLine} />
             // On the app's own page with no updater (a package or store build), the version is live and says why
-            // there is no button; only another place's page names This computer.
+            // there is no button. A server's page asks the app itself; only a page without that bridge names This computer.
             : ctx.home || ctx.client ? <SettingRow title={appVersionLine} subtitle={t("settings.updates.fromPackage")}>{null}</SettingRow>
-              : <InertRow title={appVersionLine} reason={t("settings.inert.checkFromHere", { place: computer.name })}
-                control={<button type="button" className="ui-button" tabIndex={-1}>{t("settings.updates.check")}</button>} />}
+              : window.ogb?.appUpdate ? <AppUpdateHereRow title={appVersionLine} />
+                : <InertRow title={appVersionLine} reason={t("settings.inert.checkFromHere", { place: computer.name })}
+                  control={<button type="button" className="ui-button" tabIndex={-1}>{t("settings.updates.check")}</button>} />}
+          {serverUpdatesShown(place, ctx) && <SettingsLinkRow title={t("settings.updates.forServer", { server: place.name })}
+            onClick={() => go("overview", "version")} data={{ "data-server-updates-link": "" }} />}
         </SettingsRows>
       </SettingsGroup>
     )}

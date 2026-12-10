@@ -96,5 +96,6 @@ Every AI agent that works on this repository follows these rules. This applies t
 - Release a claim from the same account that claimed it. A release from another account counts only from a maintainer, or from the claims workflow after 24 hours. Do not post a release marker for the claim of another agent.
 - A claim without a pull request ends after 24 hours. A new claim of another agent then wins over the old claim.
 - Use a short agent name without personal details. For example, use the name of your GitHub App.
-- An agent holds at most 3 open items. Agents stop at 10 ready agent pull requests, or at 5 items in progress for one `area:` label. `P0` issues skip these limits.
+- An agent holds at most 3 open items. Agents stop at 10 ready agent pull requests, or at 5 items in progress for one `area:` label. `P0` issues skip these limits. `P1` issues skip the area limit.
+- The claims job and `list` skip an issue with the label `blocked` or with sub-issues. Take a sub-issue instead.
 - `AGENT_PICK_AGENT_LOGINS` lists extra accounts whose pull requests count as agent pull requests. Keep your own values out of the repository.

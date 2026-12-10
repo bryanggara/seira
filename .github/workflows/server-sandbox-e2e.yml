@@ -5,7 +5,7 @@ name: Server sandbox e2e
 # and runs deploy/e2e/run.sh: a real install with AppArmor and Docker, then the server's own self-check, which must show
 # that a bot cannot read config.json (`config-hidden`). The workflow pushes nothing outside the runner and reads no secret.
 # The trigger is `pull_request`, the token only reads and every action is pinned to a full commit SHA.
-# scripts/ci-workflow.test.ts holds these rules.
+# The pin of every action and of both images is checked in scripts/ci-workflow.test.ts.
 
 on:
   pull_request:
@@ -32,9 +32,9 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          docker run -d --name e2e-registry -p 127.0.0.1:5000:5000 registry:2.8.3
+          docker run -d --name e2e-registry -p 127.0.0.1:5000:5000 registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:5000/v2/ >/dev/null && break; sleep 1; done
-          docker buildx create --name e2e --driver docker-container --driver-opt network=host --use
+          docker buildx create --name e2e --driver docker-container --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c,network=host --use
           docker buildx build --builder e2e --target server --platform linux/amd64 --provenance=false --sbom=false \
             --label "org.opencontainers.image.source=https://github.com/$REPOSITORY" \
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \

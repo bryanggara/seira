@@ -11,7 +11,7 @@ import type { Message } from "./store.ts";
 import type { UsageTrigger } from "./usage-ledger.ts";
 import { ensureMemoryIndex } from "./message-db-memory-index.ts";
 import { cjkSearchText, cjkTokenParts, ensureSearchIndex, ftsPhrase, hasCjk, withoutSearchMarks } from "./cjk-search.ts";
-import { attentionSelect } from "./message-db-attention.ts";
+import { attachmentCarried, attentionSelect } from "./message-db-attention.ts";
 import { MessageSearchWorker } from "./message-search-worker.ts";
 import { searchMessagesInDatabase, type SearchHit } from "./message-search-query.ts";
 import type { Notification, NotificationLogEntry } from "../shared/notification.ts";
@@ -686,9 +686,9 @@ export function liveAppRows(limit = 100): Array<{ threadId: string; messageId: s
 
 export function threadsReferencing(fragment: string): string[] {
   if (!fragment) return [];
-  const rows = db().prepare("SELECT DISTINCT thread_id FROM messages WHERE instr(json, ?) > 0").all(fragment) as Array<{ thread_id: string }>;
-  return rows.map((row) => row.thread_id);
+  return (db().prepare("SELECT DISTINCT thread_id FROM messages WHERE instr(json, ?) > 0").all(fragment) as Array<{ thread_id: string }>).map((row) => row.thread_id);
 }
+export const threadCarriesAttachment = (threadId: string, name: string): boolean => attachmentCarried(db(), threadId, name);
 
 export function searchMessages(query: string, limit = 40, threadId?: string): SearchHit[] {
   return searchMessagesInDatabase(db(), query, limit, threadId);

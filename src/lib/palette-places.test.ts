@@ -13,7 +13,7 @@ import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
 
 const goTo = (items: readonly GoToItem[], query: string) =>
-  buildPaletteSections({ query, bots: [], groups: [], goTo: items, messageHits: [], recent: [], onScreenThread: null }).find((section) => section.id === "goto")?.rows.map((row) => row.id) ?? [];
+  buildPaletteSections({ query, bots: [], groups: [], actions: [], boards: [], boardWords: [], goTo: items, messageHits: [], recent: [], onScreenThread: null }).find((section) => section.id === "goto")?.rows.map((row) => row.id) ?? [];
 
 const BROWSER_ADMIN = fullContext({ desktop: false, here: false, home: false, cloud: true, plan: false, organization: true, installations: true, skills: true });
 

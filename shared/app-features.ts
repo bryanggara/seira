@@ -83,6 +83,13 @@ export const APP_FEATURES: readonly AppFeature[] = [
     automationViews: ["workflows"],
   },
   {
+    id: "whiteboard",
+    name: "Whiteboard",
+    place: "The + button of the message box, then Whiteboard (Advanced mode: the board button next to the + button); a Whiteboard card in the chat; the Library tab of a bot's panel; Open whiteboard in the search box (Ctrl or Cmd + K)",
+    does: "A shared drawing board of one chat: stickies, shapes, arrows, text, pen lines, frames, images and tables. The person and the bot draw on it together. Each bot change shows as a card in the chat with Undo.",
+    tools: ["whiteboard"],
+  },
+  {
     id: "waits",
     name: "Waits",
     place: "in the chat where the bot set the wait",

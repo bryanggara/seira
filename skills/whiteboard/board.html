@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whiteboard</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; font-family: system-ui, sans-serif; }
+#stage { position: fixed; inset: 0; touch-action: none; cursor: grab; }
+#stage.drag { cursor: grabbing; }
+#board { width: 100%; height: 100%; display: block; }
+[data-id] { cursor: move; }
+.bar { position: fixed; top: 16px; right: 16px; display: flex; gap: 10px; z-index: 2; }
+.bar button { min-width: 44px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 14px; font: 700 15px system-ui, sans-serif; cursor: pointer; }
+#save { background: var(--brand); color: var(--onBrand); }
+#reset { background: var(--surface); color: var(--ink); }
+.hint { position: fixed; left: 16px; bottom: 14px; font: 13px system-ui, sans-serif; color: var(--muted); z-index: 2; pointer-events: none; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/roughjs@4.6.6/bundled/rough.js" integrity="sha384-1NLkwxMO2sOqcq7rQkFBhIAUJtbt8ziLxhVKVgKfFGMEU8pF+GEq5LVogviveup6" crossorigin="anonymous"></script>
+</head>
+<body>
+<div id="stage"><svg id="board" xmlns="http://www.w3.org/2000/svg"><g id="world"></g></svg></div>
+<div class="bar"><button id="reset" type="button">Reset</button><button id="save" type="button">Simpan PNG</button></div>
+<p class="hint">Seret kartu untuk memindahkan. Seret area kosong untuk menggeser. Gulir untuk zoom.</p>
+
+<script id="board-data" type="application/json">
+{
+  "title": "Alur pelanggan: dari iklan sampai berlangganan",
+  "brand": {
+    "colors": {
+      "ink": "#24170F", "muted": "#7A6555", "paper": "#F6EFE3", "surface": "#EBDDC7",
+      "brand": "#2F5E4C", "brandSoft": "#D6E5DA", "accent": "#E8A33D", "alert": "#B8402F", "onBrand": "#FFFFFF"
+    },
+    "fonts": { "heading": "Fraunces", "body": "Plus Jakarta Sans", "hand": "Caveat" }
+  },
+  "elements": [
+    { "id": "s1", "kind": "box", "n": 1, "text": "Lihat iklan", "sub": "Reels di Instagram", "color": "surface" },
+    { "id": "s2", "kind": "box", "n": 2, "text": "Buka profil", "sub": "Cek menu dan harga", "color": "surface" },
+    { "id": "s3", "kind": "box", "n": 3, "text": "Unduh aplikasi", "sub": "Dari tautan di bio", "color": "surface" },
+    { "id": "s4", "kind": "box", "n": 4, "text": "Daftar akun", "sub": "Nomor HP dan kode OTP", "color": "surface" },
+    { "id": "s5", "kind": "box", "n": 5, "text": "Pilih paket", "sub": "Bulanan, 30 cup", "color": "brandSoft" },
+    { "id": "s6", "kind": "box", "n": 6, "text": "Bayar QRIS", "sub": "Langganan aktif", "color": "brandSoft" },
+    { "kind": "arrow", "from": "s1", "to": "s2" },
+    { "kind": "arrow", "from": "s2", "to": "s3" },
+    { "kind": "arrow", "from": "s3", "to": "s4" },
+    { "kind": "arrow", "from": "s4", "to": "s5" },
+    { "kind": "arrow", "from": "s5", "to": "s6" },
+    { "kind": "mark", "target": "s3" },
+    { "kind": "mark", "target": "s4" },
+    { "kind": "mark", "target": "s6" },
+    { "kind": "note", "target": "s3", "text": "Banyak yang berhenti di sini: harus pindah ke toko aplikasi", "dx": -30, "dy": -190 },
+    { "kind": "note", "target": "s4", "text": "Kode OTP datang lambat, pelanggan lupa kembali", "dx": 10, "dy": 195 },
+    { "kind": "note", "target": "s6", "text": "Kode QRIS cepat kedaluwarsa", "dx": 10, "dy": -185 },
+    { "kind": "sticky", "id": "idea", "text": "Ide: ajak teman, dapat 3 cup gratis", "color": "accent" },
+    { "kind": "sticky", "id": "metric", "text": "Ukur: berapa persen yang selesai daftar?", "color": "brandSoft" },
+    { "kind": "sketch", "id": "cup", "x": 1560, "y": 600, "w": 130, "h": 130, "paths": ["M20 38 L26 80 Q50 90 74 80 L80 38 Z", "M80 46 Q98 46 94 64 Q90 74 76 70", "M36 30 Q30 18 38 10", "M52 30 Q46 18 54 8", "M66 30 Q60 18 68 10"], "color": "brand" },
+    { "kind": "sketch", "id": "star", "w": 110, "h": 110, "paths": ["M50 8 L60 38 L92 40 L66 58 L76 90 L50 72 L24 90 L34 58 L8 40 L40 38 Z"], "color": "accent" }
+  ]
+}
+</script>
+
+<script>
+(function () {
+  "use strict";
+  var data = JSON.parse(document.getElementById("board-data").textContent);
+  var brand = data.brand || {};
+  var C = Object.assign({ ink: "#24170F", muted: "#7A6555", paper: "#F6EFE3", surface: "#EBDDC7", brand: "#2F5E4C", brandSoft: "#D6E5DA", accent: "#E8A33D", alert: "#B8402F", onBrand: "#FFFFFF" }, brand.colors);
+  var F = Object.assign({ heading: "Fraunces", body: "Plus Jakarta Sans", hand: "Caveat" }, brand.fonts);
+  var NS = "http://www.w3.org/2000/svg";
+  var root = document.documentElement.style;
+  Object.keys(C).forEach(function (key) { root.setProperty("--" + key, C[key]); });
+  document.body.style.background = C.paper;
+
+  var families = [F.hand, F.heading].filter(function (f, i, a) { return f && a.indexOf(f) === i; });
+  var link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = "https://fonts.googleapis.com/css2?" + families.map(function (f) { return "family=" + encodeURIComponent(f).replace(/%20/g, "+") + ":wght@400;700"; }).join("&") + "&display=swap";
+  var linked = new Promise(function (resolve) { link.onload = link.onerror = resolve; });
+  document.head.appendChild(link);
+
+  var svg = document.getElementById("board");
+  var stage = document.getElementById("stage");
+  var world = document.getElementById("world");
+  var rc = rough.svg(svg);
+  var measure = document.createElement("canvas").getContext("2d");
+  var KEY = "seira-board:" + (data.title || "");
+  var saved = { pos: {}, view: null };
+  try { saved = Object.assign(saved, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
+  function persist() {
+    try {
+      var pos = {};
+      els.forEach(function (el) { if (el.kind !== "arrow" && el.kind !== "mark") pos[el.id] = { x: el.x, y: el.y, dx: el.dx, dy: el.dy }; });
+      localStorage.setItem(KEY, JSON.stringify({ pos: pos, view: view }));
+    } catch (e) {}
+  }
+
+  var els = data.elements.map(function (el, i) { return Object.assign({ id: "e" + i }, el); });
+  var byId = {};
+  els.forEach(function (el) { byId[el.id] = el; });
+  var view = { tx: 0, ty: 0, k: 1 };
+  var texts = [];
+  var ext;
+
+  function hash(str) { var h = 7; for (var i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0; return h; }
+  function font(size, weight, family) { return weight + " " + size + 'px "' + (family || F.hand) + '", cursive'; }
+  function wrap(text, size, weight, maxW, family) {
+    measure.font = font(size, weight, family);
+    var lines = [];
+    String(text).split("\n").forEach(function (para) {
+      var line = "";
+      para.split(/\s+/).filter(Boolean).forEach(function (word) {
+        var next = line ? line + " " + word : word;
+        if (measure.measureText(next).width > maxW && line) { lines.push(line); line = word; } else line = next;
+      });
+      lines.push(line);
+    });
+    return lines;
+  }
+  function widest(lines, size, weight, family) {
+    measure.font = font(size, weight, family);
+    return Math.max.apply(null, lines.map(function (l) { return measure.measureText(l).width; }).concat([0]));
+  }
+  function el$(name, attrs, parent) {
+    var node = document.createElementNS(NS, name);
+    Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+  function grow(x, y, w, h) {
+    ext.x0 = Math.min(ext.x0, x); ext.y0 = Math.min(ext.y0, y);
+    ext.x1 = Math.max(ext.x1, x + w); ext.y1 = Math.max(ext.y1, y + h);
+  }
+  function put(parent, str, x, y, o) {
+    var item = { str: str, x: x, y: y, size: o.size, weight: o.weight || 400, color: o.color, anchor: o.anchor || "start", family: o.family || F.hand, rot: o.rot || 0, cx: o.cx || 0, cy: o.cy || 0 };
+    texts.push(item);
+    var node = el$("text", { x: x, y: y, "font-size": o.size, "font-weight": item.weight, fill: o.color, "text-anchor": item.anchor, "font-family": '"' + item.family + '", cursive' }, parent);
+    if (item.rot && !o.exportOnly) node.setAttribute("transform", "rotate(" + item.rot + " " + item.cx + " " + item.cy + ")");
+    node.textContent = str;
+  }
+  function color(name, fallback) { return C[name] || name || fallback; }
+
+  function size() {
+    els.forEach(function (el) {
+      if (el.kind === "box") {
+        el.w = el.w || 210;
+        var t = wrap(el.text || "", 32, 700, el.w - 40);
+        var s = el.sub ? wrap(el.sub, 25, 400, el.w - 40) : [];
+        el.lines = { t: t, s: s };
+        el.h = Math.max(el.h || 130, 56 + t.length * 34 + s.length * 28);
+      } else if (el.kind === "sticky") {
+        el.w = el.w || 200;
+        el.lines = { t: wrap(el.text || "", 28, 400, el.w - 36) };
+        el.h = Math.max(el.h || 150, 44 + el.lines.t.length * 32);
+      } else if (el.kind === "text") {
+        el.sz = el.size || 44;
+        el.lines = { t: wrap(el.text || "", el.sz, 700, el.w || 700) };
+        el.w = el.w || widest(el.lines.t, el.sz, 700);
+        el.h = el.lines.t.length * el.sz * 1.15;
+      } else if (el.kind === "sketch") {
+        el.w = el.w || 110; el.h = el.h || el.w;
+      }
+    });
+  }
+  function place() {
+    var x = 80, y = 300, rowH = 0;
+    els.forEach(function (el) {
+      if (["box", "sticky", "text", "sketch"].indexOf(el.kind) < 0 || el.w == null) return;
+      var s = saved.pos[el.id];
+      if (s && s.x != null) { el.x = s.x; el.y = s.y; return; }
+      if (el.x != null && el.y != null) return;
+      if (x + el.w > 1900 && x > 80) { x = 80; y += rowH + 150; rowH = 0; }
+      el.x = x; el.y = y;
+      x += el.w + 80; rowH = Math.max(rowH, el.h);
+    });
+    els.forEach(function (el) {
+      var s = saved.pos[el.id];
+      if (el.kind === "note") {
+        el.dx = s && s.dx != null ? s.dx : el.dx;
+        el.dy = s && s.dy != null ? s.dy : el.dy;
+        if (el.dx == null) el.dx = 0;
+        if (el.dy == null) { var t = byId[el.target]; el.dy = -((t ? t.h : 100) / 2 + 90); }
+        el.lines = wrap(el.text || "", 30, 700, 270);
+      }
+    });
+  }
+
+  function exit(hw, hh, ux, uy) { return Math.min(ux ? hw / Math.abs(ux) : Infinity, uy ? hh / Math.abs(uy) : Infinity); }
+  function stroke(o) { return Object.assign({ stroke: C.ink, strokeWidth: 3.4, roughness: 1.3, bowing: 1.2 }, o); }
+
+  function drawArrow(el) {
+    var a = byId[el.from], b = byId[el.to];
+    if (!a || !b || a.x == null || b.x == null) return;
+    var ax = a.x + a.w / 2, ay = a.y + a.h / 2, bx = b.x + b.w / 2, by = b.y + b.h / 2;
+    var len = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / len, uy = (by - ay) / len;
+    var t1 = exit(a.w / 2, a.h / 2, ux, uy) + 10, t2 = exit(b.w / 2, b.h / 2, ux, uy) + 12;
+    var sx = ax + ux * t1, sy = ay + uy * t1, ex = bx - ux * t2, ey = by - uy * t2;
+    var bend = Math.min(60, len * 0.12);
+    var qx = (sx + ex) / 2 - uy * bend, qy = (sy + ey) / 2 + ux * bend;
+    var seed = hash(el.id);
+    var g = el$("g", { "pointer-events": "none" }, world);
+    g.appendChild(rc.path("M" + sx + " " + sy + " Q" + qx + " " + qy + " " + ex + " " + ey, stroke({ seed: seed, fill: "none" })));
+    var dl = Math.hypot(ex - qx, ey - qy) || 1, dx = (ex - qx) / dl, dy = (ey - qy) / dl;
+    [-0.5, 0.5].forEach(function (ang, i) {
+      var c = Math.cos(ang), s = Math.sin(ang);
+      g.appendChild(rc.line(ex, ey, ex - (dx * c - dy * s) * 22, ey - (dx * s + dy * c) * 22, stroke({ seed: seed + i + 1, roughness: 0.8 })));
+    });
+    grow(Math.min(sx, ex), Math.min(sy, ey), Math.abs(ex - sx), Math.abs(ey - sy));
+  }
+
+  function drawBox(el) {
+    var g = el$("g", { "data-id": el.id }, world);
+    var seed = hash(el.id);
+    g.appendChild(rc.rectangle(el.x, el.y, el.w, el.h, stroke({ seed: seed, fill: color(el.color, "surface"), fillStyle: "solid", roughness: 1.5 })));
+    var y = el.y + 50;
+    el.lines.t.forEach(function (line) { put(g, line, el.x + el.w / 2, y, { size: 32, weight: 700, color: C.ink, anchor: "middle" }); y += 34; });
+    y += 4;
+    el.lines.s.forEach(function (line) { put(g, line, el.x + el.w / 2, y, { size: 25, color: C.muted, anchor: "middle" }); y += 28; });
+    grow(el.x - 22, el.y - 22, el.w + 44, el.h + 44);
+  }
+
+  function drawBadge(el) {
+    if (el.kind !== "box" || el.n == null || el.x == null) return;
+    var g = el$("g", { "pointer-events": "none" }, world), bx = el.x + 6, by = el.y + 4;
+    g.appendChild(rc.circle(bx, by, 42, { stroke: C.ink, strokeWidth: 2.6, fill: C.brand, fillStyle: "solid", seed: hash(el.id) + 3, roughness: 1 }));
+    put(g, String(el.n), bx, by + 9, { size: 28, weight: 700, color: C.onBrand, anchor: "middle" });
+  }
+
+  function drawSticky(el) {
+    var g = el$("g", { "data-id": el.id }, world);
+    var rot = ((hash(el.id) % 5) - 2) * 1.2, cx = el.x + el.w / 2, cy = el.y + el.h / 2;
+    var inner = el$("g", { transform: "rotate(" + rot + " " + cx + " " + cy + ")" }, g);
+    el$("rect", { x: el.x + 7, y: el.y + 9, width: el.w, height: el.h, fill: C.ink, opacity: 0.16 }, inner);
+    el$("rect", { x: el.x, y: el.y, width: el.w, height: el.h, fill: color(el.color, "accent") }, inner);
+    var y = el.y + 46;
+    el.lines.t.forEach(function (line) { put(inner, line, el.x + 18, y, { size: 28, color: C.ink, rot: rot, cx: cx, cy: cy, exportOnly: true }); y += 32; });
+    grow(el.x - 10, el.y - 10, el.w + 24, el.h + 24);
+  }
+
+  function drawText(el) {
+    var g = el$("g", { "data-id": el.id }, world);
+    el$("rect", { x: el.x, y: el.y, width: el.w, height: el.h, fill: "transparent" }, g);
+    var y = el.y + el.sz;
+    el.lines.t.forEach(function (line) { put(g, line, el.x, y, { size: el.sz, weight: 700, color: color(el.color, C.ink) }); y += el.sz * 1.15; });
+    grow(el.x, el.y, el.w, el.h);
+  }
+
+  function drawSketch(el) {
+    var g = el$("g", { "data-id": el.id }, world);
+    el$("rect", { x: el.x, y: el.y, width: el.w, height: el.h, fill: "transparent" }, g);
+    var inner = el$("g", { transform: "translate(" + el.x + " " + el.y + ") scale(" + el.w / 100 + " " + el.h / 100 + ")" }, g);
+    (el.paths || []).forEach(function (d, i) {
+      inner.appendChild(rc.path(d, { stroke: color(el.color, C.ink), strokeWidth: 3, roughness: 1.1, fill: "none", seed: hash(el.id) + i }));
+    });
+    grow(el.x, el.y, el.w, el.h);
+  }
+
+  function drawMark(el) {
+    var t = byId[el.target];
+    if (!t || t.x == null) return;
+    var cx = t.x + t.w / 2, cy = t.y + t.h / 2, rx = t.w / 2 + 36, ry = t.h / 2 + 32;
+    var g = el$("g", { "pointer-events": "none" }, world);
+    g.appendChild(rc.ellipse(cx, cy, rx * 2, ry * 2, { stroke: C.alert, strokeWidth: 5, roughness: 2.6, seed: hash(el.target) + 11, fill: "none" }));
+    g.appendChild(rc.ellipse(cx + 4, cy - 3, rx * 2 - 8, ry * 2 + 4, { stroke: C.alert, strokeWidth: 3, roughness: 2.2, seed: hash(el.target) + 29, fill: "none" }));
+    grow(cx - rx - 8, cy - ry - 8, rx * 2 + 16, ry * 2 + 16);
+  }
+
+  function drawNote(el) {
+    var t = byId[el.target];
+    if (!t || t.x == null) return;
+    var cx = t.x + t.w / 2, cy = t.y + t.h / 2, nx = cx + el.dx, ny = cy + el.dy;
+    var lineH = 34, w = widest(el.lines, 30, 700), h = el.lines.length * lineH;
+    el.x = nx - w / 2; el.y = ny - 30; el.w = w; el.h = h;
+    var g = el$("g", { "data-id": el.id }, world);
+    el$("rect", { x: el.x - 10, y: el.y - 6, width: w + 20, height: h + 12, fill: "transparent" }, g);
+    el.lines.forEach(function (line, i) { put(g, line, nx, ny + i * lineH, { size: 30, weight: 700, color: C.alert, anchor: "middle" }); });
+    var vx = cx - nx, vy = cy - (ny + h / 2 - 30), vl = Math.hypot(vx, vy) || 1, ux = vx / vl, uy = vy / vl;
+    var s0 = exit(w / 2 + 14, h / 2 + 10, ux, uy), sx = nx + ux * s0, sy = ny + h / 2 - 30 + uy * s0;
+    var rx = t.w / 2 + 36, ry = t.h / 2 + 32, k = 1 / Math.sqrt(Math.pow(ux / rx, 2) + Math.pow(uy / ry, 2));
+    var ex = cx - ux * k, ey = cy - uy * k;
+    if (Math.hypot(ex - sx, ey - sy) > 14) g.appendChild(rc.line(sx, sy, ex, ey, { stroke: C.alert, strokeWidth: 3, roughness: 1.6, seed: hash(el.id) }));
+    grow(el.x - 10, Math.min(el.y, sy) - 6, w + 20, h + 12);
+  }
+
+  var pending = false;
+  function schedule() { if (!pending) { pending = true; requestAnimationFrame(function () { pending = false; render(); }); } }
+  function applyView() {
+    world.setAttribute("transform", "translate(" + view.tx + " " + view.ty + ") scale(" + view.k + ")");
+  }
+
+  function render() {
+    texts = [];
+    ext = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    world.replaceChildren();
+    put(world, data.title || "", 80, 110, { size: 62, weight: 700, color: C.ink, family: F.heading });
+    grow(80, 50, 1000, 80);
+    var draw = { arrow: drawArrow, box: drawBox, sticky: drawSticky, text: drawText, sketch: drawSketch };
+    els.forEach(function (el) { if (el.kind === "arrow") draw.arrow(el); });
+    els.forEach(function (el) { if (draw[el.kind] && el.kind !== "arrow") draw[el.kind](el); });
+    els.forEach(function (el) { if (el.kind === "mark") drawMark(el); });
+    els.forEach(drawBadge);
+    els.forEach(function (el) { if (el.kind === "note") drawNote(el); });
+    applyView();
+  }
+
+  function fit() {
+    var w = ext.x1 - ext.x0, h = ext.y1 - ext.y0, vw = stage.clientWidth, vh = stage.clientHeight;
+    view.k = Math.min(1, (vw - 80) / w, (vh - 100) / h);
+    view.tx = (vw - w * view.k) / 2 - ext.x0 * view.k;
+    view.ty = (vh - h * view.k) / 2 - ext.y0 * view.k + 20;
+  }
+
+  var drag = null;
+  stage.addEventListener("pointerdown", function (event) {
+    var target = event.target.closest && event.target.closest("[data-id]");
+    stage.setPointerCapture(event.pointerId);
+    drag = { id: target ? target.getAttribute("data-id") : null, x: event.clientX, y: event.clientY };
+    stage.classList.add("drag");
+  });
+  stage.addEventListener("pointermove", function (event) {
+    if (!drag) return;
+    var dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    drag.x = event.clientX; drag.y = event.clientY;
+    var el = drag.id && byId[drag.id];
+    if (el) {
+      if (el.kind === "note") { el.dx += dx / view.k; el.dy += dy / view.k; } else { el.x += dx / view.k; el.y += dy / view.k; }
+      schedule();
+    } else {
+      view.tx += dx; view.ty += dy; applyView();
+    }
+  });
+  function release() { if (drag) { drag = null; stage.classList.remove("drag"); persist(); } }
+  stage.addEventListener("pointerup", release);
+  stage.addEventListener("pointercancel", release);
+  stage.addEventListener("wheel", function (event) {
+    event.preventDefault();
+    var k = Math.min(3, Math.max(0.2, view.k * Math.exp(-event.deltaY * 0.0015)));
+    var px = event.clientX, py = event.clientY;
+    view.tx = px - (px - view.tx) * (k / view.k);
+    view.ty = py - (py - view.ty) * (k / view.k);
+    view.k = k;
+    applyView();
+    persist();
+  }, { passive: false });
+
+  document.getElementById("reset").addEventListener("click", function () {
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    location.reload();
+  });
+  document.getElementById("save").addEventListener("click", function () {
+    var pad = 60, x = ext.x0 - pad, y = ext.y0 - pad, w = ext.x1 - ext.x0 + pad * 2, h = ext.y1 - ext.y0 + pad * 2;
+    var scale = Math.min(2, 4096 / Math.max(w, h));
+    var copy = world.cloneNode(true);
+    copy.removeAttribute("transform");
+    copy.querySelectorAll("text").forEach(function (node) { node.remove(); });
+    var out = el$("svg", { xmlns: NS, width: w * scale, height: h * scale, viewBox: x + " " + y + " " + w + " " + h });
+    el$("rect", { x: x, y: y, width: w, height: h, fill: C.paper }, out);
+    out.appendChild(copy);
+    var img = new Image();
+    img.onload = function () {
+      var canvas = document.createElement("canvas");
+      canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+      var ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      ctx.scale(scale, scale);
+      ctx.translate(-x, -y);
+      texts.forEach(function (t) {
+        ctx.save();
+        ctx.font = font(t.size, t.weight, t.family);
+        ctx.fillStyle = t.color;
+        ctx.textAlign = t.anchor === "middle" ? "center" : "left";
+        ctx.textBaseline = "alphabetic";
+        if (t.rot) { ctx.translate(t.cx, t.cy); ctx.rotate(t.rot * Math.PI / 180); ctx.translate(-t.cx, -t.cy); }
+        ctx.fillText(t.str, t.x, t.y);
+        ctx.restore();
+      });
+      canvas.toBlob(function (blob) {
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "whiteboard.png";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }, "image/png");
+    };
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(out));
+  });
+  window.addEventListener("resize", applyView);
+
+  var ready = linked.then(function () { return Promise.all([
+    document.fonts.load(font(30, 700, F.hand)), document.fonts.load(font(30, 400, F.hand)), document.fonts.load(font(60, 700, F.heading)),
+  ]); }).catch(function () {});
+  var timeout = new Promise(function (resolve) { setTimeout(resolve, 3000); });
+  Promise.race([ready, timeout]).then(function () {
+    size(); place(); render();
+    if (saved.view) view = saved.view; else fit();
+    applyView();
+    document.body.setAttribute("data-ready", "1");
+  });
+})();
+</script>
+</body>
+</html>

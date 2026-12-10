@@ -396,7 +396,7 @@ A server installed by Seira v0.1.174 to v0.1.181 moves to the current names firs
 ### From the app: Update server
 
 On a Docker install, and on an npm install that runs as a systemd service, the server's admins can update it from **Update server** on the server's own page in Settings (its first
-entry), in the desktop app or a browser. On Docker it runs the
+entry), in the desktop app or a browser. In the desktop app, **Settings → This app → Updates** also links to it, as **Updates for** and the server's name. On Docker it runs the
 `update.sh` described below, and on npm the runner of
 [Paths A and C](#paths-a-and-c-npm-with-the-service-above-one-command-with-a-way-back):
 the stable version, a copy of the data first, and

@@ -7,6 +7,8 @@ import { WATCHER_OPTIONS_CARD_BOT_ID } from "../../shared/options-card.ts";
 import { DATA_TOOLS } from "../data/tools.ts";
 import { EMAIL_TOOLS } from "../email/tools.ts";
 import { availableTools, catalogProfileFromEnv } from "./agents-catalog.ts";
+import type { Json } from "./agents-client.ts";
+import { agentsMcp } from "./agents-mcp.ts";
 import { CORE_TOOLS, OWN_SWITCH_TOOLS, serverTurnedOff, TOOL_GROUP_MEMBERS, toolsOffNames } from "./agents-tool-groups.ts";
 
 /** Every host switch on: a Chief's Seira on a server with a cloud computer, images, hosting and research. */
@@ -66,6 +68,16 @@ describe("tool groups on the agents server", () => {
     expect(serverTurnedOff(["email", "pages"], "email")).toBe(true);
     expect(serverTurnedOff(["browser"], "data")).toBe(false);
     expect(serverTurnedOff(undefined, "data")).toBe(false);
+  });
+
+  it("refuses a call to a tool of a group that is off as an unknown tool, and lets it through while the group is on", async () => {
+    const call = (env: Record<string, string>) => agentsMcp({ ...FULLEST, SEIRA_HARNESS_URL: "http://127.0.0.1:9", ...env })(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "whiteboard", arguments: { action: "list" } } } as Json,
+    );
+    expect(await call({ SEIRA_TOOLS_OFF: "pages" })).toMatchObject({ error: { code: -32602, message: "Unknown tool: whiteboard" } });
+    const reached = await call({}) as { error?: unknown; result?: { isError: boolean } };
+    expect(reached.error).toBeUndefined();
+    expect(reached.result?.isError).toBe(true);
   });
 
   it("says roughly what each group costs a request, a token being about four bytes of definitions", () => {

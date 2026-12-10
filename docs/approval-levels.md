@@ -280,13 +280,40 @@ Auto-accept edits on Codex) still asks to choose Ask first.
 ### Antigravity: Ask, Edits, or Auto (full access)
 
 For Antigravity, the composer and bot settings offer **Ask for approval**,
-**Auto-accept edits** (its native `auto_edit` mode), and **Auto (full access)**.
-Auto enables native `yolo` mode and automatically approves remaining
+**Auto-accept edits**, and **Auto (full access)**. Only Auto runs: Seira cannot
+confirm that Antigravity asks before it acts in the other two levels, so a turn
+on Ask or Auto-accept edits stops before the prompt and says to choose Full
+access or another engine. Auto enables the most permissive mode the session
+offers (native `yolo`, or `auto` on newer releases) and automatically approves remaining
 tool-permission requests for commands, edits, and computer actions, without an
 automatic reviewer. The composer chip reads **Auto**. This is the Full access
 level under another name, not a separate permission setting, applies at once
 like Full access, and covers every model in that Antigravity instance,
 including Gemini.
+
+Compatibility policy for Antigravity:
+
+- A bot set to Full access, also through the older instance setting, keeps
+  working as before.
+- A bot on Ask or Auto-accept edits, and a single turn set to either, stops
+  before the prompt. Seira never raises the level by itself.
+- A turn set to Full access on a bot that is on Ask runs only because the owner
+  chose it for that thread.
+- The level the owner chose is stored unchanged: no rewrite, no migration, and
+  no more permissive default.
+- This change does not touch the default level of a new bot.
+- Background text generation (memory upkeep) always asks for Ask. On Antigravity
+  it therefore fails before the prompt, even for a bot on Full access, and never
+  raises the level. It does not run on Antigravity until restrictive modes are
+  verified (issue #1239).
+
+Antigravity sign-in after a restart: Seira marks each run as ended cleanly only
+at the end of its orderly shutdown (the one the app uses to quit, restart and
+update), with no sign-out or refusal still waiting to be stored. If
+the process crashed or was killed, or the last write was refused, the next start
+treats every sign-in accepted before it as uncertain. Antigravity then shows the
+signed-out state until you sign in again. An install from before this state
+existed keeps working at its first start.
 
 A new Antigravity bot starts on Auto, the default. Old Antigravity
 `auto` / `autoApprove` settings still behave as Ask and are displayed as Ask;
@@ -332,7 +359,7 @@ multi-question card renders its structured form on current apps instead.
 | Codex | `on-request` approvals, `workspace-write` sandbox, you review | not offered (Ask already writes in the workspace) | same sandbox, native `auto_review` reviewer | `never` approvals, `danger-full-access` sandbox |
 | Claude | Native `default` | Native `acceptEdits` | Native `auto` | Native `bypassPermissions` |
 | Cursor | Native default | not offered | Native `--auto-review` | Native `--force` |
-| Antigravity | Native `default` | Native `auto_edit` | Legacy `auto` behaves as Ask; UI Auto selects Full access | Native `yolo` plus automatic approval of remaining tool-permission requests; shown as Auto |
+| Antigravity | Not run: the turn stops before the prompt | Not run: the turn stops before the prompt | Legacy `auto` behaves as Ask; UI Auto selects Full access | Most permissive session mode (`yolo`, else `auto`) plus automatic approval of remaining tool-permission requests; shown as Auto |
 | Grok Build | Native `default` | Native `acceptEdits` | Native `--permission-mode auto`; availability of Grok's reviewer depends on its feature rollout | Native `bypassPermissions` plus automatic approval of remaining tool-permission requests |
 | OpenCode | Ask | not offered | Ask | Approve individual ACP permission requests, never task questions |
 | Qwen Code | Native `default` | Native `--approval-mode auto-edit` | Native `--approval-mode auto` (Qwen's LLM classifier approves safe actions, blocks risky ones) | `--yolo`, plus automatic approval of remaining ACP permission requests |

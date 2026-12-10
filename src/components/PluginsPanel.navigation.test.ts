@@ -146,6 +146,19 @@ describe("Apps pop-up", () => {
       expect(render().html).not.toContain("data-hosted-app=");
     }
   });
+  it("shows the MCP panel with its form when Apps moves to MCP from Connected or from a category", () => {
+    const embedded = () => render().html.includes('data-embedded="true"');
+    fixture.overrides.set(TAB, "connected");
+    expect(embedded()).toBe(false);
+    fixture.surface = "mcp";
+    expect(embedded()).toBe(true);
+    fixture.surface = "apps";
+    fixture.overrides.set(TAB, "marketplace");
+    fixture.overrides.set(CATEGORY, "communication");
+    expect(embedded()).toBe(false);
+    fixture.surface = "mcp";
+    expect(embedded()).toBe(true);
+  });
   it("links the Privacy Policy and the Terms of Service below the apps", () => {
     const { html } = render();
     const legal = html.indexOf('<nav aria-label="Legal"');

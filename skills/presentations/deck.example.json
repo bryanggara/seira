@@ -1,0 +1,72 @@
+{
+  "brand": "brand.example.json",
+  "slides": [
+    {
+      "layout": "cover",
+      "title": "Kopi enak setiap hari, tanpa antre",
+      "subtitle": "Langganan kopi bulanan dari kedai lokal",
+      "note": "Contoh pitch untuk calon investor | Angka di deck ini adalah angka contoh",
+      "notes": "Buka dengan satu kalimat: kami menjual kebiasaan, bukan secangkir kopi."
+    },
+    {
+      "layout": "statement",
+      "kicker": "Masalah",
+      "title": "Penikmat kopi membayar mahal untuk kebiasaan yang sama setiap hari.",
+      "body": "Antre di jam sibuk dan harga per cup yang naik membuat pelanggan setia mencari cara yang lebih hemat.",
+      "notes": "Tanyakan ke juri: siapa yang beli kopi lebih dari tiga kali seminggu?"
+    },
+    {
+      "layout": "number",
+      "kicker": "Peluang",
+      "title": "Satu langganan, bukan puluhan pembelian",
+      "value": "30 cup",
+      "label": "dalam satu bulan, dengan satu pembayaran",
+      "note": "Pelanggan membayar di muka. Kedai mendapat arus kas yang bisa diprediksi dan pelanggan yang kembali setiap hari. Angka contoh."
+    },
+    {
+      "layout": "steps",
+      "kicker": "Cara kerja",
+      "title": "Tiga langkah dari pesan sampai minum",
+      "steps": [
+        { "title": "Pilih paket", "text": "Pelanggan memilih paket bulanan di aplikasi dan membayar lewat QRIS." },
+        { "title": "Tunjukkan kode", "text": "Di kedai, kasir memindai kode langganan dari layar HP." },
+        { "title": "Ambil kopi", "text": "Kopi dibuat saat itu juga. Tidak ada antre bayar." }
+      ]
+    },
+    {
+      "layout": "chart",
+      "kicker": "Ukuran pasar (angka contoh)",
+      "title": "Pelanggan langganan tumbuh tiap bulan",
+      "chart": {
+        "type": "bar",
+        "labels": ["Bln 1", "Bln 2", "Bln 3", "Bln 4", "Bln 5", "Bln 6"],
+        "series": [{ "name": "Pelanggan aktif", "values": [40, 85, 140, 210, 300, 420] }]
+      },
+      "note": "Target 420 pelanggan aktif di bulan ke-6. Angka contoh untuk simulasi, bukan hasil nyata."
+    },
+    {
+      "layout": "compare",
+      "kicker": "Model bisnis",
+      "title": "Beli per cup lawan berlangganan",
+      "left": { "title": "Beli per cup", "points": ["Harga penuh tiap kali", "Antre di jam sibuk", "Pelanggan datang tidak menentu"] },
+      "right": { "title": "Langganan bulanan", "points": ["Satu harga tetap per bulan", "Lewati antrean bayar", "Kedai tahu pendapatan di muka", "Pelanggan kembali tiap hari"] }
+    },
+    {
+      "layout": "timeline",
+      "kicker": "Rencana 6 bulan",
+      "title": "Dari uji coba ke dua cabang penuh",
+      "phases": [
+        { "when": "Bulan 1", "title": "Uji coba", "text": "50 pelanggan pertama di satu cabang." },
+        { "when": "Bulan 2-3", "title": "Aplikasi", "text": "Rilis aplikasi dan bayar QRIS." },
+        { "when": "Bulan 4-5", "title": "Cabang kedua", "text": "Langganan berlaku di semua cabang." },
+        { "when": "Bulan 6", "title": "Evaluasi", "text": "Ukur pelanggan yang bertahan dan putuskan ekspansi." }
+      ]
+    },
+    {
+      "layout": "closing",
+      "title": "Mari bangun kebiasaan ngopi yang baru.",
+      "body": "Kami mencari mitra untuk membiayai aplikasi dan cabang kedua.",
+      "contact": "halo@example.com"
+    }
+  ]
+}

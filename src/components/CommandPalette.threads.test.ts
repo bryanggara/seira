@@ -118,13 +118,14 @@ describe("threads in the command palette", () => {
     expect(list().textContent).toContain("Nothing matches “zebra”");
   });
 
-  it("lists recent threads first when nothing is typed, without the one on screen, so Enter goes back to the last one", () => {
+  it("lists recent threads after This chat and Suggested when nothing is typed, without the one on screen", () => {
     expect(list().textContent).toContain("Recent threads");
-    const rows = rowTexts();
-    expect(rows[0]).toContain("Launch checklist");
-    expect(rows.some((row) => row.includes("Main") && row.includes("Analyst"))).toBe(false);
-    expect(rows.some((row) => row.includes("Churn archive 2025"))).toBe(false);
-    press("Enter");
+    const threadRows = [...list().querySelectorAll<HTMLElement>('[data-palette-row^="thread:"]')];
+    expect(threadRows.length).toBeLessThanOrEqual(4);
+    expect(threadRows[0]!.textContent).toContain("Launch checklist");
+    expect(threadRows.some((row) => row.textContent!.includes("Main") && row.textContent!.includes("Analyst"))).toBe(false);
+    expect(threadRows.some((row) => row.textContent!.includes("Churn archive 2025"))).toBe(false);
+    act(() => threadRows[0]!.click());
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "switchGroupTask", groupId: "launch", threadId: "r-check" });
   });
 

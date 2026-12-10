@@ -10,6 +10,7 @@ import { HELPER_TOOL_DEFINITIONS } from "./agents-helper-tools.ts";
 import { PERSON_RHYTHM_TOOL_DEFINITION } from "./agents-rhythm-tool.ts";
 import { MACHINE_BUDGET_TOOL_DEFINITION, USAGE_LIMITS_TOOL_DEFINITION } from "./agents-usage-tool.ts";
 import { APP_SETTINGS_TOOL_DEFINITION } from "./agents-app-settings-tool.ts";
+import { WHITEBOARD_TOOL_DEFINITION } from "./agents-whiteboard-tool.ts";
 import { WORKFLOW_TOOL_DEFINITION } from "./agents-workflow-tool.ts";
 import { THREAD_POST_TOOL_DEFINITION } from "./agents-thread-post-tool.ts";
 import { RENAME_THREAD_TOOL_DEFINITION } from "./agents-thread-title-tool.ts";
@@ -728,6 +729,7 @@ const TOOL_DEFINITIONS = [
   },
   ...WAIT_TOOL_DEFINITIONS,
   WORKFLOW_TOOL_DEFINITION,
+  WHITEBOARD_TOOL_DEFINITION,
   ...COMPUTER_ASK_TOOL_DEFINITIONS,
   {
     name: "propose_profile",

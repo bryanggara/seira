@@ -1907,6 +1907,34 @@ describe("reconcile", () => {
     await reconcile({ api: fake.api, number: 80, now: NOW });
     expect(fake.writes()).toEqual([]);
   });
+
+  it("adds no label to a blocked issue and removes agent-ready", async () => {
+    const fake = fakeApi({ issues: [{ number: 80, labels: ["P1", "blocked"] }, { number: 81, labels: ["P1", "blocked", "agent-ready"] }] });
+    await reconcile({ api: fake.api, number: 80, now: NOW });
+    expect(fake.writes()).toEqual([]);
+    await reconcile({ api: fake.api, number: 81, now: NOW });
+    expect(fake.writes().map((call) => `${call.method} ${call.path}`)).toEqual([
+      `DELETE /repos/${REPO}/issues/81/labels/agent-ready`,
+    ]);
+  });
+
+  it("adds no label to an umbrella issue and removes agent-ready", async () => {
+    const fake = fakeApi({
+      issues: [
+        { number: 82, labels: ["P1"], sub_issues_summary: { total: 3 } },
+        { number: 83, labels: ["P0", "agent-ready"], sub_issues_summary: { total: 1 } },
+        { number: 84, labels: ["P1"], sub_issues_summary: { total: 0 } },
+      ],
+    });
+    await reconcile({ api: fake.api, number: 82, now: NOW });
+    expect(fake.writes()).toEqual([]);
+    await reconcile({ api: fake.api, number: 83, now: NOW });
+    expect(fake.writes().map((call) => `${call.method} ${call.path}`)).toEqual([
+      `DELETE /repos/${REPO}/issues/83/labels/agent-ready`,
+    ]);
+    await reconcile({ api: fake.api, number: 84, now: NOW });
+    expect(labelOps(fake).some((call) => call.method === "POST")).toBe(true);
+  });
 });
 
 describe("main", () => {

@@ -4,7 +4,9 @@ import { isContextMessage } from "./delta-context.ts";
 import type { Message } from "./store.ts";
 import { toolDetailPreview } from "./tool-summary.ts";
 
-import { buildTurnContext, engineIsFresh, buildRecoveryText } from "./turn-context.ts";
+import type { RuntimeEvent } from "./contracts.ts";
+import type { Store } from "./store.ts";
+import { buildTurnContext, engineIsFresh, buildRecoveryText, recordProviderSession } from "./turn-context.ts";
 
 const transcript = [
   { role: "user" as const, text: "my dog is named Biscuit" },
@@ -224,5 +226,38 @@ describe("tool history in an inline replay", () => {
     // a tool line is never a user turn: a greeting plus tool calls is still nothing to join
     const greeted = [{ role: "assistant" as const, text: "Hey — I'm Wren." }, { role: "assistant" as const, text: "[ran: Read — ok]" }];
     expect(engineIsFresh({ instanceId: "codex", lastInstanceId: "claude", resumeCursors: { claude: "s1" }, transcript: greeted })).toBe(false);
+  });
+});
+
+describe("recordProviderSession", () => {
+  function fakeStore(resumeCursors: Record<string, unknown>) {
+    const patches: Array<Record<string, unknown>> = [];
+    const cursors: unknown[][] = [];
+    const store = {
+      setResumeCursor: (...args: unknown[]) => cursors.push(args),
+      taskByThread: () => ({ resumeCursors }),
+      patchTask: (_bot: string, _thread: string, patch: Record<string, unknown>) => patches.push(patch),
+    } as unknown as Store;
+    return { store, patches, cursors };
+  }
+  const base = { threadId: "thread-1", providerInstanceId: "antigravity" } as const;
+  const rejected = (invalidatedSessionId: string) => ({ ...base, type: "runtime.error", message: "failed", invalidatedSessionId }) as unknown as RuntimeEvent;
+
+  it("stores the session a thread started", () => {
+    const { store, cursors } = fakeStore({});
+    recordProviderSession(store, "bot-1", { ...base, type: "session.started", sessionId: "session-1" } as unknown as RuntimeEvent);
+    expect(cursors).toEqual([["bot-1", "antigravity", "session-1", "thread-1"]]);
+  });
+
+  it("drops only the cursor the provider rejected", () => {
+    const { store, patches } = fakeStore({ antigravity: "session-1", other: "kept" });
+    recordProviderSession(store, "bot-1", rejected("session-1"));
+    expect(patches).toEqual([{ resumeCursors: { other: "kept" } }]);
+  });
+
+  it("keeps a newer cursor when an older session is reported rejected", () => {
+    const { store, patches } = fakeStore({ antigravity: "session-2" });
+    recordProviderSession(store, "bot-1", rejected("session-1"));
+    expect(patches).toEqual([]);
   });
 });

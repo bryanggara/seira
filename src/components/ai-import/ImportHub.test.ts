@@ -11,6 +11,7 @@ vi.mock("@/lib/copy-text", async (importOriginal) => ({ ...(await importOriginal
 import type { AiImportClient } from "@/lib/ai-import";
 import { setLocale } from "@/lib/i18n";
 import { ImportSettings } from "../ImportSettings";
+import { GrokMoveDialog } from "../lazy-screens";
 import { HERMES_EXPORT_SKILL } from "../../../shared/ai-import/hermes-export";
 import { emptyCounts, type ImportErrorCode, type ImportJobView, type LocalSourceView } from "../../../shared/ai-import/api";
 import { limitMessage } from "./copy";
@@ -269,8 +270,9 @@ describe("the hub, in use", () => {
     const row = host.querySelector<HTMLButtonElement>("[data-grok-move-open]")!;
     expect(row.getAttribute("aria-expanded")).toBe("false");
     expect(host.querySelector("[data-grok-move]")).toBeNull();
+    await GrokMoveDialog.preload();
     await click("[data-grok-move-open]");
-    await vi.waitFor(() => expect(host.querySelector("[data-grok-move]")).not.toBeNull());
+    expect(host.querySelector("[data-grok-move]")).not.toBeNull();
     expect(row.getAttribute("aria-expanded")).toBe("true");
   });
 

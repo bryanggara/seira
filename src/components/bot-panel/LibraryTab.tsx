@@ -1,4 +1,4 @@
-import { AppWindow, Brain, FileText, Folder, Globe, Zap } from "lucide-react";
+import { AppWindow, Brain, FileText, Folder, Globe, Presentation, Zap } from "lucide-react";
 import { useMemo } from "react";
 
 import { t } from "@/lib/i18n";
@@ -6,6 +6,8 @@ import { ui } from "@/lib/ui-anchor";
 import { usePageOpener } from "@/lib/page-open";
 import { shortPath } from "@/lib/short-path";
 import { SIDEBAR_INLINE, useMediaQuery } from "@/lib/use-media-query";
+import { openWhiteboard } from "@/lib/whiteboard-open";
+import { useThreadWhiteboards } from "@/state/whiteboard-boards";
 import { useStore, visibleMessages, type Bot, type Message } from "@/state/store";
 import { AttachedFileChip } from "../AttachmentPreview";
 import { recentChangedFiles, sharedFileReferences } from "../ComputerFilesPane";
@@ -59,6 +61,11 @@ export function LibraryTab({ bot, onOpen }: { bot: Bot; onOpen: (page: SimplePag
   const skills = useManagedSkills(bot);
   const memory = useMemoryDoc(bot);
   const { pages, apps, shared, unshared } = useMemo(() => libraryItems(bot), [bot]);
+  const boards = useThreadWhiteboards(bot.threadId, true);
+  const showWhiteboard = (boardId: string) => {
+    openWhiteboard(bot.threadId, { boardId });
+    if (phone) dispatch({ type: "toggleSettings", open: false });
+  };
   const showInChat = (messageId: string) => {
     dispatch({ type: "focusMessage", threadId: bot.threadId, messageId });
     if (phone) dispatch({ type: "toggleSettings", open: false });
@@ -85,7 +92,7 @@ export function LibraryTab({ bot, onOpen }: { bot: Bot; onOpen: (page: SimplePag
     </Card>
   );
 
-  if (pages.length + apps.length + shared.length + unshared.length === 0) {
+  if (pages.length + apps.length + boards.length + shared.length + unshared.length === 0) {
     return (
       <div data-panel-tabpanel="library">
         <div data-panel-empty="library" className="flex flex-col items-center px-3 py-5 text-center text-[13px] leading-[18px] text-ink-tertiary">
@@ -109,6 +116,13 @@ export function LibraryTab({ bot, onOpen }: { bot: Bot; onOpen: (page: SimplePag
         <Card label={t("botPanel.library.apps")} anchor="apps">
           {apps.map((app) => (
             <NavRow key={app.messageId} data-panel-row="app" icon={AppWindow} title={<span className="block truncate">{app.title}</span>} onClick={() => showInChat(app.messageId)} />
+          ))}
+        </Card>
+      )}
+      {boards.length > 0 && (
+        <Card label={t("botPanel.library.whiteboards")} anchor="whiteboards">
+          {boards.map((board) => (
+            <NavRow key={board.id} data-panel-row="whiteboard" data-ui={ui("panel.whiteboard")} icon={Presentation} title={<span className="block truncate">{board.title}</span>} onClick={() => showWhiteboard(board.id)} />
           ))}
         </Card>
       )}

@@ -515,6 +515,12 @@ export const CLIENT_ALLOW: ReadonlyArray<{ methods: readonly string[]; path: Reg
   { methods: ["GET"], path: /^\/api\/workflow-runs\/[\w-]+$/ },
   { methods: ["POST"], path: /^\/api\/workflow-runs\/[\w-]+\/steps\/[\w-]+\/run-again$/ },
   { methods: ["GET"], path: /^\/api\/threads\/[\w-]+\/messages\/[\w-]+\/workflow-draft$/ },
+  // whiteboards: a phone only reads; each route shows a board only to a person who sees its conversation
+  { methods: ["GET"], path: /^\/api\/whiteboards$/ },
+  { methods: ["GET"], path: /^\/api\/whiteboards\/[\w-]+$/ },
+  { methods: ["GET"], path: /^\/api\/whiteboards\/[\w-]+\/changes$/ },
+  { methods: ["GET"], path: /^\/api\/whiteboards\/[\w-]+\/thumbnail$/ },
+  { methods: ["GET"], path: /^\/api\/whiteboards\/[\w-]+\/pages\/[\w.~:@+-]{1,40}\/svg$/ },
   // webhook list is secret-free; creating or rotating one is not
   { methods: ["GET"], path: /^\/api\/webhooks$/ },
   // app-event automations: the list carries no credential; creating or changing one is the owner's

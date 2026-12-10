@@ -1,7 +1,31 @@
 import type { ServerText } from "../../../shared/server-text.ts";
+import type { ProviderErrorCode } from "../../contracts.ts";
 import { runtimeErrorText } from "../runtime-notice-error.ts";
 import { noticeFailure } from "../../chat-notices.ts";
 import { engineFailure, stopFailure } from "../engine-errors.ts";
+
+/** Failures fixed on the provider account, not by retrying; the reporting process stays pooled. */
+export type AccountErrorCode = Extract<ProviderErrorCode,
+  "invalid_credentials" | "inactive_subscription" | "insufficient_funds" | "quota_or_region_restriction">;
+const ACCOUNT_ERROR_CODES: ReadonlySet<ProviderErrorCode> = new Set<AccountErrorCode>([
+  "invalid_credentials", "inactive_subscription", "insufficient_funds", "quota_or_region_restriction",
+]);
+export const isAccountError = (code: ProviderErrorCode | undefined): code is AccountErrorCode =>
+  code !== undefined && ACCOUNT_ERROR_CODES.has(code);
+
+export interface AcpFailureSupport {
+  /** Classify provider-native failures without coupling the core to messages. */
+  classifyError?(error: unknown): ProviderErrorCode | undefined;
+  /** A session/prompt error saying the agent never reached its model; startup recovery then holds the ACK for it. */
+  promptUnreachedModel?(error: unknown): boolean;
+  /** Whether a prompt failure makes the provider's stored session unusable. */
+  promptInvalidatedSession?(error: unknown): boolean;
+  /** Whether usage is limited for the whole account or an allowance some models share. */
+  limitFacts?(text: string, model?: string): { limit: "engine" | "model"; limitModels?: string[] };
+  /** Plain words for an account failure in place of the provider's raw RPC text. */
+  describeAccountError?(code: AccountErrorCode, model?: string): string;
+  accountErrorText?(code: AccountErrorCode): ServerText | undefined;
+}
 
 export function acpStopFailure(result: { error?: unknown; message?: unknown; stopReason?: string | null }, provider: string) {
   const message = typeof result?.error === "string" && result.error ? result.error

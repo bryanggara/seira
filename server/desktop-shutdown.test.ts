@@ -39,7 +39,7 @@ describe("the desktop shutdown message", () => {
     onShutdownMessage(parent, () => graceful());
     graceful();
     parent.send({ type: "seira:shutdown" });
-    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0, true));
     expect(cleanup).toHaveBeenCalledTimes(1);
     expect(exit).toHaveBeenCalledTimes(1);
   });

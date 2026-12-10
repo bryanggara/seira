@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, statfsSync, unlinkSync, writeFileSync } from "node:fs";
-import { lstat, readdir, rm } from "node:fs/promises";
+import { lstat, open, opendir, readdir, realpath, rm, stat as statPath, type FileHandle } from "node:fs/promises";
+import type { Dir } from "node:fs";
 import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -462,6 +463,111 @@ async function sweepRemovals(root: string): Promise<void> {
   }
 }
 
+/** `kept 40 (ignored-files 31, unpushed 6, dirty 3)`: the largest reason first. */
+export function summarizeKept(kept: PruneResult["kept"]): string {
+  const counts = new Map<string, number>();
+  for (const { reason } of kept) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  const parts = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([reason, count]) => `${reason} ${count}`);
+  return parts.length ? `kept ${kept.length} (${parts.join(", ")})` : `kept ${kept.length}`;
+}
+
+const MEASURE_MAX_ENTRIES = 200_000;
+const MEASURE_MAX_MS = 10_000;
+
+export type MeasurePoint = "before-open-dir" | "after-open-dir" | "after-readdir" | "before-open-file" | "end";
+/** `bytes` is set only when the walk finished with every check passing. A partial or unsupported walk has no value. */
+export type OutsideMeasure = { complete: true; bytes: number } | { complete: false; unsupported?: true };
+
+/** Bytes under `root` that sit outside every git clone. It reads only: it opens no file for its content, follows no link and removes nothing.
+ * It runs only where an open folder handle has a path that names that folder (Linux with `/proc/self/fd`). Every later read and lookup goes through the handle path of a folder
+ * that was opened with `O_NOFOLLOW` and matched to its lstat (same device and inode, same device as `root`), so no step names a path that can be swapped.
+ * Each folder is checked again in its parent after it is read, and the root at the end. Elsewhere it returns `unsupported` and measures nothing.
+ * The value is the logical size of the files seen at scan time. It is not a guarantee, because the tree can change during the walk. `complete` is false, with no value, when a limit, a failed check or a changed folder or file stopped the walk.
+ * The time limit is cooperative: it is checked between entries, not enforced by a timer. `at` is a test hook that runs at each named point and `platform` replaces the platform probe. */
+export async function measureOutsideClones(root: string, limits: { maxEntries?: number; maxMs?: number; now?: () => number; at?: (point: MeasurePoint, path: string) => void; platform?: string } = {}): Promise<OutsideMeasure> {
+  const maxEntries = limits.maxEntries ?? MEASURE_MAX_ENTRIES, clock = limits.now ?? Date.now, deadline = clock() + (limits.maxMs ?? MEASURE_MAX_MS);
+  let bytes = 0, entries = 0, complete = true;
+  const spent = (): boolean => entries >= maxEntries || clock() > deadline;
+  type Id = { dev: number; ino: number };
+  const same = (a: Id, b: Id): boolean => a.dev === b.dev && a.ino === b.ino;
+  const dirFlags = constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NOFOLLOW ?? 0);
+  const fileFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const none: OutsideMeasure = { complete: false };
+  if ((limits.platform ?? process.platform) !== "linux") return { ...none, unsupported: true };
+  const rootReal = await realpath(root).catch(() => null);
+  const rootStat = rootReal ? await lstat(rootReal).catch(() => null) : null;
+  const direct = await lstat(root).catch(() => null);
+  if (!rootReal || !rootStat?.isDirectory() || !direct?.isDirectory() || !same(direct, rootStat)) return none;
+  const rootId: Id = { dev: rootStat.dev, ino: rootStat.ino };
+  const via = (handle: FileHandle): string => `/proc/self/fd/${handle.fd}`;
+
+  const measureFile = async (path: string, shown: string): Promise<void> => {
+    const stat = await lstat(path).catch(() => null);
+    if (!stat?.isFile() || stat.dev !== rootId.dev) { complete = false; return; }
+    limits.at?.("before-open-file", shown);
+    let handle: FileHandle | undefined;
+    try {
+      handle = await open(path, fileFlags);
+      const opened = await handle.stat();
+      if (opened.isFile() && same(stat, opened) && opened.dev === rootId.dev) bytes += opened.size; else complete = false;
+    } catch { complete = false; } finally { await handle?.close().catch(() => {}); }
+  };
+  const walk = async (handle: FileHandle, shown: string, top: boolean): Promise<void> => {
+    if (spent()) { complete = false; return; }
+    const base = via(handle);
+    if (!top) {
+      const marker = await lstat(`${base}/.git`).then((stat) => stat, (error: unknown) => (gitCode(error) === "ENOENT" ? undefined : null));
+      if (marker === null) { complete = false; return; }
+      if (marker?.isDirectory()) return;
+    }
+    limits.at?.("after-open-dir", shown);
+    let listing: Dir | undefined;
+    try {
+      listing = await opendir(base);
+      for await (const item of listing) {
+        if (spent()) { complete = false; return; }
+        entries += 1;
+        if (top && item.name.startsWith(".")) continue;
+        const child = `${base}/${item.name}`, childShown = join(shown, item.name);
+        if (item.isDirectory()) await measureDir(child, childShown);
+        else if (item.isFile()) await measureFile(child, childShown);
+        if (!complete) return;
+      }
+    } catch { complete = false; } finally { await listing?.close().catch(() => {}); }
+  };
+  const measureDir = async (path: string, shown: string): Promise<void> => {
+    const before = await lstat(path).catch(() => null);
+    if (!before?.isDirectory() || before.dev !== rootId.dev) { complete = false; return; }
+    limits.at?.("before-open-dir", shown);
+    let handle: FileHandle | undefined;
+    try {
+      handle = await open(path, dirFlags);
+      const opened = await handle.stat();
+      if (!opened.isDirectory() || !same(before, opened) || opened.dev !== rootId.dev) { complete = false; return; }
+      await walk(handle, shown, false);
+      limits.at?.("after-readdir", shown);
+      const after = await lstat(path).catch(() => null);
+      if (!after?.isDirectory() || !same(before, after)) complete = false;
+    } catch { complete = false; } finally { await handle?.close().catch(() => {}); }
+  };
+
+  let rootHandle: FileHandle | undefined;
+  try {
+    rootHandle = await open(rootReal, dirFlags);
+    const opened = await rootHandle.stat();
+    if (!opened.isDirectory() || !same(opened, rootId)) return none;
+    const probe = await statPath(via(rootHandle)).catch(() => null);
+    if (!probe || !same(probe, opened)) return { ...none, unsupported: true };
+    await walk(rootHandle, rootReal, true);
+    limits.at?.("end", rootReal);
+    for (const path of new Set([root, rootReal])) {
+      const last = await lstat(path).catch(() => null);
+      if (!last?.isDirectory() || !same(last, rootId)) complete = false;
+    }
+    return complete ? { complete, bytes } : { complete };
+  } catch { return none; } finally { await rootHandle?.close().catch(() => {}); }
+}
+
 export async function pruneTaskWorkspaces(deps: PruneDeps): Promise<PruneResult> {
   const now = deps.now ?? Date.now, idleMs = deps.idleMs ?? IDLE_MS;
   const result: PruneResult = { removed: [], kept: [], freedBytes: 0 };
@@ -643,7 +749,9 @@ export function startWorkspacePrune(deps: PruneDeps & { log?: (line: string) => 
     try {
       const result = await pruneTaskWorkspaces({ ...deps, idleMs: low ? LOW_DISK_IDLE_MS : IDLE_MS });
       lastRun = Date.now();
-      log(`task workspaces: removed ${result.removed.length} clone(s), kept ${result.kept.length}, freed ${Math.round(result.freedBytes / 2 ** 20)} MiB${low ? " (low disk)" : ""}`);
+      const outside = await measureOutsideClones(deps.root).catch(() => null);
+      const outsideNote = !outside ? "" : outside.complete ? `, outside clones ${Math.round(outside.bytes / 2 ** 20)} MiB when scanned` : outside.unsupported ? ", outside clones not measured here" : ", outside clones not fully measured";
+      log(`task workspaces: removed ${result.removed.length} clone(s), ${summarizeKept(result.kept)}, freed ${Math.round(result.freedBytes / 2 ** 20)} MiB${outsideNote}${low ? " (low disk)" : ""}`);
     } catch (error) {
       log(`task workspaces: prune failed: ${error instanceof Error ? error.message : String(error)}`);
     } finally { running = false; }

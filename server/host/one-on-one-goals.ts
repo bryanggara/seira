@@ -10,7 +10,7 @@ import { GROUP_GOAL_WAIT_MAX_MS, runGoalRun, type GoalRunEnd, type GoalStepOutco
 import { OUTSIDE, workOrigin, type WorkOrigin } from "../peer-provenance.ts";
 import type { BotRecord, Message, Store } from "../store.ts";
 import type { GoalCards, LiveGoalRun } from "./goal-cards.ts";
-import type { GoalTurns } from "./goal-turns.ts";
+import type { GoalLeadTurn, GoalTurns } from "./goal-turns.ts";
 
 export interface OneOnOneGoalDeps {
   store: Pick<Store, "appendMessage" | "bot" | "onChange" | "taskByThread" | "titleTaskFromFirstMessage">;
@@ -43,6 +43,7 @@ type LiveGoal = {
   botId: string;
   cancelled: boolean;
   wake?: () => void;
+  lead?: GoalLeadTurn;
 };
 
 type Availability = "ready" | "cancelled" | "unavailable" | "timed_out";
@@ -113,6 +114,7 @@ export function createOneOnOneGoals(deps: OneOnOneGoalDeps) {
       let settle!: (outcome: HostTurnResult) => void;
       const settled = new Promise<HostTurnResult>((resolve) => { settle = resolve; });
       const lead = deps.turns.begin(threadId);
+      goal.lead = lead;
       let outcome: GoalStepOutcome | undefined;
       try {
         try {
@@ -159,6 +161,7 @@ export function createOneOnOneGoals(deps: OneOnOneGoalDeps) {
           ...(result.ok ? {} : { stopReason: result.text }),
         };
       } finally {
+        if (goal.lead === lead) goal.lead = undefined;
         deps.turns.end(threadId, lead, outcome);
       }
     }
@@ -208,11 +211,12 @@ export function createOneOnOneGoals(deps: OneOnOneGoalDeps) {
     return message;
   }
 
-  /** Ends the run on its card at once; the turn in flight is the caller's to interrupt. */
+  /** Ends the run on its card at once and drops what the turn in flight held back; that turn is the caller's to interrupt. */
   function stop(threadId: string, outcome: { status: "stopped" | "limit-reached"; detail: string } = { status: "stopped", detail: "Stopped by you." }): boolean {
     const goal = live.get(threadId);
     if (!goal || goal.cancelled) return false;
     goal.cancelled = true;
+    if (goal.lead) deps.turns.stop(goal.lead);
     live.delete(threadId);
     finish(threadId, goal, outcome.status, outcome.detail);
     goal.wake?.();

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { budgetExitCode, checkBudgets, DEFAULT_BUDGETS_FILE, formatReport, loadBudgets, parseBudgets, parseKinds, readPointer, type Budget } from "./bench-budgets.ts";
 
-const PHASES = ["bundle", "server", "start", "screens", "idle", "stream", "big", "routines"];
+const PHASES = ["bundle", "server", "start", "screens", "idle", "stream", "big", "routines", "whiteboard"];
 const budgets: Budget[] = [
   { metric: "/big/stream/componentsRenderedPerCommit", max: 80, kind: "count" },
   { metric: "/big/load/longestTaskMs", max: 1000, kind: "time" },

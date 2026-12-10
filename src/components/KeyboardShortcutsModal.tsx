@@ -25,6 +25,7 @@ function ShortcutRow({ item, isMac }: { item: ShortcutItem; isMac: boolean }) {
     <div className="flex items-center justify-between gap-4 py-1.5">
       <span className="text-[13px] text-ink">{shortcutDescription(item)}</span>
       <div className="flex shrink-0 items-center gap-1">
+        {item.desktopOnly && <span className="me-1 text-[12px] text-ink-tertiary">{t("shortcuts.desktopOnly")}</span>}
         {keys.map((key, index) => (
           <kbd
             key={index}

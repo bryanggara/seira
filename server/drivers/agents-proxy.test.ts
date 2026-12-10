@@ -710,6 +710,7 @@ describe("agents-proxy MCP surface", () => {
       "list_waits",
       "cancel_wait",
       "workflow",
+      "whiteboard",
       "propose_profile",
       "propose_model",
       "propose_team_memory",

@@ -15,12 +15,18 @@ import type {
 import { createAcpDriver, type AcpConfig, type AcpSupport } from "./acp/core.ts";
 import {
   antigravityClientInfo,
+  antigravityOfferedModes,
   antigravityProfileAuthenticated,
   antigravityProfileDirectory,
+  antigravityRuntimeIdentity,
   antigravitySessionSetup,
+  antigravitySignInError,
   antigravityTokenPath,
   authorizationUrlFromLine,
-  noteAntigravitySignedIn,
+  confirmAntigravitySignIn,
+  adoptAntigravitySignIn,
+  forgetAntigravitySignIn,
+  watchAntigravityAccountRuntime,
   noteAntigravitySignInRequired,
   prepareAntigravityProfile,
   probeAntigravityModels,
@@ -28,7 +34,7 @@ import {
   validateAntigravityRuntime,
   verifyAntigravityBrowserHelper,
 } from "./antigravity-acp.ts";
-import { antigravityLimitFacts, watchAntigravityPromptOutcome } from "./antigravity-turn-outcome.ts";
+import { antigravityInvalidToolHistory, antigravityLimitFacts, watchAntigravityPromptOutcome } from "./antigravity-turn-outcome.ts";
 import { AntigravityAuthController } from "./antigravity-auth.ts";
 import {
   antigravityManagedInstallAvailable,
@@ -55,21 +61,22 @@ export function normalizeAntigravityTurn(turn: SendTurnInput, offeredModels: rea
     : turn;
 }
 
-/** Antigravity's session modes: `yolo` for Full, `auto_edit` for auto-accept edits, `default` otherwise (it has no reviewer for Auto). */
-export function antigravityPermissionMode(fullAuto: boolean, approvalMode?: ApprovalMode): "yolo" | "auto_edit" | "default" {
-  if (fullAuto || approvalMode === "full") return "yolo";
-  return approvalMode === "edits" ? "auto_edit" : "default";
+/** The session modes that give Full access, by the names runtimes use, preferred first: agy_acp_server offers `yolo`,
+ * `agy acp` 1.5.19 offers `auto`, which still asks before risky actions. No other mode is sent: Seira has no runtime
+ * evidence of what a mode that promises approval or read-only behaviour enforces. */
+const FULL_ACCESS_MODES = ["yolo", "auto"] as const;
+
+function grantsFullAccess(fullAuto: boolean, approvalMode?: ApprovalMode): boolean {
+  return fullAuto || approvalMode === "full";
 }
 
-const SIGN_IN_WORDS = /\bauthenticat|\bunauthenticated\b|\bsign(?:ed)?[ -]?in\b|\blog(?:ged)?[ -]?in\b|\bcredentials?\b/iu;
-
-/** -32000 is ACP's `auth_required`, but an agent may reuse it for other failures; the text must agree. */
-export function antigravitySignInError(error: unknown): boolean {
-  const value = error as { code?: unknown; message?: unknown; data?: unknown } | null;
-  if (value?.code !== -32000) return false;
-  const data = typeof value.data === "string" ? value.data : value.data && typeof value.data === "object" ? JSON.stringify(value.data) : "";
-  return SIGN_IN_WORDS.test(`${typeof value.message === "string" ? value.message : ""} ${data.slice(0, 2_000)}`);
+/** The mode to send for this approval: the most permissive mode a session offers for Full access, and null for every
+ * other approval, which fails the turn. */
+export function antigravityPermissionMode(fullAuto: boolean, approvalMode: ApprovalMode | undefined, offered: readonly string[]): string | null {
+  return grantsFullAccess(fullAuto, approvalMode) ? FULL_ACCESS_MODES.find((name) => offered.includes(name)) ?? null : null;
 }
+
+export { antigravitySignInError };
 
 const managedAsset = resolveAntigravityReleaseAsset();
 const runtimeProcesses = new AntigravityProcesses();
@@ -77,6 +84,9 @@ const runtimeProcesses = new AntigravityProcesses();
 const offeredModels = new Set<string>();
 /** The version of the runtime each instance's turns were last started on, known before it answers initialize. */
 const launchedVersions = new Map<string, string | null>();
+/** The runtime a turn's sign-in check found signed in, by the turn's environment: the launch resolves the runtime
+ * again, and one the resolver picks in between is checked again before it starts. */
+const checkedRuntimes = new WeakMap<object, string>();
 
 const support: AcpSupport = {
   driverKind: "antigravityAgent",
@@ -109,8 +119,12 @@ const support: AcpSupport = {
 
   resolveCommand: async (env, config, instanceId) => {
     const runtime = await resolveAntigravityRuntime(config.cli, env);
-    launchedVersions.set(instanceId, runtime.version);
     const profile = await prepareAntigravityProfile({ instanceId, runtime, baseEnv: env });
+    const checked = checkedRuntimes.get(env);
+    if (checked !== undefined && checked !== antigravityRuntimeIdentity(runtime) && !(await antigravityProfileAuthenticated(profile, runtime))) {
+      throw new Error(support.loginNote);
+    }
+    launchedVersions.set(instanceId, runtime.version);
     if (profile.tempDirectory) scheduleAntigravityTempSweep(instanceId);
     return {
       command: runtime.executablePath,
@@ -123,7 +137,7 @@ const support: AcpSupport = {
   resolveModels: async (env, config, instanceId) => {
     const runtime = await resolveAntigravityRuntime(config.cli, env);
     const profile = await prepareAntigravityProfile({ instanceId, runtime, baseEnv: env });
-    if (!(await antigravityProfileAuthenticated(profile))) throw new Error(support.loginNote);
+    if (!(await antigravityProfileAuthenticated(profile, runtime))) throw new Error(support.loginNote);
     const catalog = await probeAntigravityModels({
       runtime,
       profile,
@@ -142,20 +156,28 @@ const support: AcpSupport = {
   signInRequest: {
     stderrLine: (line) => authorizationUrlFromLine(line) !== null,
     rpcError: antigravitySignInError,
-    required: (instanceId) => noteAntigravitySignInRequired(antigravityTokenPath(instanceId)),
+    // Security: the shared ACP hook does not say which of the instance's processes asked, so the refusal is held against
+    // every runtime and ends any sign-in confirmed without a token here.
+    required: (instanceId) => noteAntigravitySignInRequired(antigravityTokenPath(instanceId), undefined),
   },
-  processStarted: (child, instanceId) => runtimeProcesses.track(instanceId, child),
+  processStarted: (child, instanceId) => {
+    runtimeProcesses.track(instanceId, child);
+    watchAntigravityAccountRuntime(antigravityTokenPath(instanceId), new Promise<void>((resolve) => { child.once("close", () => resolve()); }));
+  },
   sessionSetupParams: antigravitySessionSetup,
   // One model family's quota is not the account's: Gemini and the models that share another allowance keep running.
   limitFacts: (_text, model) => antigravityLimitFacts(model, [...support.models.options.map((option) => option.id), ...offeredModels]),
   clientInfo: (instanceId) => antigravityClientInfo(launchedVersions.get(instanceId)),
   promptOutcome: (instanceId, sessionId) => watchAntigravityPromptOutcome(support.displayName, antigravityProfileDirectory(instanceId), sessionId),
+  promptInvalidatedSession: antigravityInvalidToolHistory,
   requireAuthenticationBeforeSpawn: true,
   isAuthenticated: async (env, config, instanceId) => {
     try {
       const runtime = await resolveAntigravityRuntime(config.cli, env);
       const profile = await prepareAntigravityProfile({ instanceId, runtime, baseEnv: env });
-      return antigravityProfileAuthenticated(profile);
+      const authenticated = await antigravityProfileAuthenticated(profile, runtime);
+      if (authenticated) checkedRuntimes.set(env, antigravityRuntimeIdentity(runtime));
+      return authenticated;
     } catch {
       return false;
     }
@@ -167,7 +189,7 @@ const support: AcpSupport = {
       return {
         state: "available",
         version: runtime.version,
-        authenticated: await antigravityProfileAuthenticated(profile),
+        authenticated: await antigravityProfileAuthenticated(profile, runtime),
         account: await antigravityAccount(profile.tokenPath),
       };
     } catch (error) {
@@ -176,10 +198,16 @@ const support: AcpSupport = {
   },
 
   configureSession: async ({ request, sessionId, config, turn, configOptions }) => {
-    if (!Array.isArray(configOptions) || !configOptions.some(option => option?.id === "mode")) {
-      return;
+    if (!grantsFullAccess(config.fullAuto, turn.approvalMode)) {
+      throw new Error("Antigravity cannot confirm that it will ask before it acts, so Seira did not run this turn. Choose Full access for this agent, or use another engine.");
     }
-    const wanted = antigravityPermissionMode(config.fullAuto, turn.approvalMode);
+    if (!Array.isArray(configOptions) || !configOptions.some(option => option?.id === "mode")) {
+      throw new Error("Antigravity offers no permission setting, so Seira cannot apply Full access. Use another engine.");
+    }
+    const offered = antigravityOfferedModes(configOptions);
+    if (!offered.length) throw new Error("Antigravity lists a permission setting with no mode Seira can read. Use another engine.");
+    const wanted = antigravityPermissionMode(config.fullAuto, turn.approvalMode, offered);
+    if (!wanted) throw new Error("Antigravity offers no mode that gives Full access. Use another engine.");
     const result = await request("session/set_config_option", {
       sessionId,
       configId: "mode",
@@ -200,10 +228,13 @@ export const AntigravityDriver: ProviderDriver<AcpConfig> = {
     const base = await AcpAntigravityDriver.create(input);
     scheduleAntigravityTempSweep(input.instanceId);
     scheduleAntigravityTempSweep(VERIFICATION_TEMP_KEY);
-    const auth = new AntigravityAuthController(() => {
-      noteAntigravitySignedIn(antigravityTokenPath(input.instanceId));
-      void base.refreshModels?.();
-    });
+    const tokenPath = antigravityTokenPath(input.instanceId);
+    // A sign-in confirmed without a token is stored and held by the instance of its account: one this replaces while it
+    // still runs, under the same id, leaves none.
+    const confirmation = {};
+    adoptAntigravitySignIn(tokenPath, confirmation);
+    // The runtime finishing a sign-in changes nothing here until the browser session that started it takes it.
+    const auth = new AntigravityAuthController();
     let signingOut: Promise<void> = Promise.resolve();
     let installFailure: string | undefined;
     const runtimeAndProfile = async () => {
@@ -259,6 +290,19 @@ export const AntigravityDriver: ProviderDriver<AcpConfig> = {
       getAuthentication: async (flowId) => auth.get(flowId),
       completeAuthentication: async (flowId, callbackUrl) => auth.complete(flowId, callbackUrl),
       cancelAuthentication: async () => auth.cancel(),
+      authenticationAccepted: (flowId) => {
+        const taken = auth.accept(flowId);
+        if (taken.acceptance !== "accepted") return taken.acceptance;
+        try {
+          confirmAntigravitySignIn(tokenPath, confirmation, taken.runtime, taken.key);
+        } catch (error) {
+          auth.untake(flowId);
+          throw error;
+        }
+        // A read already under way joins this one; one that ended before may have found no sign-in to use.
+        void base.refreshModels?.();
+        return taken.acceptance;
+      },
       // A runtime process keeps the account it started with, and can write the token file again as it exits: the
       // sign-in is removed at once, and once more when those processes are gone. A new sign-in waits for that.
       signOut: async () => {
@@ -272,6 +316,7 @@ export const AntigravityDriver: ProviderDriver<AcpConfig> = {
       },
       dispose: async () => {
         auth.cancel();
+        forgetAntigravitySignIn(tokenPath, confirmation);
         await base.dispose();
       },
     };

@@ -21,6 +21,7 @@ const CLAIM_HOURS = 24;
 const AGENT_LIMIT = 3;
 const QUEUE_LIMIT = 10;
 const AREA_LIMIT = 5;
+const BLOCKED = "blocked";
 const DEFAULT_REPOSITORY = "seira-bot/seira";
 const PRIORITIES = ["P0", "P1", "P2", "P3"];
 const SIZES = ["size: XS", "size: S", "size: M", "size: L", "size: XL"];
@@ -154,6 +155,8 @@ function windowCanApply(issue) {
 function holdReason(issue, linkedOpenPrs) {
   if (issue.labels.includes(HUMAN_WINDOW)) return "human window: open to people only";
   if (issue.labels.includes(CLAIMED_HUMAN) || issue.assignees.length > 0) return "held by a person";
+  if (issue.labels.includes(BLOCKED)) return "blocked: the issue waits for something else";
+  if (issue.subIssues > 0) return "has sub-issues: take one of its sub-issues instead";
   if (priorityOf(issue.labels) === null) return "not triaged";
   if (linkedOpenPrs.length > 0) return `open pull request #${linkedOpenPrs[0]}`;
   return null;
@@ -248,6 +251,7 @@ export function wipBlock({ issue, agent, by = null, issues, prs, claimsByIssue, 
     const time = entry?.claims?.[0]?.at ?? entry?.claimLabeledAt ?? null;
     return !isStale(time, now);
   };
+  if (priorityOf(issue.labels) === "P1") return null;
   for (const area of areasOf(issue.labels)) {
     const count = issues.filter((other) => other.number !== issue.number && other.labels.includes(area) && inProgress(other)).length;
     if (count >= AREA_LIMIT) return `area limit: ${count} issues in ${area} are in progress`;
@@ -308,6 +312,7 @@ export function normalizeIssue(raw) {
     labels: (raw.labels ?? []).map((label) => (typeof label === "string" ? label : label.name)),
     assignees: (raw.assignees ?? []).map((assignee) => assignee.login),
     created_at: raw.created_at,
+    subIssues: raw.sub_issues_summary?.total ?? 0,
   };
 }
 

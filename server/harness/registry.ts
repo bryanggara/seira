@@ -577,12 +577,18 @@ export class ProviderRegistry {
     );
   }
 
-  async disposeAll() {
-    await Promise.allSettled(this.instances().map((i) => i.dispose()));
+  /** Disposes every provider, whatever any other one does. `failed` names the instances whose disposal threw or rejected,
+   * never why: an error can carry what a provider holds. */
+  async disposeAll(): Promise<{ ok: boolean; failed: string[] }> {
+    const live = this.instances();
+    const results = await Promise.allSettled(live.map(async (i) => await i.dispose()));
+    const failed = live.filter((_, index) => results[index]!.status === "rejected").map((i) => i.instanceId);
+    if (failed.length) console.warn(`providers: ${failed.length} did not shut down cleanly: ${failed.join(", ")}`);
     this.byId.clear();
     this.cliByInstance.clear();
     this.lastSnapshots.clear();
     this.seeds.clear();
+    return { ok: failed.length === 0, failed };
   }
 
   async dispose(instanceId: InstanceId) {

@@ -92,6 +92,7 @@ function makeWorld({ issues = [], prs = [], windowLabel = true, events = {}, com
     created_at: each.created_at,
     labels: each.labels.map((name) => ({ name })),
     assignees: each.assignees.map((login) => ({ login })),
+    sub_issues_summary: { total: each.subIssues ?? 0 },
   });
   const page = (items, query) => {
     const number = Number(/(?:^|&)page=(\d+)/.exec(query)?.[1] ?? 1);
@@ -216,6 +217,21 @@ describe("evaluate", () => {
 
   it("AC-02 skips an assignee on its own", () => {
     expect(evaluate(issue(1, ["P1"], { assignees: ["alice"] }), baseCtx())).toEqual({ free: false, reason: "held by a person" });
+  });
+
+  it("skips an issue with the label blocked", () => {
+    expect(evaluate(issue(1, ["P1", "blocked"]), baseCtx())).toEqual({
+      free: false,
+      reason: "blocked: the issue waits for something else",
+    });
+  });
+
+  it("skips an issue that has sub-issues", () => {
+    expect(evaluate(issue(1, ["P1"], { subIssues: 2 }), baseCtx())).toEqual({
+      free: false,
+      reason: "has sub-issues: take one of its sub-issues instead",
+    });
+    expect(evaluate(issue(1, ["P1"], { subIssues: 0 }), baseCtx()).free).toBe(true);
   });
 
   it("AC-05 skips an issue without a priority", () => {
@@ -466,6 +482,21 @@ describe("wipBlock", () => {
     );
   });
 
+  it("lets a P1 issue skip the area limit but not the agent or queue limit", () => {
+    const area = (number) => issue(number, ["P1", "area: server", "claimed: agent"]);
+    const issues = [1, 2, 3, 4, 5].map(area);
+    const claimsByIssue = new Map([1, 2, 3, 4, 5].map((number) => owned(number, `agent-${number}`)));
+    const full = (labels) => wipBlock(input({ issues, claimsByIssue, issue: issue(50, labels), agent: null }));
+    expect(full(["P2", "area: server"])).toBe("area limit: 5 issues in area: server are in progress");
+    expect(full(["P1", "area: server"])).toBeNull();
+    const bots = Array.from({ length: 10 }, (_, i) => pr(100 + i, `bot-${i}`));
+    expect(wipBlock(input({ issues, claimsByIssue, issue: issue(50, ["P1", "area: server"]), agent: null, prs: bots }))).toBe(
+      "queue limit: 10 agent pull requests wait for merge",
+    );
+    const mine = new Map([1, 2, 3].map((number) => owned(number, "seira-lagus")));
+    expect(wipBlock(input({ issues, claimsByIssue: mine, issue: issue(50, ["P1", "area: server"]) }))).toMatch(/^agent limit: /);
+  });
+
   it("counts only the claims of the same account when the account is known", () => {
     const of = (number, by) => [number, { claims: [{ agent: "seira-lagus", at: ago(1), commentId: number, by }], claimLabeledAt: null }];
     const claimsByIssue = new Map([of(1, "mallory"), of(2, "mallory"), of(3, "mallory")]);
@@ -550,6 +581,27 @@ describe("list and check", () => {
     expect(out).toContain("skipped: not triaged: #6");
     expect(out).toContain("skipped: open pull request #90: #10");
     expect(out).toContain("skipped: held by another agent (seira-urokai): #9");
+  });
+
+  it("skips a blocked issue and an issue with sub-issues in list", async () => {
+    const w = makeWorld({ issues: [issue(1, ["P1"]), issue(2, ["P1", "blocked"]), issue(3, ["P1"], { subIssues: 2 })] });
+    const { out } = await run(["list", "--agent", "seira-lagus"], w);
+    expect(out.filter((line) => line.startsWith("#"))).toEqual(["#1 P1 - Issue 1"]);
+    expect(out).toContain("skipped: blocked: the issue waits for something else: #2");
+    expect(out).toContain("skipped: has sub-issues: take one of its sub-issues instead: #3");
+  });
+
+  it("refuses to claim a blocked issue and an issue with sub-issues", async () => {
+    const w = makeWorld({ issues: [issue(2, ["P1", "blocked"]), issue(3, ["P1"], { subIssues: 2 })] });
+    expect(await claim(w.api, { number: 2, agent: "seira-lagus", now: NOW })).toEqual({
+      status: "skip",
+      reason: "blocked: the issue waits for something else",
+    });
+    expect(await claim(w.api, { number: 3, agent: "seira-lagus", now: NOW })).toEqual({
+      status: "skip",
+      reason: "has sub-issues: take one of its sub-issues instead",
+    });
+    expect(w.comments[2] ?? []).toEqual([]);
   });
 
   it("AC-06 filters by every given label", async () => {
@@ -1534,7 +1586,7 @@ describe("concurrent claims", () => {
   });
 
   it("keeps the area limit when two agents claim in one area at once", async () => {
-    const area = (number, extra = []) => issue(number, ["P1", "area: server", ...extra]);
+    const area = (number, extra = []) => issue(number, ["P2", "area: server", ...extra]);
     const w = makeWorld({
       issues: [area(1), area(2), ...[3, 4, 5, 6].map((number) => area(number, ["claimed: agent"]))],
       comments: {
@@ -1547,7 +1599,7 @@ describe("concurrent claims", () => {
     const results = await together(w, [[1, "seira-lagus"], [2, "seira-rai"]]);
     expect(results.map((each) => each.status).sort()).toEqual(["claimed", "lost"]);
     expect(results.find((each) => each.status === "lost").reason).toBe("area limit: 5 issues in area: server are in progress");
-    expect(w.issue(loserOf(results, [1, 2])).labels).toEqual(["P1", "area: server"]);
+    expect(w.issue(loserOf(results, [1, 2])).labels).toEqual(["P2", "area: server"]);
   });
 
   it("keeps both claims when the limits allow them", async () => {

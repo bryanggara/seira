@@ -8,6 +8,7 @@ import { CLOUD_OUTSIDE_KEY } from "./cloud-sharing.ts";
 import { openRuntimeStore } from "./runtime/store.ts";
 import type { Workflow, WorkflowRun } from "../shared/workflows.ts";
 import { openWorkflowStore } from "./workflows/store.ts";
+import { createWhiteboardHost } from "./host/whiteboard-host.ts";
 import type { Assignment } from "./runtime/types.ts";
 import { createWorkspaceBackupSnapshot, stagedWorkspaceData, stageWorkspaceBackup } from "./workspace-backup.ts";
 import { ensureMemoryIndex } from "./message-db-memory-index.ts";
@@ -40,7 +41,7 @@ function teamData(root: string): void {
   json(join(root, "person-inbox.json"), { items: [{ text: "Bob's inbox line" }] });
   file(join(root, "workspaces", "bobs-own", "MEMORY.md"), "Bob's own bot's notes");
   json(join(root, "config.json"), { language: "en" });
-  for (const name of ["bobs.png", "both.png", "unsent.png", "avatar.png"]) file(join(root, "attachments", name));
+  for (const name of ["bobs.png", "both.png", "unsent.png", "avatar.png", "bobboard.png", "teamboard.png"]) file(join(root, "attachments", name));
   file(join(root, "people", BOB, "uploads.json"), JSON.stringify(["unsent.png", "avatar.png"]));
   file(join(root, "workspaces", "bot", "MEMORY.md"), "team notes");
   file(join(root, "workspaces", `bot--member-${BOB}`, "MEMORY.md"), "Bob's notes");
@@ -82,6 +83,14 @@ function teamData(root: string): void {
     workflows.putWorkflow({ ...flow("wf-mixed", "bot"), updatedAt: 2 });
     workflows.putRun({ ...flowRun("run-mixed", "bot", "bob-chat"), workflowId: "wf-mixed" });
   } finally { workflows.close(); }
+  const boards = createWhiteboardHost({ dataDir: root, emit: () => undefined });
+  try {
+    for (const [threadId, text, picture] of [["main", "team board", "teamboard.png"], ["bob-chat", "Bob board secret", "bobboard.png"]] as const) {
+      const board = boards.create({ threadId, creator: { kind: "person", id: "p" } });
+      const image = { id: "i1", type: "image", x: 200, y: 0, w: 80, h: 80, alt: "pic", attachment: picture };
+      boards.write(board.id, { ops: [{ op: "add", element: { id: "n1", type: "sticky", x: 0, y: 0, w: 100, h: 80, text, color: "yellow" } }, { op: "add", element: image }] }, { kind: "person", id: "p" }, { attachmentOk: () => true });
+    }
+  } finally { boards.close(); }
 }
 
 const table = (path: string, sql: string) => { const db = new DatabaseSync(path, { readOnly: true }); try { return db.prepare(sql).all(); } finally { db.close(); } };
@@ -107,6 +116,10 @@ describe("what a Team Cloud's export leaves out (the private sentence: not the O
     expect(omittedAsTeamPrivate("person-inbox.json", privacy)).toBe(true);
     const attachments = teamPrivateAttachments(root, join(root, "messages.db"), privacy);
     expect([...attachments].sort()).toEqual(["bobs.png", "unsent.png"]);
+    const withBoards = teamPrivateAttachments(root, join(root, "messages.db"), privacy, join(root, "whiteboards.db"));
+    expect([...withBoards].sort()).toEqual(["bobboard.png", "bobs.png", "unsent.png"]);
+    expect(omittedAsTeamPrivate("attachments/bobboard.png", { ...privacy, attachments: withBoards })).toBe(true);
+    expect(omittedAsTeamPrivate("attachments/teamboard.png", { ...privacy, attachments: withBoards })).toBe(false);
     expect(omittedAsTeamPrivate("attachments/bobs.png", { ...privacy, attachments })).toBe(true);
     expect(omittedAsTeamPrivate("attachments/both.png", { ...privacy, attachments })).toBe(false);
     expect(omittedAsTeamPrivate(`workspaces/bot--member-${BOB}/MEMORY.md`, privacy)).toBe(true);
@@ -193,6 +206,17 @@ describe("what a Team Cloud's export leaves out (the private sentence: not the O
     expect(textOf(workflows)).toContain("team output");
   });
 
+  it("strips the whiteboards of private chats from the whiteboard snapshot", () => {
+    const root = directory();
+    teamData(root);
+    const whiteboards = join(root, "whiteboards.db");
+    stripTeamPrivate({ messages: join(root, "messages.db"), runtime: join(root, "runtime.db"), whiteboards }, { threads: new Set(["bob-chat"]), bots: new Set(), attachments: new Set() });
+    expect(table(whiteboards, "SELECT thread_id AS id FROM boards").map((row) => row.id)).toEqual(["main"]);
+    expect(table(whiteboards, "SELECT board_id FROM elements")).toHaveLength(2);
+    expect(table(whiteboards, "SELECT board_id FROM writes")).toHaveLength(1);
+    expect(textOf(whiteboards).toLowerCase()).not.toContain("secret");
+  });
+
   it("on a Team Cloud the export carries the team's things and nothing of Bob's alone; off a team everything stays", async () => {
     process.env.SEIRA_CLOUD_ROLE = "team";
     const root = directory();
@@ -212,6 +236,8 @@ describe("what a Team Cloud's export leaves out (the private sentence: not the O
     expect(existsSync(join(team.data, "attachments", "bobs.png"))).toBe(false);
     expect(existsSync(join(team.data, "attachments", "unsent.png"))).toBe(false);
     expect(existsSync(join(team.data, "attachments", "both.png"))).toBe(true);
+    expect(existsSync(join(team.data, "attachments", "bobboard.png"))).toBe(false);
+    expect(existsSync(join(team.data, "attachments", "teamboard.png"))).toBe(true);
     expect(existsSync(join(team.data, "attachments", "avatar.png"))).toBe(true);
     expect(existsSync(join(team.data, "workspaces", "bobs-own"))).toBe(false);
     expect(table(join(team.data, "messages.db"), "SELECT thread_id AS id FROM messages").map((row) => row.id).sort()).toEqual(["main", "outside-thread", "room-thread"]);
@@ -219,6 +245,9 @@ describe("what a Team Cloud's export leaves out (the private sentence: not the O
     expect(textOf(join(team.data, "messages.db")).toLowerCase()).not.toContain("secret");
     expect(table(join(team.data, "workflows.db"), "SELECT run_id AS id FROM workflow_runs").map((row) => row.id)).toEqual(["run-bot"]);
     expect(existsSync(join(team.data, "workflows.db-wal"))).toBe(false);
+    expect(table(join(team.data, "whiteboards.db"), "SELECT thread_id AS id FROM boards").map((row) => row.id)).toEqual(["main"]);
+    expect(existsSync(join(team.data, "whiteboards.db-wal"))).toBe(false);
+    expect(textOf(join(team.data, "whiteboards.db")).toLowerCase()).not.toContain("secret");
     expect(textOf(join(team.data, "workflows.db")).toLowerCase()).not.toContain("secret");
 
     process.env.SEIRA_CLOUD_ROLE = "home";
@@ -229,5 +258,7 @@ describe("what a Team Cloud's export leaves out (the private sentence: not the O
     expect(existsSync(join(home.data, "workspaces", `bot--member-${BOB}`, "MEMORY.md"))).toBe(true);
     expect(table(join(home.data, "messages.db"), "SELECT thread_id AS id FROM messages").map((row) => row.id).sort()).toEqual(["bob-chat", "bobs-inbox", "main", "outside-thread", "room-thread"]);
     expect(table(join(home.data, "workflows.db"), "SELECT run_id AS id FROM workflow_runs").map((row) => row.id).sort()).toEqual(["run-bobs-own", "run-bot", "run-mixed"]);
+    expect(table(join(home.data, "whiteboards.db"), "SELECT thread_id AS id FROM boards").map((row) => row.id).sort()).toEqual(["bob-chat", "main"]);
+    expect(table(join(home.data, "whiteboards.db"), "SELECT json FROM elements").map((row) => String(row.json)).join(" ")).toContain("Bob board secret");
   }, 60_000);
 });

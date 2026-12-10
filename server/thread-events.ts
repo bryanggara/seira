@@ -225,6 +225,7 @@ export function isRuntimeEvent(value: unknown): value is RuntimeEvent {
       return true;
     case "runtime.error":
       return typeof value.message === "string" &&
+        stringOrMissing(value.invalidatedSessionId) &&
         (value.setup === undefined || typeof value.setup === "boolean") &&
         (value.claudeUpdate === undefined || typeof value.claudeUpdate === "boolean");
     default:

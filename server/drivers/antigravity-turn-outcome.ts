@@ -24,6 +24,7 @@ const ERROR_STEP_TYPE = 17;
 const MAX_ERROR_PAYLOAD_BYTES = 16_384;
 // The Go harness's rendering of a Google API error, as the agent's api_errors.py reads it.
 const API_ERROR = /Error (\d{3}), Message: (.+?), Status: ([A-Z_]+)/s;
+const INVALID_TOOL_HISTORY = /\bmessages\.\d+\.content\.\d+\.tool_use\.input:\s*Field required\b/u;
 const QUOTA_EXHAUSTED = /\breason:QUOTA_EXHAUSTED\b/;
 const RESET_TIMESTAMP = /\bquotaResetTimeStamp:([^\s\]]+)/;
 const RESET_DELAY = /\bquotaResetDelay:((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?=[\s\]])/;
@@ -54,6 +55,10 @@ interface LastStep {
 }
 
 export type AntigravityPromptCheck = (result: unknown) => Promise<AcpReportedFailure | undefined>;
+
+export function antigravityInvalidToolHistory(error: unknown): boolean {
+  return error instanceof Error && INVALID_TOOL_HISTORY.test(error.message);
+}
 
 /** Proves a native runtime entry is at its literal path below the canonical profile: every component exists with the
  * expected type and none is a link. A link could point at another session's database under the same profile. */
@@ -149,6 +154,12 @@ export function antigravityTurnFailure(
   const text = errorText ?? "";
   const apiError = API_ERROR.exec(text);
   if (stopReason === "refusal" || QUOTA_EXHAUSTED.test(text)) return usageLimit(provider, text, now, timeZone);
+  const invalidHistory = INVALID_TOOL_HISTORY.exec(text)?.[0];
+  if (invalidHistory) {
+    return new AcpReportedFailure({
+      message: `${provider} could not read this conversation's tool history (${invalidHistory}). Your next message will start a new session with the conversation so far.`,
+    }, false);
+  }
   if (apiError === null) return new AcpReportedFailure(engineFailure(provider, "", { kind: "refused", status: null })!, false);
   const [, httpStatus, message, status] = apiError;
   if (httpStatus === "429" || status === "RESOURCE_EXHAUSTED") return usageLimit(provider, text, now, timeZone);

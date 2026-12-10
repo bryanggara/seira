@@ -1,5 +1,6 @@
 import { Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { usePageRequest } from "@/lib/page-requests";
 
 import type { BoardCard, BoardColumn as BoardColumnId } from "../../../shared/board";
 import { clearBoardCardRequest, useBoardCardRequest } from "@/lib/board-focus";
@@ -93,6 +94,7 @@ export function BoardPage() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+  usePageRequest("new-todo", () => { if (!openId && !adding) startAdding(); });
   const chooseView = (next: BoardViewMode) => { setMode(next); writeBoardViewMode(next); };
   const counts = Object.fromEntries(COLUMNS.map((column) => [column.id, cardsIn(cards, column.id).length])) as Record<BoardColumnId, number>;
   const empty = board.loaded && cards.length === 0 && !adding;

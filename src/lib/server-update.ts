@@ -1,6 +1,7 @@
 import type { ServerUpdateReason, ServerUpdateStatus } from "../../shared/server-update";
 import type { AppUpdateAnswer, AppUpdateWay } from "@/types/ogb";
 import type { LocaleKey } from "@/locales";
+import { APP_ANSWER_TEXT } from "./app-update-here";
 import { appVersion } from "./app-links";
 import { t } from "./i18n";
 
@@ -113,13 +114,6 @@ function reasonText(reason: ServerUpdateReason, status: ServerUpdateStatus, run?
       : { list: "docker volume ls --filter label=com.seira.role=update-backup", remove: "docker volume rm <name>" }),
   });
 }
-
-const APP_ANSWER_TEXT: Partial<Record<AppUpdateAnswer, LocaleKey>> = {
-  downloading: "serverUpdate.appDownloading",
-  current: "serverUpdate.appCurrent",
-  failed: "serverUpdate.appFailed",
-  unavailable: "serverUpdate.appUnavailable",
-};
 
 function runNote(status: ServerUpdateStatus | null): Pick<ServerUpdateView, "note" | "noteTone"> {
   const run = status?.run;

@@ -773,6 +773,10 @@ export function frameForMember(payload: Record<string, unknown>, ctx: FrameConte
       const narrowed = Object.fromEntries(Object.entries(payload).map(([key, value]) => [key, narrowedHolds(key, value, visible)]));
       return Object.keys(payload).some((key) => key === "heldBots" || key === "pausedBots" || key === "pausedByPerson") ? narrowed : payload;
     }
+    case "whiteboard.changed":
+    case "whiteboard.claim":
+    case "whiteboard.deleted":
+      return visible.thread(str(payload.threadId)) ? payload : undefined;
     case "routine.deleted":
     case "workflow.deleted":
     case "webhook.deleted":

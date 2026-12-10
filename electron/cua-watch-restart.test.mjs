@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const fixture = vi.hoisted(() => ({ home: "", alive: true, dead: new Set(), hosts: [], failStarts: 0, granted: true }));
-vi.mock("electron", () => ({ app: { isPackaged: false, getPath: () => fixture.home }, ipcMain: { handle: () => {} } }));
+const fixture = vi.hoisted(() => ({ home: "", alive: true, dead: new Set(), hosts: [], failStarts: 0, granted: true, asked: 0 }));
+vi.mock("electron", () => ({ app: { isPackaged: false, getPath: () => fixture.home }, ipcMain: { handle: () => {} },
+  systemPreferences: { isTrustedAccessibilityClient: () => fixture.granted, getMediaAccessStatus: () => (fixture.granted ? "granted" : "denied") } }));
 vi.mock("@trycua/cua-driver/embedded", () => ({
   EmbeddedCuaDriverHost: class {
     static withOptions() { return new this(); }
@@ -23,7 +24,7 @@ vi.mock("@trycua/cua-driver/embedded", () => ({
   },
 }));
 vi.mock("@trycua/cua-driver/electron", () => ({
-  requestMacOSPermissions: () => ({ accessibility: fixture.granted, screenRecording: fixture.granted }),
+  requestMacOSPermissions: () => { fixture.asked += 1; return { accessibility: fixture.granted, screenRecording: fixture.granted }; },
   hasRequiredMacOSPermissions: () => fixture.granted,
 }));
 vi.mock("node:fs", async (original) => {
@@ -55,7 +56,7 @@ vi.mock("./cua-restart.mjs", async (original) => {
 
 let cua;
 beforeEach(async () => {
-  Object.assign(fixture, { home: mkdtempSync(join(tmpdir(), "seira-cua-watch-")), alive: true, dead: new Set(), hosts: [], failStarts: 0, granted: true });
+  Object.assign(fixture, { home: mkdtempSync(join(tmpdir(), "seira-cua-watch-")), alive: true, dead: new Set(), hosts: [], failStarts: 0, granted: true, asked: 0 });
   vi.stubEnv("SEIRA_CUA_EMBEDDED", "1");
   vi.stubEnv("CUA_DRIVER_PATH", "/fixture/cua-driver");
   vi.resetModules();
@@ -115,6 +116,20 @@ describe.skipIf(process.platform !== "darwin")("the Mac driver dies after it sta
     await pause(100);
     expect(fixture.hosts).toHaveLength(1);
     expect(JSON.parse((await import("node:fs")).readFileSync(join(fixture.home, "cua-connection.json"), "utf8")).mode).toBe("unavailable");
+  });
+
+  it("a launch never asks macOS; only the person's Retry does", async () => {
+    fixture.granted = false;
+    await expect(cua.startCua()).resolves.toMatchObject({ mode: "unavailable" });
+    expect(fixture.asked).toBe(0);
+    expect(fixture.hosts).toHaveLength(0);
+    await cua.requestComputerUse();
+    expect(fixture.asked).toBe(1);
+  });
+
+  it("a launch with the grants already given starts the driver without asking", async () => {
+    await expect(cua.startCua()).resolves.toMatchObject({ mode: "embedded" });
+    expect(fixture.asked).toBe(0);
   });
 
   it("stops watching on an explicit Stop", async () => {

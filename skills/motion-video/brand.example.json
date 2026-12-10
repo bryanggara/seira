@@ -1,0 +1,16 @@
+{
+  "name": "Example Coffee",
+  "logoText": "Example Coffee",
+  "colors": {
+    "ink": "#24170F",
+    "muted": "#7A6555",
+    "paper": "#F6EFE3",
+    "surface": "#EBDDC7",
+    "brand": "#2F5E4C",
+    "brandSoft": "#D6E5DA",
+    "accent": "#E8A33D",
+    "alert": "#B8402F",
+    "onBrand": "#FFFFFF"
+  },
+  "fonts": { "heading": "Fraunces", "body": "Plus Jakarta Sans", "hand": "Caveat" }
+}

@@ -7,8 +7,14 @@ export type GoalLeadTurn = {
   assistantItems: string[];
   /** A timed-out provider may still emit: keep swallowing until its real completion arrives. */
   discard: boolean;
+  /** The person stopped the goal: nothing this turn says reaches the chat, held back or late. */
+  stopped: boolean;
   cleanupTimer?: ReturnType<typeof setTimeout>;
 };
+
+export function showsText(turn: GoalLeadTurn): boolean {
+  return !turn.discard && !turn.stopped;
+}
 
 const GUARD_MS = 5 * 60_000;
 
@@ -65,9 +71,14 @@ export function createGoalTurns(deps: { retireProviderTurn(turnId: string): void
   }
 
   function begin(threadId: string): GoalLeadTurn {
-    const turn: GoalLeadTurn = { token: Symbol("goal-coordinator-turn"), assistantItems: [], discard: false };
+    const turn: GoalLeadTurn = { token: Symbol("goal-coordinator-turn"), assistantItems: [], discard: false, stopped: false };
     add(threadId, turn);
     return turn;
+  }
+
+  function stop(turn: GoalLeadTurn): void {
+    turn.stopped = true;
+    turn.assistantItems = [];
   }
 
   function end(threadId: string, turn: GoalLeadTurn, outcome: string | undefined): void {
@@ -88,6 +99,7 @@ export function createGoalTurns(deps: { retireProviderTurn(turnId: string): void
 
   return {
     begin,
+    stop,
     end,
     remove,
     forEvent,

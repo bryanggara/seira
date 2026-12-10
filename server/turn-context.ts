@@ -1,5 +1,20 @@
-import type { DriverKind } from "./contracts.ts";
+import type { DriverKind, RuntimeEvent } from "./contracts.ts";
 import { replaysTranscriptNatively } from "./runtime/capabilities.ts";
+import type { Store } from "./store.ts";
+
+export function recordProviderSession(store: Store, botId: string, event: RuntimeEvent): void {
+  const { providerInstanceId, threadId } = event;
+  if (!providerInstanceId) return;
+  if (event.type === "session.started" && event.sessionId) {
+    store.setResumeCursor(botId, providerInstanceId, event.sessionId, threadId);
+  } else if (event.type === "runtime.error" && event.invalidatedSessionId) {
+    const task = store.taskByThread(botId, threadId);
+    if (task?.resumeCursors[providerInstanceId] !== event.invalidatedSessionId) return;
+    const resumeCursors = { ...task.resumeCursors };
+    delete resumeCursors[providerInstanceId];
+    store.patchTask(botId, threadId, { resumeCursors });
+  }
+}
 
 export function replaysNatively(kind: DriverKind): boolean {
   return replaysTranscriptNatively(kind);

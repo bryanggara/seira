@@ -46,6 +46,17 @@ describe("KeyboardShortcutsModal", () => {
     expect(keys(html, "Mark the selected text as code")).toEqual(["Ctrl", "E"]);
   });
 
+  it("marks the keys that only the desktop app answers", () => {
+    const html = renderToStaticMarkup(createElement(KeyboardShortcutsModal, { open: true, onClose: vi.fn() }));
+    expect(keys(html, "Open Settings")).toEqual(["Ctrl", ","]);
+    for (const description of ["Create a new bot", "Start a new thread with the selected bot", "Open Settings"]) {
+      const row = html.slice(html.indexOf(`>${description}</span>`)).split("</div>")[0]!;
+      expect(row, description).toContain("desktop app only");
+    }
+    const find = html.slice(html.indexOf(">Find in conversation</span>")).split("</div>")[0]!;
+    expect(find).not.toContain("desktop app only");
+  });
+
   it("does not render when closed", () => {
     expect(renderToStaticMarkup(createElement(KeyboardShortcutsModal, { open: false, onClose: vi.fn() }))).toBe("");
   });

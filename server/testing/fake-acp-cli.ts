@@ -29,6 +29,7 @@
 //   FAKE_ACP_GROK_NATIVE_MCP  _x.ai/mcp/list reports these comma-separated native servers after the session's accepted ones
 //   FAKE_ACP_MCP_TRANSPORTS  remote MCP transports advertised in initialize, e.g. "http,sse"
 //   FAKE_ACP_PERMISSION_OPTIONS  JSON options override in permission mode
+//   FAKE_ACP_AUTH_METHOD=oauth-personal  also answers agentInfo as agy_acp_server 1.4.3 (FAKE_ACP_AGENT_VERSION sets the version)
 //   FAKE_ACP_DUMP  path for {argv, env}; with FAKE_ACP_MODES or FAKE_ACP_MODELS also <dump>.prompts.jsonl
 //     and <dump>.initialize.json for the initialize params
 //   FAKE_ACP_LAUNCH_COUNT_FILE  process counter incremented at startup
@@ -63,6 +64,9 @@
 //   FAKE_ACP_UPDATES_FILE  JSON array of session/update params ({update, _meta?}) re-read per prompt, sent as-is
 //   FAKE_ACP_AUTOPILOT=1  set_config_option takes Kiro 3.1.0's `autopilot` ("on" or "off")
 //   FAKE_ACP_MODE_ACK_FILE  while it exists a mode switch answers "empty" (no configOptions) or "error"
+//   FAKE_ACP_MODE_OPTIONS  JSON sent as-is as the mode option's `options`; the option is advertised even without
+//     FAKE_ACP_MODES, which still decides the values set_config_option accepts
+//   FAKE_ACP_CONFIG_REQUEST_FILE  one {"configId","value"} line appended per set_config_option request, before its answer
 //   FAKE_ACP_HANG_ON  a prompt whose text holds this hangs as in mode hang; others answer
 //   FAKE_ACP_CURSOR_FAST=1  a `fast` select ("true") once initialize declares _meta.parameterizedModelPicker, as Cursor CLI 2026.10.19; =stuck acknowledges set_config_option but keeps "true"
 //   FAKE_ACP_SESSION_CLOSE=1  initialize advertises sessionCapabilities.close (OpenCode 1.19); session/close answers {}
@@ -177,6 +181,7 @@ const variantValues = (entries: any[]): string[] => entries.flatMap((entry) => (
 ));
 const modes = (process.env.FAKE_ACP_MODES ?? "").split(",").filter(Boolean);
 let currentMode: string | null = modes[0] ?? null;
+const modeOptions = process.env.FAKE_ACP_MODE_OPTIONS;
 let currentFast: string | null = null;
 const taskIdFile = process.env.FAKE_ACP_TASKID_FILE ?? "";
 const peerIdOf = (list: string): string => /id: ([\w-]+)/.exec(list)?.[1] ?? "";
@@ -237,13 +242,13 @@ const configOptions = () => {
       currentValue: currentVariant,
       options: variant.options,
     }] : []),
-    ...(modes.length ? [{
+    ...(modes.length || modeOptions ? [{
       id: "mode",
       name: "Mode",
       category: "mode",
       type: "select",
       currentValue: currentMode,
-      options: modes.map((value) => ({ value, name: value })),
+      options: modeOptions ? JSON.parse(modeOptions) : modes.map((value) => ({ value, name: value })),
     }] : []),
     ...(currentFast ? [{
       id: "fast",
@@ -846,7 +851,7 @@ function handle(msg: any) {
         authMethods,
         agentInfo: agentName
           ? { name: agentName, version: process.env.FAKE_ACP_AGENT_VERSION ?? "test" }
-          : undefined,
+          : process.env.FAKE_ACP_AUTH_METHOD === "oauth-personal" ? { name: "antigravity-acp", version: process.env.FAKE_ACP_AGENT_VERSION ?? "1.4.3" } : undefined,
         agentCapabilities: agentName || acceptsImages || mcpTransports.length || closesSessions || deletesSessions
           ? {
               ...(agentName ? { loadSession: true, sessionCapabilities: { resume: true }, auth: { logout: true } } : {}),
@@ -1001,6 +1006,9 @@ function handle(msg: any) {
     }
     case "session/set_config_option": {
       const { configId, value } = msg.params ?? {};
+      if (process.env.FAKE_ACP_CONFIG_REQUEST_FILE) {
+        appendFileSync(process.env.FAKE_ACP_CONFIG_REQUEST_FILE, JSON.stringify({ configId, value }) + "\n");
+      }
       const variant = variantConfigs[currentModel ?? ""];
       if (variant && configId === (variant.id ?? "effort") && variantValues(variant.options).includes(value)) {
         if (!process.env.FAKE_ACP_VARIANT_STICKS) currentVariant = value;
