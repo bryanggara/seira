@@ -1307,6 +1307,28 @@ describe("Antigravity driver over shared ACP", () => {
     expect(readFileSync(`${dump}.prompts.jsonl`, "utf8").trim().split("\n").map((line) => JSON.parse(line).mode)).toEqual(["auto", "auto"]);
   });
 
+  it("fails background text generation closed, even on a Full access instance, and never raises the level", async () => {
+    ensureDirs();
+    const fake = fakeRuntime();
+    const rpcFile = join(fake.directory, "rpc.jsonl");
+    const instanceId = "antigravity-background-text";
+    const tokenDirectory = join(antigravityProfileDirectory(instanceId), "antigravity-acp");
+    mkdirSync(tokenDirectory, { recursive: true });
+    writeFileSync(join(tokenDirectory, "acp_token.json"), "{}", { mode: 0o600 });
+    instance = await AntigravityDriver.create({
+      instanceId,
+      displayName: "Antigravity",
+      environment: { FAKE_ACP_AUTH_METHOD: "oauth-personal", FAKE_ACP_MODELS: "gemini-3.8-flash", FAKE_ACP_MODES: "default,yolo", FAKE_ACP_RPC_APPEND_FILE: rpcFile },
+      enabled: true,
+      config: { cli: fake.executable, fullAuto: true },
+    });
+    await expect(instance.generateMemoryText!("summarize")).rejects.toThrow(/cannot confirm that it will ask before it acts/u);
+    const methods = existsSync(rpcFile) ? readFileSync(rpcFile, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line).method) : [];
+    expect(methods).not.toContain("session/prompt");
+    expect(methods).not.toContain("session/set_mode");
+    expect(methods).not.toContain("session/set_config_option");
+  });
+
   async function runFullAccessTurn(instanceId: string, environment: Record<string, string>) {
     ensureDirs();
     const fake = fakeRuntime();

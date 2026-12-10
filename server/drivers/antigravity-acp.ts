@@ -45,6 +45,7 @@ export {
   confirmAntigravitySignIn,
   forgetAntigravitySignIn,
   adoptAntigravitySignIn,
+  retryAntigravityPendingTransitions,
   AntigravitySignOutNotSaved,
   antigravityProfileAuthenticated,
   type AntigravitySignInSeen,

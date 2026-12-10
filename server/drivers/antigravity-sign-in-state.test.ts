@@ -13,6 +13,7 @@ import {
   holdAntigravitySignIn,
   noteAntigravitySignInRequired,
   removeAntigravitySignIn,
+  retryAntigravityPendingTransitions,
   type AntigravityProfile,
 } from "./antigravity-acp.ts";
 import type { AntigravityRuntime } from "./antigravity-runtime.ts";
@@ -90,6 +91,13 @@ afterEach(async () => {
 });
 
 const restart = () => dropAntigravitySignInMemory();
+const recoverStorage = () => {
+  vi.mocked(fs.openSync).mockReset().mockImplementation(real.openSync);
+  vi.mocked(fs.writeSync).mockReset().mockImplementation(real.writeSync);
+  vi.mocked(fs.fsyncSync).mockReset().mockImplementation(real.fsyncSync);
+  vi.mocked(fs.renameSync).mockReset().mockImplementation(real.renameSync);
+  vi.mocked(fs.unlinkSync).mockReset().mockImplementation(real.unlinkSync);
+};
 const tmpFilesIn = (tokenPath: string) => readdirSync(dirname(stateFileOf(tokenPath))).filter((name) => name.endsWith(".tmp"));
 const stampOf = (tokenPath: string) => {
   const info = real.statSync(tokenPath);
@@ -191,12 +199,13 @@ describe("the stored credential after a restart", () => {
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
   });
 
-  it("stays usable for an account that predates the stored state when the record cannot be written", async () => {
+  it("is unavailable for this run for an account that predates the stored state when the record cannot be written", async () => {
     const { tokenPath, profile } = account("legacy-unwritable");
     writeFileSync(tokenPath, "{}");
     failing("rename");
-    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
+    expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
     expect(existsSync(stateFileOf(tokenPath))).toBe(false);
+    recoverStorage();
     restart();
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(true);
   });
@@ -396,6 +405,7 @@ describe("an authentication transition that cannot be stored", () => {
       expect(outcome).toBe(kind === "sign-out" ? "not done" : "done");
       expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
       expect(stored(handle.tokenPath).accepted).toBe(accepted);
+      recoverStorage();
       restart();
       expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(true);
     });
@@ -421,5 +431,123 @@ describe("an authentication transition that cannot be stored", () => {
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
     restart();
     expect(await antigravityProfileAuthenticated(profile, runtime)).toBe(false);
+  });
+
+
+  /** A sign-in its browser session accepted that stored no token: the runtime keeps the login itself. */
+  function confirmWithoutToken(tokenPath: string) {
+    const key = {};
+    holdAntigravitySignIn(tokenPath, key);
+    confirmAntigravitySignIn(tokenPath, {}, runtime, key);
+  }
+
+  describe.each(TRANSITIONS)("an account whose sign-in was confirmed without a stored token and a %s that cannot be stored in full", (kind) => {
+    it("reads signed in after a restart while the stored state records the confirmation", async () => {
+      const handle = account(`${kind}-confirmed-works`);
+      confirmWithoutToken(handle.tokenPath);
+      restart();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(true);
+    });
+
+    it.each([
+      { step: "write", code: "ENOSPC" },
+      { step: "file sync", code: "EIO" },
+      { step: "folder sync", code: "EIO" },
+    ] as const)("reads signed out after a restart ($step, $code)", async ({ step, code }) => {
+      const handle = account(`${kind}-confirmed-${step}`);
+      confirmWithoutToken(handle.tokenPath);
+      failing(step, code);
+      expect(await transition(kind, handle)).toBe(kind === "sign-out" ? "not done" : "done");
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+      recoverStorage();
+      restart();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+    });
+
+    it("reads signed out after a restart when the disk refuses every change, and retries until it is stored", async () => {
+      const handle = account(`${kind}-confirmed-all-fail`);
+      confirmWithoutToken(handle.tokenPath);
+      failing("rename");
+      expect(await transition(kind, handle)).toBe(kind === "sign-out" ? "not done" : "done");
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+      recoverStorage();
+      retryAntigravityPendingTransitions();
+      expect(stored(handle.tokenPath).confirmed).toBeNull();
+      restart();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+    });
+  });
+
+  describe.each(TRANSITIONS)("an accepted token and a %s that the disk refuses in every step", (kind) => {
+    it("keeps the account unavailable, then completes the transition when the account is used after storage recovers", async () => {
+      const handle = account(`${kind}-retry-on-use`);
+      signIn(handle.tokenPath);
+      failTokenRemoval(handle.tokenPath);
+      failing("rename");
+      expect(await transition(kind, handle)).toBe(kind === "sign-out" ? "not done" : "done");
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+      recoverStorage();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+      expect(existsSync(handle.tokenPath)).toBe(false);
+      expect(stored(handle.tokenPath).accepted).toBeNull();
+      restart();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+    });
+
+    it("completes the transition on the timer", async () => {
+      vi.useFakeTimers();
+      try {
+        const handle = account(`${kind}-retry-timer`);
+        signIn(handle.tokenPath);
+        failTokenRemoval(handle.tokenPath);
+        failing("rename");
+        await transition(kind, handle);
+        recoverStorage();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(existsSync(handle.tokenPath)).toBe(false);
+        expect(stored(handle.tokenPath).accepted).toBeNull();
+        restart();
+        expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("completes the transition at shutdown", async () => {
+      const handle = account(`${kind}-retry-exit`);
+      signIn(handle.tokenPath);
+      failTokenRemoval(handle.tokenPath);
+      failing("rename");
+      await transition(kind, handle);
+      recoverStorage();
+      retryAntigravityPendingTransitions();
+      restart();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+    });
+  });
+
+  describe("the lease at start", () => {
+    it("keeps an accepted token unavailable for the run when the state cannot be renewed, and renews it at the next sign-in attempt", async () => {
+      const handle = account("lease-token");
+      signIn(handle.tokenPath);
+      restart();
+      failing("write", "ENOSPC");
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+      expect(() => holdAntigravitySignIn(handle.tokenPath, {})).toThrow(/cannot start/u);
+      recoverStorage();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+      holdAntigravitySignIn(handle.tokenPath, {});
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(true);
+    });
+
+    it("keeps a stored confirmation unavailable for the run when the state cannot be renewed", async () => {
+      const handle = account("lease-confirmed");
+      confirmWithoutToken(handle.tokenPath);
+      restart();
+      failing("rename");
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+      recoverStorage();
+      expect(await antigravityProfileAuthenticated(handle.profile, runtime)).toBe(false);
+    });
   });
 });

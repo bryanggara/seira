@@ -17,9 +17,10 @@ const stateFile = (tokenPath: string) => join(dirname(dirname(tokenPath)), "seir
 const stampList = (value: unknown): string[] | null => (Array.isArray(value) && value.every((entry) => typeof entry === "string") ? value : null);
 
 const scratchPrefix = (file: string) => `${basename(file)}.`;
+const revokedName = (file: string) => `${basename(file)}.revoked`;
 const scratchLeft = (file: string): boolean => {
   try {
-    return readdirSync(dirname(file)).some((name) => name.startsWith(scratchPrefix(file)) && name.endsWith(".tmp"));
+    return readdirSync(dirname(file)).some((name) => name === revokedName(file) || (name.startsWith(scratchPrefix(file)) && name.endsWith(".tmp")));
   } catch {
     return false;
   }
@@ -59,11 +60,11 @@ export function readSignInState(tokenPath: string): StoredSignInState {
   }
 }
 
-/** Removes the scratch files of commits that did not finish. Only after a state that replaces everything is stored. */
+/** Removes the scratch files of commits that did not finish and the revoked state. Only after a state that replaces everything is stored. */
 export function clearSignInScratch(tokenPath: string): void {
   const file = stateFile(tokenPath);
   try {
-    for (const name of readdirSync(dirname(file))) if (name.startsWith(scratchPrefix(file)) && name.endsWith(".tmp")) rmSync(join(dirname(file), name), { force: true });
+    for (const name of readdirSync(dirname(file))) if (name === revokedName(file) || (name.startsWith(scratchPrefix(file)) && name.endsWith(".tmp"))) rmSync(join(dirname(file), name), { force: true });
   } catch {}
 }
 
@@ -114,6 +115,24 @@ export function removeStoredToken(tokenPath: string): boolean {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
     syncDirectory(dirname(tokenPath));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Takes the stored state out of use without writing anything: the file is renamed to a set-aside name and the folder
+ * synced, so a restart finds no trustworthy state. Neither step needs free space. False when either step failed; a
+ * state that is not there counts as revoked. */
+export function revokeSignInState(tokenPath: string): boolean {
+  const file = stateFile(tokenPath);
+  try {
+    try {
+      renameSync(file, `${file}.revoked`);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    syncDirectory(dirname(file));
     return true;
   } catch {
     return false;

@@ -2,7 +2,7 @@ import { closeSync, constants, fstatSync, openSync, readSync, type Stats } from 
 
 import { PublicError } from "../public-error.ts";
 import type { AntigravityRuntime } from "./antigravity-runtime.ts";
-import { clearSignInScratch, readSignInState, removeStoredToken, writeSignInState } from "./antigravity-sign-in-state.ts";
+import { clearSignInScratch, readSignInState, removeStoredToken, revokeSignInState, writeSignInState } from "./antigravity-sign-in-state.ts";
 
 /** Token identities a runtime refused: they read signed out until a sign-in is accepted. A status read never clears one. */
 const refusedTokens = new Map<string, Set<string>>();
@@ -18,6 +18,14 @@ const accountsWithState = new Set<string>();
 /** Accounts whose last refusal or sign-out did not finish on disk, or whose stored state could not be trusted. A token
  * a runtime rewrites is never accepted for one of them; only an accepted sign-in clears it. */
 const uncertainAccounts = new Set<string>();
+/** Accounts whose state could not be renewed at start: nothing is available for them until one durable write works. */
+const leaseFailed = new Set<string>();
+/** A refusal or sign-out whose durable steps did not all finish, by token path. The account stays unavailable and the
+ * steps are retried when it is used, on a timer and at shutdown. `stamp` is the token to remove: "any" for a sign-out. */
+type PendingTransition = { stamp: string | "any"; token: boolean; revoke: boolean };
+const pendingTransitions = new Map<string, PendingTransition>();
+const RETRY_MS = 60_000;
+let retryTimer: ReturnType<typeof setInterval> | undefined;
 const refuseToken = (tokenPath: string, stamp: string) => addStamp(refusedTokens, tokenPath, stamp);
 const usableTokenEntry = (info: Stats) => info.isFile() && info.size > 0 && info.size <= 1024 * 1024;
 const tokenStamp = (info: Stats) => `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}`;
@@ -79,7 +87,7 @@ function loadSignInState(tokenPath: string): void {
     const token = tokenSnapshot(tokenPath);
     if (!token?.usable) return;
     acceptedTokens.set(tokenPath, token.stamp);
-    persistSignInState(tokenPath);
+    renewLease(tokenPath);
     return;
   }
   accountsWithState.add(tokenPath);
@@ -90,10 +98,17 @@ function loadSignInState(tokenPath: string): void {
   for (const stamp of state?.refused ?? []) refuseToken(tokenPath, stamp);
   for (const stamp of state?.unaccepted ?? []) addStamp(unacceptedTokens, tokenPath, stamp);
   if (state?.confirmed) confirmedSignIns.set(tokenPath, { owner: STORED_OWNER, runtime: state.confirmed.runtime });
-  if (!interrupted) return;
-  const stamp = currentTokenStamp(tokenPath);
-  if (stamp !== null && stamp !== interrupted.before) addStamp(unacceptedTokens, tokenPath, stamp);
-  persistSignInState(tokenPath);
+  if (interrupted) {
+    const stamp = currentTokenStamp(tokenPath);
+    if (stamp !== null && stamp !== interrupted.before) addStamp(unacceptedTokens, tokenPath, stamp);
+  }
+  renewLease(tokenPath);
+}
+
+/** Security: at start nothing the stored state grants is available until one durable write of the state works. When it
+ * does not, the account stays unavailable for this run; the next sign-in attempt tries again. */
+function renewLease(tokenPath: string): void {
+  if (!persistSignInState(tokenPath)) leaseFailed.add(tokenPath);
 }
 
 function persistSignInState(tokenPath: string): boolean {
@@ -107,7 +122,8 @@ function persistSignInState(tokenPath: string): boolean {
     pending: held ? { before: held.before } : null,
     confirmed: confirmed ? { runtime: confirmed.runtime } : null,
   });
-  if (!saved) console.warn("antigravity: could not store the sign-in state of an account");
+  if (saved) leaseFailed.delete(tokenPath);
+  else console.warn("antigravity: could not store the sign-in state of an account");
   return saved;
 }
 
@@ -117,6 +133,10 @@ export function dropAntigravitySignInMemory(): void {
   loadedStates.clear();
   accountsWithState.clear();
   uncertainAccounts.clear();
+  leaseFailed.clear();
+  pendingTransitions.clear();
+  if (retryTimer) clearInterval(retryTimer);
+  retryTimer = undefined;
 }
 
 /** Runtime processes of an account that started on its accepted token, by token path: each holds that token's stamp. */
@@ -126,6 +146,7 @@ const tokenWatchers = new Map<string, Set<{ stamp: string }>>();
  * runtime has stored it, and only while the account has no sign-in under way and nothing refused or set aside it. */
 export function watchAntigravityAccountRuntime(tokenPath: string, exited: Promise<void>): void {
   loadSignInState(tokenPath);
+  if (accountHeld(tokenPath)) return;
   const stamp = acceptedTokens.get(tokenPath) ?? null;
   if (stamp === null || currentTokenStamp(tokenPath) !== stamp) return;
   const watcher = { stamp };
@@ -141,7 +162,7 @@ export function watchAntigravityAccountRuntime(tokenPath: string, exited: Promis
 
 function acceptRefreshedToken(tokenPath: string): void {
   const accepted = acceptedTokens.get(tokenPath) ?? null;
-  if (accepted === null || uncertainAccounts.has(tokenPath) || signInsUnderWay.has(tokenPath) || ![...tokenWatchers.get(tokenPath) ?? []].some((watcher) => watcher.stamp === accepted)) return;
+  if (accepted === null || accountHeld(tokenPath) || uncertainAccounts.has(tokenPath) || signInsUnderWay.has(tokenPath) || ![...tokenWatchers.get(tokenPath) ?? []].some((watcher) => watcher.stamp === accepted)) return;
   const token = tokenSnapshot(tokenPath);
   if (!token?.usable || token.stamp === accepted || refusedTokens.get(tokenPath)?.has(token.stamp) || unacceptedTokens.get(tokenPath)?.has(token.stamp)) return;
   acceptedTokens.set(tokenPath, token.stamp);
@@ -175,24 +196,86 @@ export function noteAntigravitySignInRequired(
 ): void {
   loadSignInState(tokenPath);
   if (seen && seen.generation !== (signInGenerations.get(tokenPath) ?? 0)) return;
+  const hadConfirmation = confirmedSignIns.has(tokenPath);
   if (!refusedBy) {
     confirmedSignIns.delete(tokenPath);
     nextSignInGeneration(tokenPath);
   } else if (confirmedSignIns.get(tokenPath)?.runtime === antigravityRuntimeIdentity(refusedBy)) confirmedSignIns.delete(tokenPath);
+  const endedConfirmation = hadConfirmation && !confirmedSignIns.has(tokenPath);
   const stamp = currentTokenStamp(tokenPath);
   const refused = stamp !== null && (!seen || seen.stamp === stamp);
   if (refused) {
     refuseToken(tokenPath, stamp);
     if (acceptedTokens.get(tokenPath) === stamp) acceptedTokens.set(tokenPath, null);
   }
-  // Security: two independent durable steps, the credential itself first. Either one alone leaves it unavailable after
-  // a restart: a token that is gone is not usable, and a token no accepted record names is not either.
-  const gone = refused ? removeStoredToken(tokenPath) : true;
-  const stored = persistSignInState(tokenPath);
-  if (!gone || !stored) {
+  if (!refused && !endedConfirmation) return void persistSignInState(tokenPath);
+  commitTransition(tokenPath, { stamp: refused ? stamp : null, revoke: endedConfirmation });
+}
+
+/** Security: a refusal or sign-out takes effect on disk in independent durable steps, each of which alone leaves the
+ * credential unavailable after a restart: the stored token is removed, the stored state is set aside when it grants a
+ * confirmation, and a new state clears the accepted record. None of them needs more than the file system's rename and
+ * unlink. If the new state cannot be stored, the transition stays pending and is retried; the account is unavailable
+ * meanwhile. True when the new state is stored. */
+function commitTransition(tokenPath: string, wanted: { stamp: string | "any" | null; revoke: boolean }): boolean {
+  pendingTransitions.set(tokenPath, { stamp: wanted.stamp ?? "any", token: wanted.stamp !== null, revoke: wanted.revoke });
+  const done = runPendingTransition(tokenPath);
+  if (!done) {
     uncertainAccounts.add(tokenPath);
-    console.warn("antigravity: a refused sign-in could not be fully stored");
+    console.warn("antigravity: a refusal or sign-out could not be fully stored; it will be retried");
+    ensureRetryTimer();
   }
+  return done;
+}
+
+function runPendingTransition(tokenPath: string): boolean {
+  const pending = pendingTransitions.get(tokenPath);
+  if (!pending) return true;
+  if (pending.token) {
+    const current = currentTokenStamp(tokenPath);
+    if (pending.stamp === "any" || current === null || current === pending.stamp) {
+      if (removeStoredToken(tokenPath)) pending.token = false;
+    } else pending.token = false;
+  }
+  if (pending.revoke && revokeSignInState(tokenPath)) pending.revoke = false;
+  const stored = persistSignInState(tokenPath);
+  if (stored) {
+    pending.revoke = false;
+    clearSignInScratch(tokenPath);
+  }
+  if (!stored || pending.token) return false;
+  pendingTransitions.delete(tokenPath);
+  return true;
+}
+
+let exitRetryHooked = false;
+
+function ensureRetryTimer(): void {
+  if (!exitRetryHooked) {
+    exitRetryHooked = true;
+    process.on("exit", retryAntigravityPendingTransitions);
+  }
+  if (retryTimer || !pendingTransitions.size) return;
+  retryTimer = setInterval(() => {
+    retryAntigravityPendingTransitions();
+    if (!pendingTransitions.size && retryTimer) {
+      clearInterval(retryTimer);
+      retryTimer = undefined;
+    }
+  }, RETRY_MS);
+  retryTimer.unref?.();
+}
+
+/** Retries every refusal and sign-out that did not finish on disk. Runs on a timer, when the account is used, and at a
+ * graceful shutdown. */
+export function retryAntigravityPendingTransitions(): void {
+  for (const tokenPath of [...pendingTransitions.keys()]) runPendingTransition(tokenPath);
+}
+
+/** Nothing is available for an account whose start-up write failed or whose refusal or sign-out is not stored yet. */
+function accountHeld(tokenPath: string): boolean {
+  if (pendingTransitions.has(tokenPath)) runPendingTransition(tokenPath);
+  return pendingTransitions.has(tokenPath) || leaseFailed.has(tokenPath);
 }
 
 /** Security: sign-in runtimes that have not exited yet, by token path and the sign-in's key, from every provider instance
@@ -238,6 +321,9 @@ export async function antigravitySignInsStopped(tokenPath: string, timeoutMs: nu
  * a sign-in nobody took, which the new runtime would read. Nothing is removed: a stored token can be the account's own. */
 export function holdAntigravitySignIn(tokenPath: string, key: object): void {
   loadSignInState(tokenPath);
+  if (pendingTransitions.has(tokenPath)) runPendingTransition(tokenPath);
+  if (pendingTransitions.has(tokenPath)) throw new PublicError(SIGN_IN_UNAVAILABLE, 503);
+  if (leaseFailed.has(tokenPath) && !persistSignInState(tokenPath)) throw new PublicError(SIGN_IN_UNAVAILABLE, 503);
   if (signInsUnderWay.has(tokenPath) || signInRuntimes.get(tokenPath)?.size) throw new PublicError(SIGN_IN_STOPPING, 409);
   const before = currentTokenStamp(tokenPath);
   if (before !== null && unacceptedTokens.get(tokenPath)?.has(before)) throw new PublicError(UNACCEPTED_TOKEN, 409);
@@ -295,6 +381,7 @@ export function confirmAntigravitySignIn(tokenPath: string, owner: object, runti
   if (persistSignInState(tokenPath)) {
     clearSignInScratch(tokenPath);
     uncertainAccounts.delete(tokenPath);
+    pendingTransitions.delete(tokenPath);
     return;
   }
   // Security: a sign-in that cannot be stored does not happen. What was refused stays refused, a token it wrote is set
@@ -321,24 +408,20 @@ export function forgetAntigravitySignIn(tokenPath: string, owner?: object): bool
     if (confirmed?.owner === owner) confirmed.owner = STORED_OWNER;
     return true;
   }
-  confirmedSignIns.delete(tokenPath);
+  const hadConfirmation = confirmedSignIns.delete(tokenPath);
   acceptedTokens.set(tokenPath, null);
   nextSignInGeneration(tokenPath);
-  return persistSignInState(tokenPath);
+  return hadConfirmation ? commitTransition(tokenPath, { stamp: null, revoke: true }) : persistSignInState(tokenPath);
 }
 
-/** Signs the account out in two independent durable steps, the credential itself first: the token is removed and its
- * folder synced, then the accepted record is cleared. False when either failed; the account reads signed out anyway. */
+/** Signs the account out through the durable steps of `commitTransition`. False when the new state is not stored yet; the
+ * account reads signed out anyway and the steps are retried. */
 export function signOutAntigravity(tokenPath: string): boolean {
   loadSignInState(tokenPath);
-  confirmedSignIns.delete(tokenPath);
+  const hadConfirmation = confirmedSignIns.delete(tokenPath);
   acceptedTokens.set(tokenPath, null);
   nextSignInGeneration(tokenPath);
-  const gone = removeStoredToken(tokenPath);
-  const stored = persistSignInState(tokenPath);
-  if (gone && stored) return true;
-  uncertainAccounts.add(tokenPath);
-  return false;
+  return commitTransition(tokenPath, { stamp: "any", revoke: hadConfirmation });
 }
 
 export class AntigravitySignOutNotSaved extends PublicError {
@@ -362,6 +445,7 @@ export async function antigravityProfileAuthenticated(profile: { tokenPath: stri
   // Security: nothing here awaits, so the token, its refusals and the sign-ins under way are read as one state.
   const { tokenPath } = profile;
   loadSignInState(tokenPath);
+  if (accountHeld(tokenPath)) return false;
   const confirmed = confirmedSignIns.get(tokenPath);
   if (confirmed && runtime && confirmed.runtime === antigravityRuntimeIdentity(runtime)) return true;
   const token = tokenSnapshot(tokenPath);

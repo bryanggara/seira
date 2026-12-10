@@ -302,6 +302,10 @@ Compatibility policy for Antigravity:
 - The level the owner chose is stored unchanged: no rewrite, no migration, and
   no more permissive default.
 - This change does not touch the default level of a new bot.
+- Background text generation (memory upkeep) always asks for Ask. On Antigravity
+  it therefore fails before the prompt, even for a bot on Full access, and never
+  raises the level. It does not run on Antigravity until restrictive modes are
+  verified (issue #1239).
 
 A new Antigravity bot starts on Auto, the default. Old Antigravity
 `auto` / `autoApprove` settings still behave as Ask and are displayed as Ask;
