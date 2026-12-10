@@ -15261,7 +15261,7 @@ const gracefulShutdown = createGracefulShutdown({
     },
     () => phoneScreen.closeAll(),
     () => shareComputer.shutdown(),
-    async () => { await managedDesktop.close(); await registry.disposeAll(); },
+    async () => { await managedDesktop.close(); if (!(await registry.disposeAll()).ok) throw new Error("A provider did not shut down cleanly"); },
     async () => { await dataEngine.closeAll().catch((error) => console.warn("data: close failed", error)); },
     async () => {
       const temporaries = [...temporaryBrowserSessions.keys()].map((botId) => forgetTemporaryBrowser(botId));

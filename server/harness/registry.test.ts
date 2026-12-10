@@ -515,6 +515,29 @@ describe("ProviderRegistry", () => {
     expect(registry.entries()).toHaveLength(0);
     expect(registry.get("a")).toBeNull();
   });
+
+  it("disposeAll keeps disposing the others when one fails, and names only the failed instance", async () => {
+    const fake = makeFakeDriver();
+    const registry = new ProviderRegistry([fake.driver]);
+    await registry.load({ a: { driver: "fake" }, b: { driver: "fake" } });
+    const live = registry.instances();
+    const first = live[0]!;
+    const original = first.dispose.bind(first);
+    first.dispose = async () => { await original(); throw new Error("secret detail"); };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const result = await registry.disposeAll();
+    expect(result).toEqual({ ok: false, failed: [first.instanceId] });
+    expect(fake.disposed.sort()).toEqual(["a", "b"]);
+    expect(warn.mock.calls.flat().join(" ")).not.toContain("secret detail");
+    warn.mockRestore();
+  });
+
+  it("disposeAll reports success when every instance stops", async () => {
+    const fake = makeFakeDriver();
+    const registry = new ProviderRegistry([fake.driver]);
+    await registry.load({ a: { driver: "fake" } });
+    expect(await registry.disposeAll()).toEqual({ ok: true, failed: [] });
+  });
 });
 
 describe.skipIf(process.platform === "win32")("installing an npm engine from Settings", () => {
