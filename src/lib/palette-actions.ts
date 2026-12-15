@@ -28,7 +28,8 @@ export interface ChatFacts {
   modelLabel: string | null;
   remoteClient: boolean;
   canStartFresh: boolean;
-  thread: { id: string; title: string; pinned: boolean; archivedAt: number | null } | null;
+  /** savedTitle: a room thread's stored title. The room server takes any other title sent with a pin as a rename. */
+  thread: { id: string; title: string; pinned: boolean; archivedAt: number | null; savedTitle?: string; working?: boolean } | null;
   callMode: CallMode | null;
   /** The chat controls' own answer for this thread: false for a view-only bot, a guest's unopened thread, and while unknown. */
   canWrite: boolean;
@@ -43,7 +44,7 @@ export interface ActionState {
   mac: boolean;
   dark: boolean;
   bot: Pick<Bot, "id" | "name" | "threadId" | "yourAccess"> | null;
-  group: Pick<Group, "id" | "threadId"> | null;
+  group: (Pick<Group, "id" | "threadId" | "name"> & { canWrite: boolean }) | null;
   inviteUrl: string | null;
   mcpAllowed: boolean;
   sidebarToggles: boolean;
@@ -61,6 +62,7 @@ export interface PaletteAction {
   scope: ActionScope;
   words: readonly string[];
   lead?: readonly string[];
+  alias?: (state: ActionState) => LocaleKey | null;
   /** Secondary text on the row, such as the model a row changes. */
   value?: (state: ActionState) => string | null;
   /** Ids of the Go to rows that open the same place: the row replaces them. */
@@ -103,6 +105,7 @@ function settingShown(id: string, state: ActionState): boolean {
 }
 
 const canWriteToBot = (state: ActionState) => state.bot !== null && state.bot.yourAccess !== "view";
+const canWriteToRoom = (state: ActionState) => state.bot === null && state.group?.canWrite === true;
 
 export const PALETTE_ACTIONS: readonly PaletteAction[] = [
   {
@@ -112,11 +115,13 @@ export const PALETTE_ACTIONS: readonly PaletteAction[] = [
     run: (dispatch) => dispatch({ type: "newBot" }),
   },
   {
-    id: "new-thread", labelKey: "palette.action.newThread", labelParams: (state) => ({ name: state.bot?.name ?? "" }), icon: SquarePen,
+    id: "new-thread", labelKey: (state) => (state.bot ? "palette.action.newThread" : "task.newIn"),
+    labelParams: (state) => ({ name: (state.bot ?? state.group)?.name ?? "" }), icon: SquarePen,
     keys: shortcutById("new-thread"), desktopOnlyKeys: true, scope: "chat",
     words: ["new thread", "new conversation", "new chat", "start chat"],
-    visible: canWriteToBot,
-    run: (dispatch, state) => dispatch({ type: "newTask", botId: state.bot!.id }),
+    alias: (state) => (state.bot ? null : "task.newShort"),
+    visible: (state) => canWriteToBot(state) || canWriteToRoom(state),
+    run: (dispatch, state) => dispatch(state.bot ? { type: "newTask", botId: state.bot.id } : { type: "newGroupTask", groupId: state.group!.id }),
   },
   {
     id: "new-group", labelKey: "sidebar.newChannel.title", icon: Users, keys: null, desktopOnlyKeys: false, scope: "global",
@@ -231,7 +236,8 @@ export interface PaletteActionItem extends PaletteCandidate {
 export function actionItemsOf(actions: readonly PaletteAction[], state: ActionState): PaletteActionItem[] {
   return actions.filter((action) => action.visible(state)).map((action) => {
     const label = labelOf(action, state);
-    return { id: `action:${action.id}`, name: label, words: action.words, lead: action.lead, action, icon: typeof action.icon === "function" ? (action.icon as (state: ActionState) => LucideIcon)(state) : action.icon, label, keysShown: actionKeys(action, state), value: action.value?.(state) ?? null };
+    const alias = action.alias?.(state);
+    return { id: `action:${action.id}`, name: label, words: action.words, lead: action.lead, alias: alias ? [t(alias)] : undefined, action, icon: typeof action.icon === "function" ? (action.icon as (state: ActionState) => LucideIcon)(state) : action.icon, label, keysShown: actionKeys(action, state), value: action.value?.(state) ?? null };
   });
 }
 

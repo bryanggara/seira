@@ -10,14 +10,23 @@ import { PALETTE_PLACE_ICONS } from "@/lib/palette-place-icons";
 import { activateGoTo } from "@/lib/palette-places";
 import { showToast } from "@/lib/power";
 import { nextRename } from "@/lib/rename";
+import { roomThreadWorking } from "@/lib/room-threads";
 import { localizedTaskTitle } from "@/lib/task-title";
 import { threadRefUrl } from "@/lib/thread-refs";
 import { uiPlaceById } from "@/lib/ui-place-open";
-import { currentTaskBot, visibleMessages, type Action, type Bot } from "@/state/store";
+import { currentTaskBot, visibleMessages, type Action, type Bot, type Group } from "@/state/store";
 
 const botName = (state: ActionState) => ({ name: state.bot?.name ?? "" });
+const onBot = (state: ActionState) => state.bot !== null && state.chat !== null;
 const canWrite = (state: ActionState) => state.bot !== null && state.chat?.canWrite === true && state.bot.yourAccess !== "view";
-const withThread = (state: ActionState) => (canWrite(state) ? state.chat!.thread : null);
+const roomOf = (state: ActionState) => (state.bot ? null : state.group);
+const canWriteRoom = (state: ActionState) => roomOf(state)?.canWrite === true && state.chat?.canWrite === true;
+const withThread = (state: ActionState) => (canWrite(state) || canWriteRoom(state) ? state.chat!.thread : null);
+
+function archiveThread(state: ActionState, archivedAt: number | null): Action {
+  const threadId = state.chat!.thread!.id, room = roomOf(state);
+  return room ? { type: "archiveGroupTask", groupId: room.id, threadId, archivedAt } : { type: "updateTask", botId: state.bot!.id, threadId, patch: { archivedAt } };
+}
 
 function openPlace(placeId: string, dispatch: (action: Action) => void, state: ActionState): void {
   const place = uiPlaceById(placeId)!;
@@ -54,7 +63,7 @@ export const CHAT_ACTIONS: readonly PaletteAction[] = [
     id: "chat-screen", labelKey: "palette.chat.openScreen", labelParams: botName, icon: Monitor, keys: null, desktopOnlyKeys: false, scope: "chat",
     words: ["computer", "desktop", "browser", "watch", "screen", "live view"],
     twins: ["place:chat.screen"],
-    visible: (state) => state.chat !== null,
+    visible: onBot,
     run: (dispatch) => dispatch({ type: "toggleComputer" }),
   },
   {
@@ -68,7 +77,7 @@ export const CHAT_ACTIONS: readonly PaletteAction[] = [
     id: "chat-memory", labelKey: "palette.chat.remembers", labelParams: botName, icon: Brain, keys: null, desktopOnlyKeys: false, scope: "chat",
     words: ["memory", "notes", "forget", "remember"],
     twins: ["place:panel.memory"],
-    visible: (state) => state.chat !== null,
+    visible: onBot,
     run: (dispatch, state) => openPlace("panel.memory", dispatch, state),
   },
   {
@@ -82,12 +91,13 @@ export const CHAT_ACTIONS: readonly PaletteAction[] = [
     words: ["rename", "title", "name"],
     visible: (state) => withThread(state) !== null,
     run: (dispatch, state) => {
-      const botId = state.bot!.id, thread = state.chat!.thread!;
+      const thread = state.chat!.thread!, room = roomOf(state), botId = state.bot?.id;
       return {
         labelKey: "task.renameAria", value: thread.title,
         commit: (value) => {
           const title = nextRename(thread.title, value);
-          if (title) dispatch({ type: "renameTask", botId, threadId: thread.id, title });
+          if (!title) return;
+          dispatch(room ? { type: "renameGroupTask", groupId: room.id, threadId: thread.id, title } : { type: "renameTask", botId: botId!, threadId: thread.id, title });
         },
       };
     },
@@ -96,7 +106,12 @@ export const CHAT_ACTIONS: readonly PaletteAction[] = [
     id: "chat-pin", labelKey: (state) => (state.chat?.thread?.pinned ? "sidebar.bot.unpin" : "sidebar.bot.pin"), icon: (state: ActionState) => (state.chat?.thread?.pinned ? PinOff : Pin), keys: null, desktopOnlyKeys: false, scope: "thread",
     words: ["pin", "unpin", "favorite", "keep on top"],
     visible: (state) => withThread(state) !== null,
-    run: (dispatch, state) => dispatch({ type: "updateTask", botId: state.bot!.id, threadId: state.chat!.thread!.id, patch: { pinned: !state.chat!.thread!.pinned } }),
+    run: (dispatch, state) => {
+      const thread = state.chat!.thread!, room = roomOf(state), pinned = !thread.pinned;
+      dispatch(room
+        ? { type: "pinGroupTask", groupId: room.id, threadId: thread.id, pinned, title: thread.savedTitle ?? thread.title }
+        : { type: "updateTask", botId: state.bot!.id, threadId: thread.id, patch: { pinned } });
+    },
   },
   {
     id: "chat-archive", labelKey: "palette.chat.archiveThread", icon: Archive, keys: null, desktopOnlyKeys: false, scope: "thread",
@@ -104,17 +119,17 @@ export const CHAT_ACTIONS: readonly PaletteAction[] = [
     undo: {
       textKey: () => "palette.chat.archived",
       textParams: (state) => ({ title: state.chat!.thread!.title }),
-      run: (state, dispatch) => dispatch({ type: "updateTask", botId: state.bot!.id, threadId: state.chat!.thread!.id, patch: { archivedAt: state.chat!.thread!.archivedAt } }),
+      run: (state, dispatch) => dispatch(archiveThread(state, state.chat!.thread!.archivedAt)),
     },
-    visible: (state) => withThread(state) !== null && state.chat!.thread!.archivedAt === null,
-    run: (dispatch, state) => dispatch({ type: "updateTask", botId: state.bot!.id, threadId: state.chat!.thread!.id, patch: { archivedAt: Date.now() } }),
+    visible: (state) => withThread(state) !== null && state.chat!.thread!.archivedAt === null && state.chat!.thread!.working !== true,
+    run: (dispatch, state) => dispatch(archiveThread(state, Date.now())),
   },
   {
     id: "chat-link", labelKey: "task.copyLink", icon: Link2, keys: null, desktopOnlyKeys: false, scope: "thread",
     words: ["link", "url", "share", "copy link"],
     visible: (state) => Boolean(state.chat?.thread),
     run: (_dispatch, state) => {
-      void copyText(threadRefUrl({ botId: state.bot!.id, threadId: state.chat!.thread!.id })).then((result) => {
+      void copyText(threadRefUrl({ botId: (state.bot ?? state.group)!.id, threadId: state.chat!.thread!.id })).then((result) => {
         showToast(t(result === "copied" ? "chat.export.copied" : "common.copyFailed"), { ok: result === "copied" });
       });
     },
@@ -148,5 +163,27 @@ export function chatFacts({ bot: profile, instances, remoteClient, canWrite }: C
     thread: task && title ? { id: task.threadId, title, pinned: task.pinned === true, archivedAt: task.archivedAt ?? null } : null,
     callMode: callStartMode(profile.id),
     canWrite: canWrite === true,
+  };
+}
+
+export interface RoomChatFactsInput {
+  group: Group;
+  remoteClient: boolean;
+  canWrite: boolean;
+}
+
+export function roomChatFacts({ group, remoteClient, canWrite }: RoomChatFactsInput): ChatFacts {
+  const task = group.tasks?.find((candidate) => candidate.threadId === group.threadId);
+  const title = task?.title ? localizedTaskTitle(task.title) : null;
+  return {
+    label: title ?? group.name,
+    modelLabel: null,
+    remoteClient,
+    canStartFresh: false,
+    thread: task && title ? {
+      id: task.threadId, title, pinned: task.pinned === true, archivedAt: task.archivedAt ?? null, savedTitle: task.title, working: roomThreadWorking(group, task.threadId),
+    } : null,
+    callMode: null,
+    canWrite,
   };
 }

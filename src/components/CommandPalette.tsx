@@ -16,7 +16,8 @@ import { useSlashSkills } from "@/lib/use-slash-skills";
 import { restoreComposerDraft } from "@/lib/drafts";
 import { usePaletteFacts } from "@/lib/palette-facts";
 import { actionState, paletteActionItems, runPaletteAction, type PaletteEdit } from "@/lib/palette-actions";
-import { chatActionItems, chatFacts } from "@/lib/palette-chat-actions";
+import { chatActionItems, chatFacts, roomChatFacts } from "@/lib/palette-chat-actions";
+import { canWriteRoomThreads } from "@/lib/room-threads";
 import { usePageReceiver } from "@/lib/page-requests";
 import { useCanWriteIn } from "@/lib/cloud-guest";
 import { teamPeoplePage } from "@/lib/app-links";
@@ -157,19 +158,22 @@ function PaletteDialog({ close }: { close: () => void }) {
   const policy = state.config?.managedPolicy;
   const sidebarToggles = usePageReceiver("toggle-sidebar");
   const chatWrite = useCanWriteIn(chatBot?.threadId ?? "", chatBot?.yourAccess);
+  const roomWrite = chatGroup ? canWriteRoomThreads(chatGroup, state.bots) : false;
   const actions = useMemo(() => {
     const current = actionState({
       facts, advanced, view: state.activeView,
-      bot: chatBot ?? null, group: chatGroup ?? null,
+      bot: chatBot ?? null, group: chatGroup ? { id: chatGroup.id, threadId: chatGroup.threadId, name: chatGroup.name, canWrite: roomWrite } : null,
       inviteUrl: facts.teamInvite ? teamPeoplePage(state.config?.team) : null,
       mcpAllowed: !state.config?.macAppStore && !(policy && !policy.mcp.allowCustom && !policy.mcp.allowlist.length),
       sidebarToggles,
-      chat: chatBot ? chatFacts({ bot: chatBot, instances: state.instances, remoteClient: facts.remoteClient, canWrite: chatWrite }) : null,
+      chat: chatBot ? chatFacts({ bot: chatBot, instances: state.instances, remoteClient: facts.remoteClient, canWrite: chatWrite })
+        : chatGroup && !chatGroup.dm ? roomChatFacts({ group: chatGroup, remoteClient: facts.remoteClient, canWrite: roomWrite }) : null,
     });
     const items = paletteActionItems(current).filter(item => !state.config?.macAppStore || item.action.id !== "connect-app");
     return { current, items, chatItems: chatActionItems(current) };
-  }, [facts, advanced, state.activeView, chatBot, chatGroup, state.config?.team, state.config?.macAppStore, state.instances, policy, locale, sidebarToggles, chatWrite]);
-  const scope = chatBot ? (actions.current.chat?.thread ? `${chatBot.name} · ${actions.current.chat.label}` : chatBot.name) : chatGroup?.name;
+  }, [facts, advanced, state.activeView, chatBot, chatGroup, state.config?.team, state.config?.macAppStore, state.instances, policy, locale, sidebarToggles, chatWrite, roomWrite]);
+  const chatOwner = chatBot ?? chatGroup;
+  const scope = chatOwner && actions.current.chat?.thread ? `${chatOwner.name} · ${actions.current.chat.label}` : chatOwner?.name;
 
   const onScreen = visibleNotificationThread(state);
   const boards = useThreadWhiteboards(onScreen ?? undefined, true);
@@ -189,7 +193,7 @@ function PaletteDialog({ close }: { close: () => void }) {
     groups: state.groups,
     actions: actions.items,
     chatActions: actions.chatItems,
-    chatName: chatBot?.name,
+    chatName: chatOwner?.name,
     goTo,
     messageHits: searchText ? messageHits : [],
     boards,

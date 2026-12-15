@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, Menu } from "lucide-react";
-import { CLOUD_LINK_SETTINGS, openBot, StoreProvider, useStore } from "@/state/store";
-import { shortcutBots, shownBotIds } from "@/lib/sidebar-shortcut-order";
+import { CLOUD_LINK_SETTINGS, StoreProvider, useStore } from "@/state/store";
 import { handleThreadKey } from "@/lib/thread-keys";
 import { useTeamSideLists } from "@/components/TeamSideSwitch";
 import { useShowThreads } from "@/lib/thread-preferences";
@@ -82,7 +81,7 @@ import { cloudFirstRun, cloudWelcomeVisible, useCloudWelcome } from "@/lib/cloud
 import { engineReady } from "@/components/EngineLibrary";
 import { CommandPalette } from "@/components/CommandPalette";
 import { t } from "@/lib/i18n";
-import { appShortcut } from "@/lib/app-shortcuts";
+import { handleAppShortcut } from "@/lib/app-shortcuts";
 import { shouldOpenKeyboardShortcuts } from "@/lib/keyboard-shortcuts";
 import { effectiveLanguage, useLanguageChoice, usePageLanguage } from "@/lib/language-preference";
 import { botUnreadCount, showBrowserUnread } from "@/lib/bot-unread";
@@ -231,19 +230,12 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         return;
       }
 
-      if (!(e.metaKey || e.ctrlKey)) return;
-      const bots = shortcutBots(state.bots.filter((b) => !b.hidden), shownBotIds(document.querySelector("[data-sidebar-root]")));
-      const selected = state.bots.find((bot) => bot.id === state.selectedId && !bot.hidden);
-      const action = appShortcut(e, { bots, selectedId: state.selectedId, selected });
-      if (!action) return;
-      e.preventDefault();
-      if (action.kind === "newBot") dispatch({ type: "newBot" });
-      else if (action.kind === "newTask") dispatch({ type: "newTask", botId: action.botId });
-      else if (action.kind === "openBot") openBot(dispatch, action.bot, showThreads);
+      const shortcutState = { bots: state.bots, groups: state.groups, selectedId: state.selectedId, activeView: state.activeView };
+      if (handleAppShortcut(e, { state: shortcutState, dispatch, showThreads, sidebar: document.querySelector("[data-sidebar-root]") })) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [sideLists.bots, sideLists.groups, state.selectedId, state.shortcutsOpen, showThreads, dispatch]);
+  }, [sideLists.bots, sideLists.groups, state.bots, state.groups, state.selectedId, state.activeView, state.shortcutsOpen, showThreads, dispatch]);
 
   useReadShownChatOnFocus();
   useEffect(() => {

@@ -25,7 +25,7 @@ vi.mock("@/state/store", async (importOriginal) => {
         ...original.initialState,
         activeView: fixture.view,
         selectedId: "meti",
-        bots: [{ ...makeBot("meti", "Meti"), yourAccess: fixture.access }],
+        bots: [{ ...makeBot("meti", "Meti", [{ threadId: "meti-old", title: "New thread" }]), yourAccess: fixture.access }],
         groups: [],
       },
       dispatch: fixture.dispatch,
@@ -101,6 +101,13 @@ describe("Actions in the command palette", () => {
     expect(row("action:new-thread")!.textContent).toContain("New thread with Meti");
     flushSync(() => (row("action:new-thread") as HTMLElement).click());
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "newTask", botId: "meti" });
+  });
+
+  it("keeps an old thread titled New thread above New thread with the open bot", () => {
+    type("new thread");
+    const ids = rowIds();
+    expect(ids).toContain("thread:meti-old");
+    expect(ids.indexOf("thread:meti-old")).toBeLessThan(ids.indexOf("action:new-thread"));
   });
 
   it("hides New thread for a view-only bot", () => {

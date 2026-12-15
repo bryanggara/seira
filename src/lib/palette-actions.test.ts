@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fullContext } from "@/components/settings/settings-index";
 import { fullFacts, makeBot, makeRoom } from "@/testing/palette-fixtures";
 import { readInterfaceMode, setInterfaceMode } from "./interface-mode-core";
@@ -92,11 +92,37 @@ describe("who sees which action", () => {
     expect(ids(stateOf({ sidebarToggles: false }))).not.toContain("toggle-sidebar");
   });
 
+  it("shows New thread in a room this person can write in, named after the room, and starts a room thread", () => {
+    const room = { id: "launch", threadId: "launch-main", name: "Launch", canWrite: true };
+    const state = stateOf({ bot: null, group: room });
+    expect(ids(state)).toContain("new-thread");
+    expect(labelOf(action("new-thread"), state)).toBe("New thread in Launch");
+    const dispatch = vi.fn();
+    action("new-thread").run(dispatch, state);
+    expect(dispatch.mock.calls).toEqual([[{ type: "newGroupTask", groupId: "launch" }]]);
+    expect(ids(stateOf({ bot: null, group: { ...room, canWrite: false } }))).not.toContain("new-thread");
+  });
+
+  it("still starts a bot thread with New thread in a 1:1 chat", () => {
+    const dispatch = vi.fn();
+    action("new-thread").run(dispatch, stateOf());
+    expect(dispatch.mock.calls).toEqual([[{ type: "newTask", botId: "meti" }]]);
+  });
+
+  it("suggests New thread in a room with nothing typed", () => {
+    const state = stateOf({ bot: null, group: { id: "launch", threadId: "launch-main", name: "Launch", canWrite: true } });
+    const sections = buildPaletteSections({
+      query: "", bots: [], groups: [makeRoom("launch", "Launch")], actions: paletteActionItems(state), boards: [], boardWords: [], goTo: goToItems(fullFacts()),
+      messageHits: [], recent: [], onScreenThread: null,
+    });
+    expect(sections.flatMap((section) => section.rows.map((row) => row.id))).toContain("action:new-thread");
+  });
+
   it("offers Find in conversation only on a chat", () => {
     expect(ids(stateOf())).toContain("find");
     expect(ids(stateOf({ view: "board" }))).not.toContain("find");
     expect(ids(stateOf({ bot: null }))).not.toContain("find");
-    expect(ids(stateOf({ bot: null, group: { id: "g", threadId: "g-main" } }))).toContain("find");
+    expect(ids(stateOf({ bot: null, group: { id: "g", threadId: "g-main", name: "Launch", canWrite: true } }))).toContain("find");
   });
 
   it("restores Panel when you undo a switch to Simple", () => {
