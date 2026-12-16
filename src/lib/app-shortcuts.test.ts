@@ -18,6 +18,15 @@ describe("the window shortcuts", () => {
     expect(appShortcut({ ...chord, repeat: true }, state)).toEqual({ kind: "swallow" });
   });
 
+  it("starts a new thread on Ctrl+Shift+N in the selected room, and not in a view-only room or on a repeat", () => {
+    const chord = key({ key: "N", code: "KeyN", shiftKey: true });
+    const inRoom = { bots, selectedId: "launch", selected: undefined, room: { id: "launch", canWrite: true } };
+    expect(appShortcut(chord, inRoom)).toEqual({ kind: "newGroupTask", groupId: "launch" });
+    expect(appShortcut(chord, { ...inRoom, room: { id: "launch", canWrite: false } })).toEqual({ kind: "swallow" });
+    expect(appShortcut({ ...chord, repeat: true }, inRoom)).toEqual({ kind: "swallow" });
+    expect(appShortcut(chord, { ...inRoom, room: undefined })).toEqual({ kind: "swallow" });
+  });
+
   it("opens bot 1 on Ctrl+& and bot 3 on Ctrl+3", () => {
     expect(appShortcut(key({ key: "&", code: "Digit1" }), state)).toEqual({ kind: "openBot", bot: bots[0] });
     expect(appShortcut(key({ key: "3", code: "Digit3" }), state)).toEqual({ kind: "openBot", bot: bots[2] });

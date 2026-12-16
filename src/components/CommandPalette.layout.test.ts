@@ -47,12 +47,12 @@ afterEach(() => {
 const press = (key: string) => flushSync(() => document.querySelector("input")!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
 
 describe("the command palette look", () => {
-  it("is a 560px dialog with a 52px input row and a footer of three key hints", () => {
+  it("is a 560px dialog with a 52px input row and a footer of three key hints and the prefixes", () => {
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.className).toContain("max-w-[560px]");
     expect(document.querySelector("input")!.parentElement!.className).toContain("h-[52px]");
     const foot = document.querySelector("[data-palette-foot]")!;
-    expect([...foot.querySelectorAll("kbd")].map((key) => key.textContent)).toEqual(["↑↓", "↵", "esc"]);
+    expect([...foot.querySelectorAll("kbd")].map((key) => key.textContent)).toEqual(["↑↓", "↵", "esc", ">", "@", "#", "?"]);
     expect(foot.textContent).toContain("move");
     expect(foot.textContent).toContain("open");
     expect(foot.textContent).toContain("close");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { busyPlaceOf, roomQueueLabel, roomSpeakerIds, roomThreadQueue, roomThreadSpeakerId, roomThreadWorking, roomThreadsWorkingElsewhere } from "./room-threads";
+import { busyPlaceOf, canWriteRoomThreads, roomQueueLabel, roomSpeakerIds, roomThreadQueue, roomThreadSpeakerId, roomThreadWorking, roomThreadsWorkingElsewhere } from "./room-threads";
 import type { Group } from "@/state/store";
 
 type Room = Pick<Group, "threadId" | "working" | "busyBotId" | "tasks">;
@@ -91,5 +91,18 @@ describe("room queue labels", () => {
     // A waited-for member this viewer can't name still keeps the wait in this room.
     expect(roomQueueLabel(entry, () => undefined, placeOf)).toBe("Busy in Group 1 · queued after a teammate (2 of 2), starts when both finish");
     expect(roomQueueLabel(entry, () => undefined)).toBe("Busy in another conversation · queued after a teammate (2 of 2), starts when both finish");
+  });
+});
+
+describe("who can start a room thread", () => {
+  const bots = [{ id: "pixel", yourAccess: "edit" as const }, { id: "meti", yourAccess: "view" as const }, { id: "own" }];
+
+  it("lets a person write in a room of bots they can change", () => {
+    expect(canWriteRoomThreads({ memberIds: ["pixel", "own"] }, bots)).toBe(true);
+  });
+
+  it("stops at a room with a bot they can only view, and at a direct message", () => {
+    expect(canWriteRoomThreads({ memberIds: ["pixel", "meti"] }, bots)).toBe(false);
+    expect(canWriteRoomThreads({ memberIds: ["pixel"], dm: true }, bots)).toBe(false);
   });
 });

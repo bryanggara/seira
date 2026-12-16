@@ -3,10 +3,14 @@ import { fullFacts, makeBot } from "@/testing/palette-fixtures";
 import { callStartMode, onCallStartRequest } from "./call-start-request";
 import { clearToast, getPowerToast, showToast } from "./power";
 import { actionState, runPaletteAction, labelOf, UNDO_TTL_MS, type ActionState, type ChatFacts } from "./palette-actions";
-import { CHAT_ACTIONS, chatActionItems, chatFacts } from "./palette-chat-actions";
+import { CHAT_ACTIONS, chatActionItems, chatFacts, roomChatFacts } from "./palette-chat-actions";
+import { threadRefUrl } from "./thread-refs";
+import type { Group } from "@/state/store";
 
 const pending = vi.hoisted(() => ({ defer: vi.fn(), cancel: vi.fn(() => true), has: vi.fn(() => false), sent: vi.fn() }));
 vi.mock("./pending-fresh", () => ({ deferStartFresh: pending.defer, cancelPendingFresh: pending.cancel, hasPendingFresh: pending.has, whenFreshSent: pending.sent }));
+const copied = vi.hoisted(() => vi.fn(async (_text: string) => "copied" as const));
+vi.mock("./copy-text", () => ({ copyText: copied }));
 
 const bot = { id: "meti", name: "Meti", threadId: "t1", yourAccess: "edit" as const };
 const chat = (over: Partial<ChatFacts> = {}): ChatFacts => ({
@@ -206,5 +210,62 @@ describe("what the open chat allows", () => {
     expect(chatFacts({ ...base(), bot: profile }).canStartFresh).toBe(true);
     profile.busy = true;
     expect(chatFacts({ ...base(), bot: profile }).canStartFresh).toBe(false);
+  });
+});
+
+describe("This chat in a room", () => {
+  const room = { id: "launch", threadId: "r1", name: "Launch", canWrite: true };
+  const roomState = (over: Partial<ChatFacts> = {}, canWrite = true) => stateOf({
+    bot: null, group: { ...room, canWrite },
+    chat: chat({ label: "Launch plan", thread: { id: "r1", title: "Launch plan", pinned: false, archivedAt: null }, canWrite, ...over }),
+  });
+
+  it("shows rename, pin, archive and Copy link for a room thread, and no row of a bot", () => {
+    expect(ids(roomState())).toEqual(["chat-rename", "chat-pin", "chat-archive", "chat-link"]);
+  });
+
+  it("keeps only Copy link in a room this person cannot write in", () => {
+    expect(ids(roomState({}, false))).toEqual(["chat-link"]);
+  });
+
+  it("shows no thread row for a room thread without a title", () => {
+    expect(ids(roomState({ thread: null }))).toEqual([]);
+  });
+
+  it("renames, pins with the saved title, and archives the room thread with the room's own actions, and Undo restores it", () => {
+    vi.setSystemTime(2000);
+    const dispatch = vi.fn();
+    runPaletteAction(action("chat-rename"), dispatch, roomState())!.commit(" Launch day ");
+    action("chat-pin").run(dispatch, roomState());
+    action("chat-pin").run(dispatch, roomState({ thread: { id: "r1", title: "Neuer Thread", pinned: true, archivedAt: null, savedTitle: "New thread" } }));
+    runPaletteAction(action("chat-archive"), dispatch, roomState());
+    expect(getPowerToast()!.text).toBe("Archived “Launch plan”");
+    getPowerToast()!.actions[0]!.run();
+    expect(dispatch.mock.calls).toEqual([
+      [{ type: "renameGroupTask", groupId: "launch", threadId: "r1", title: "Launch day" }],
+      [{ type: "pinGroupTask", groupId: "launch", threadId: "r1", pinned: true, title: "Launch plan" }],
+      [{ type: "pinGroupTask", groupId: "launch", threadId: "r1", pinned: false, title: "New thread" }],
+      [{ type: "archiveGroupTask", groupId: "launch", threadId: "r1", archivedAt: 2000 }],
+      [{ type: "archiveGroupTask", groupId: "launch", threadId: "r1", archivedAt: null }],
+    ]);
+  });
+
+  it("copies the link of the room thread", async () => {
+    action("chat-link").run(vi.fn(), roomState());
+    await vi.waitFor(() => expect(getPowerToast()?.text).toBe("Copied"));
+    expect(copied).toHaveBeenCalledWith(threadRefUrl({ botId: "launch", threadId: "r1" }));
+  });
+
+  it("reads the title, pin, archive and working state of the open room thread", () => {
+    const group = { id: "launch", name: "Launch", memberIds: [], threadId: "r1", tasks: [{ threadId: "r1", title: "Launch plan", createdAt: 1, pinned: true, archivedAt: 5 }] } as unknown as Group;
+    expect(roomChatFacts({ group, remoteClient: false, canWrite: true })).toEqual({
+      label: "Launch plan", modelLabel: null, remoteClient: false, canStartFresh: false,
+      thread: { id: "r1", title: "Launch plan", pinned: true, archivedAt: 5, savedTitle: "Launch plan", working: false }, callMode: null, canWrite: true,
+    });
+    const answering = { ...group, tasks: [{ threadId: "r1", title: "Launch plan", createdAt: 1, working: true, busyBotId: "pepper" }] } as unknown as Group;
+    expect(roomChatFacts({ group: answering, remoteClient: false, canWrite: true }).thread?.working).toBe(true);
+    const untitled = roomChatFacts({ group: { ...group, tasks: [] }, remoteClient: false, canWrite: false });
+    expect(untitled.thread).toBeNull();
+    expect(untitled.label).toBe("Launch");
   });
 });

@@ -113,7 +113,7 @@ export const APP_FEATURES: readonly AppFeature[] = [
     place: "Automations → Workflows",
     does: "Build steps on the canvas or select Draw as workflow on a reply. Start workflows from routines, webhooks or app events. Use rules without AI or add bot steps. Review agent proposals and compare sample results before you save.",
     tools: ["workflow"],
-    releaseNotes: ["workflows", "drawFromReply", "botWorkflows", "workflowRules"],
+    releaseNotes: ["workflows", "drawFromReply", "botWorkflows", "workflowRules", "workflowCardText"],
     automationViews: ["workflows"],
   },
   {
@@ -311,7 +311,7 @@ export const APP_FEATURES: readonly AppFeature[] = [
     name: "AI engines",
     place: "Settings → AI → Providers. To add a key, search Settings for its name, such as Mistral API key.",
     does: "The AIs that bots use, by plan or by key. Each Claude account is its own AI and keeps its own approvals. To share work across several of them, use the AI pool.",
-    releaseNotes: ["claudeAccounts", "flatpakEngine", "aiSettings", "providerMenu", "providerInUse", "moveHideTarget", "freeAiFirst", "antigravitySignedIn", "antigravityCli"],
+    releaseNotes: ["claudeAccounts", "flatpakEngine", "aiSettings", "providerMenu", "providerInUse", "moveHideTarget", "freeAiFirst", "antigravitySignedIn", "antigravityCli", "opencodeSecurity"],
   },
   {
     id: "ai-pool",

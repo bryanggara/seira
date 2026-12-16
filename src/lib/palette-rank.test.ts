@@ -101,6 +101,13 @@ describe("rankPalette", () => {
     expect(rows("BOARD", items)).toEqual(["board", "boards"]);
   });
 
+  it("ranks a row whose alias is the whole query as an exact match, and its alias no further", () => {
+    const action = { id: "action", name: "New thread in Launch", alias: ["New thread"] };
+    const thread = { id: "thread", name: "New thread" };
+    expect(rankPalette([thread, action], "new  THREAD").map((match) => [match.item.id, match.tier])).toEqual([["thread", TIER.exact], ["action", TIER.exact]]);
+    expect(rankPalette([thread, action], "new thr").map((match) => [match.item.id, match.tier])).toEqual([["thread", TIER.starts], ["action", TIER.starts]]);
+  });
+
   it("reads words of any script", () => {
     expect(rows("设计", [{ id: "room", name: "设计评审" }])).toEqual(["room"]);
   });

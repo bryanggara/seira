@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { fullContext } from "@/components/settings/settings-index";
 import { fullFacts, makeBot, makeRoom } from "@/testing/palette-fixtures";
 import type { SearchHit } from "@/lib/search-hit";
-import { buildPaletteSections, SECTION_CAPS } from "./palette-model";
+import { buildPaletteSections, SECTION_CAPS, splitPalettePrefix } from "./palette-model";
 import { PALETTE_ACTIONS, type PaletteActionItem } from "./palette-actions";
 import { CHAT_ACTIONS } from "./palette-chat-actions";
 import { goToItems } from "./palette-places";
@@ -226,5 +226,42 @@ describe("speed", () => {
       return performance.now() - start;
     }).sort((a, b) => a - b);
     expect(times[4]).toBeLessThan(50);
+  });
+});
+
+describe("prefixes", () => {
+  const ids = (query: string, over: Partial<Parameters<typeof buildPaletteSections>[0]> = {}) => sections(query, over).map((section) => section.id);
+  const all = { actions: [item("new-bot"), item("switch-theme")], chatActions: [chatItem("chat-model")], messageHits: [hit("m1")] };
+
+  it("reads the prefix and the text after it", () => {
+    expect(splitPalettePrefix("  ?phone ")).toEqual({ prefix: "?", text: "phone" });
+    expect(splitPalettePrefix("@")).toEqual({ prefix: "@", text: "" });
+    expect(splitPalettePrefix("board")).toEqual({ prefix: null, text: "board" });
+  });
+
+  it("keeps only the sections of the prefix, and never the messages", () => {
+    expect(ids(">", all)).toEqual(["chat", "actions"]);
+    expect(ids("@", all)).toEqual(["people"]);
+    expect(ids("#", all)).toEqual(["threads"]);
+    expect(ids("?", all)).toEqual(["goto"]);
+    expect(ids("/", all)).toEqual([]);
+    expect(ids("@board", all)).toEqual([]);
+  });
+
+  it("lists bots with @, and group chats and threads with #, before anything else is typed", () => {
+    expect(sections("@")[0]!.rows.map((row) => row.id)).toEqual(["bot:meti", "bot:atlas", "bot:shelby"]);
+    expect(sections("#")[0]!.rows.map((row) => row.id)).toContain("room:launch");
+    expect(sections("#quarter")[0]!.rows[0]!.id).toBe("thread:meti-t1");
+  });
+
+  it("puts Pair a phone first for ?phone", () => {
+    expect(sections("?phone")[0]!.rows[0]!.id).toBe("setting:pair");
+  });
+
+  it("lists the open bot's enabled skills with /, as the message box does", () => {
+    const skills = [{ name: "weekly-report", description: "Write the weekly report" }, { name: "goal", description: "built-in name" }, { name: "deploy-check", description: "Check a deploy" }];
+    expect(sections("/", { skills })[0]!.rows.map((row) => row.id)).toEqual(["skill:deploy-check", "skill:weekly-report"]);
+    expect(sections("/week", { skills })[0]!.rows.map((row) => row.id)).toEqual(["skill:weekly-report"]);
+    expect(sections("week", { skills }).some((section) => section.id === "skills")).toBe(false);
   });
 });

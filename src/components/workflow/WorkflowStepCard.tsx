@@ -74,8 +74,8 @@ export function WorkflowStepCard({ step, title, kindLabel, selected, problem, st
         <span className="truncate text-[12px] leading-4 text-ink-tertiary">{kindLabel}</span>
         {trace === "taken" && <Check size={16} aria-label={t("workflow.review.selectedPath")} className="ms-auto text-accent-text" />}
       </span>
-      <span className={cn("mt-1 block text-[13px] leading-[18px] text-ink", doing ? "line-clamp-1" : "line-clamp-2", note ? "font-normal" : "font-medium")} dir="auto">{title}</span>
-      {doing && <span data-workflow-step-instruction className="block line-clamp-1 text-[12px] leading-4 text-ink-secondary" dir="auto">{doing}</span>}
+      <span className={cn("mt-1 text-[13px] leading-[18px] text-ink", doing ? "block truncate" : "line-clamp-2", note ? "font-normal" : "font-medium")} dir="auto">{title}</span>
+      {doing && <span data-workflow-step-instruction className="block truncate text-[12px] leading-4 text-ink-secondary" dir="auto">{doing}</span>}
       {hasDetail && (
         <span id={detailId} className="mt-1.5 flex items-start gap-1.5 text-[12px] leading-4">
           {problem ? (

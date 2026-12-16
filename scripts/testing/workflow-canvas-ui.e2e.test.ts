@@ -29,7 +29,7 @@ async function openApp(server: { url: string; port: number; dataDir: string; log
   const preview = await mountPreview({ info: { url: server.url } }, { entry: "/scripts/testing/threads-preview.tsx", route: "/__threads.html", title: "Workflow canvas", logLevel: "warn" });
   const handle: UiHandle = { url: server.url, previewUrl: preview.previewUrl, session: `seira-workflow-canvas-${server.port}`, binary: tools.binary, home: server.dataDir, botId, logPath: server.logPath, chrome: tools.chrome };
   const browser = (...args: string[]) => agentBrowser(tools.binary, sessionEnv(handle), args, 120_000);
-  const viewport = (width: number) => browser("set", "viewport", String(width), "800");
+  const viewport = (width: number, height = 800) => browser("set", "viewport", String(width), String(height));
   const handlePath = join(server.dataDir, "ui.json");
   writeFileSync(handlePath, JSON.stringify(handle));
   const ui = (verb: string, ...args: string[]) => runControlSeira(["ui", verb, "--ui", handlePath, ...args]) as Promise<Record<string, any>>;
@@ -140,7 +140,8 @@ async function openApp(server: { url: string; port: number; dataDir: string; log
 
     // 3. Two Bot steps: the first by a click, the second by the keyboard; the palette joins them.
     await onCanvas("Bot step");
-    await fillPanel("Scout", "Collect today's leads.");
+    const instruction = "Collect today's leads from exports\\weekly-reports\\leads-by-region-and-campaign.csv and group the results by region.\nKeep the original file.";
+    await fillPanel("Scout", instruction);
     await evaluate(`document.querySelector('[data-workflow-palette="bot"]').focus(); true`);
     await ui("press", "--keys", "Enter");
     await expect.poll(() => count(STEPS)).toBe(2);
@@ -152,6 +153,24 @@ async function openApp(server: { url: string; port: number; dataDir: string; log
       await expect.poll(() => count(CONNECTIONS)).toBe(1);
     }
     expect(await count(CONNECTIONS), "the first Bot step connects to the second").toBe(1);
+
+    for (const [width, height] of [[1440, 900], [390, 800]] as const) {
+      await app.viewport(width, height);
+      await ui("click", "--name", "Show all steps");
+      await skinShots(`bot-preview-${width}`);
+      expect(await evaluate(`(() => {
+        const card = document.querySelector('[data-workflow-canvas] [aria-label^="Bot step: Scout"]');
+        const preview = card.querySelector("[data-workflow-step-instruction]");
+        const port = card.querySelector("[data-workflow-port]");
+        const style = getComputedStyle(preview);
+        return {
+          lines: preview.offsetHeight / parseFloat(style.lineHeight),
+          truncated: preview.scrollWidth > preview.clientWidth && style.textOverflow === "ellipsis",
+          abovePort: preview.getBoundingClientRect().bottom <= port.getBoundingClientRect().top,
+        };
+      })()`)).toEqual({ lines: 1, truncated: true, abovePort: true });
+    }
+    await app.viewport(1280);
 
     // 4. An AI check after the second step, and a step on its Yes branch.
     await onCanvas("AI check");
@@ -165,7 +184,7 @@ async function openApp(server: { url: string; port: number; dataDir: string; log
     await expect.poll(async () => { const workflow = await saved(); return workflow?.steps.find((step: any) => step.kind === "check")?.question; }, { timeout: 30_000 }).toBe("Did Scout find any leads?");
     const workflow = await saved();
     expect(workflow.steps.map((step: any) => step.kind).sort()).toEqual(["bot", "bot", "check", "post"]);
-    expect(workflow.steps.filter((step: any) => step.kind === "bot").map((step: any) => [step.botId, step.instruction]).sort()).toEqual([[ledger, "File the leads."], [scout, "Collect today's leads."]].sort());
+    expect(workflow.steps.filter((step: any) => step.kind === "bot").map((step: any) => [step.botId, step.instruction]).sort()).toEqual([[ledger, "File the leads."], [scout, instruction]].sort());
     const check = workflow.steps.find((step: any) => step.kind === "check");
     const post = workflow.steps.find((step: any) => step.kind === "post");
     expect(workflow.connections.find((connection: any) => connection.from === check.id)).toMatchObject({ to: post.id, branch: "yes" });
@@ -191,6 +210,7 @@ async function openApp(server: { url: string; port: number; dataDir: string; log
     // 6. Delete a step and press Undo.
     await evaluate(`document.querySelector('[data-workflow-canvas] [aria-label^="Bot step: Scout"]').click(); true`);
     await expect.poll(() => text(PANEL)).toContain("Bot step");
+    expect(await evaluate(`document.querySelector('${PANEL} textarea').value`)).toBe(instruction);
     await skinShots("editor-panel-open");
     await evaluate(`document.querySelector('[data-workflow-canvas] [aria-label^="Post results"]').click(); true`);
     await expect.poll(() => text(PANEL)).toContain("Post results");

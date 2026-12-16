@@ -96,7 +96,6 @@ describe("the workflow canvas", () => {
     const container = mount(createElement(WorkflowCanvas, props as never));
     const line = (id: string) => step(container, id).querySelector<HTMLElement>("[data-workflow-step-instruction]");
     expect(line("a")?.textContent).toBe("Pull today's orders");
-    expect(line("a")?.className).toContain("line-clamp-1");
     expect(line("b")).toBeNull();
     expect(line("c")).toBeNull();
     expect(step(container, "a").getAttribute("aria-label")).toBe("Bot step: Scout");

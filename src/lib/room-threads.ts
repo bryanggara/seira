@@ -77,3 +77,8 @@ export function roomWorkingPreview(group: RoomThreads & Pick<Group, "queue">, na
   if (queued[0]) return t("room.queue.member", { name: nameOf(queued[0].botId) ?? t("sidebar.preview.aBot"), status: roomQueueLabel(queued[0], nameOf) });
   return undefined;
 }
+
+export function canWriteRoomThreads(group: Pick<Group, "memberIds" | "dm">, bots: readonly Pick<Bot, "id" | "yourAccess">[]): boolean {
+  if (group.dm) return false;
+  return !group.memberIds.some((id) => bots.find((bot) => bot.id === id)?.yourAccess === "view");
+}

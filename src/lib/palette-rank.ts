@@ -20,6 +20,8 @@ export interface PaletteCandidate {
   top?: readonly string[];
   /** Whole queries the row answers to as if they started its name. */
   lead?: readonly string[];
+  /** Whole queries the row answers to as if they were its name. */
+  alias?: readonly string[];
 }
 
 export const TIER = { exact: 1, starts: 2, wordStarts: 3, everyWord: 4, contains: 5, synonym: 6, letters: 7, typo: 8 } as const;
@@ -84,7 +86,7 @@ function tierOf(candidate: PaletteCandidate, q: PreparedQuery): { tier: number; 
   const top = (candidate.top ?? []).map(normalize);
   const extra = [...(candidate.words ?? []).map(normalize), ...top];
   const extraWords = extra.flatMap((entry) => entry.split(WORD_SPLIT).filter(Boolean));
-  if (name === q.text) return { tier: TIER.exact, sub: 0 };
+  if (name === q.text || (candidate.alias ?? []).some((entry) => normalize(entry) === q.text)) return { tier: TIER.exact, sub: 0 };
   if (name.startsWith(q.text) || (candidate.lead ?? []).some((entry) => normalize(entry) === q.text)) return { tier: TIER.starts, sub: 0 };
   if (` ${nameWords.join(" ")}`.includes(` ${q.joined}`)) return { tier: TIER.wordStarts, sub: 0 };
   if (q.words.length > 1) {
